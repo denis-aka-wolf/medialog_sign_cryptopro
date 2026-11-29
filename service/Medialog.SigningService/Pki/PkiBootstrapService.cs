@@ -10,7 +10,7 @@ namespace Medialog.SigningService.Pki;
 /// The Root CA key is still online in this bootstrap and must be moved to a separate
 /// offline/admin identity before production deployment.
 /// </summary>
-public sealed class PkiBootstrapService
+public sealed class PkiBootstrapService : IServerCertificateIssuer
 {
     private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
     private const string Sha256WithRsaOid = "1.2.840.113549.1.1.11";

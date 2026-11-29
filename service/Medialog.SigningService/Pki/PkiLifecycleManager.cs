@@ -7,7 +7,7 @@ public sealed class PkiLifecycleManager : BackgroundService
 {
     private readonly PkiOptions _options;
     private readonly PkiInitializationResult _initial;
-    private readonly PkiBootstrapService _bootstrap;
+    private readonly IServerCertificateIssuer _certificateIssuer;
     private readonly ILogger<PkiLifecycleManager> _logger;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly object _historyLock = new();
@@ -18,11 +18,11 @@ public sealed class PkiLifecycleManager : BackgroundService
     private string? _lastError;
 
     public PkiLifecycleManager(PkiOptions options, PkiInitializationResult initial,
-        PkiBootstrapService bootstrap, ILogger<PkiLifecycleManager> logger)
+        IServerCertificateIssuer certificateIssuer, ILogger<PkiLifecycleManager> logger)
     {
         _options = options;
         _initial = initial;
-        _bootstrap = bootstrap;
+        _certificateIssuer = certificateIssuer;
         _logger = logger;
         _serverCertificate = initial.ServerCertificate;
         _statePath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(options.Lifecycle.StatePath));
@@ -64,7 +64,7 @@ public sealed class PkiLifecycleManager : BackgroundService
                     current.Thumbprint ?? string.Empty, current.NotAfter.ToUniversalTime(),
                     "The active Server TLS certificate is not yet inside the renewal window.");
 
-            var next = _bootstrap.IssueReplacementServerCertificate(
+            var next = _certificateIssuer.IssueReplacementServerCertificate(
                 _initial.IssuingCaCertificate, _initial.RootCaCertificate);
             if (string.Equals(next.Thumbprint, current.Thumbprint, StringComparison.OrdinalIgnoreCase))
             {
