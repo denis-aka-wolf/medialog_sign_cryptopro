@@ -1,43 +1,36 @@
 # Документация Medialog Sign CryptoPro
 
-Документация рассчитана на открытие как vault/папки в Obsidian. Архитектурные документы используют Mermaid.
+Документация Native Bridge и CryptoPro CAdES. Для обзора архитектуры и реализации используйте следующие документы.
 
-## Архитектура и проектирование
-
-| Документ | Содержание |
-|---|---|
-| [[ARCHITECTURE]] | Единый Signing Service, Desktop localhost и Server HTTPS, диаграммы |
-| [[ROADMAP]] | План до промышленного релиза |
-| [[CADES_PROFILES]] | Требования к BES, T и X Long Type 1 |
-| [[CADES_IMPLEMENTATION_SPEC]] | Техническая спецификация C API, enhancement, verification, TSP/OCSP |
-| [[BRIDGE_PROTOCOL]] | Текущий JSON-протокол Native Bridge |
-| [[CADES_API]] | Текущий CAdES API, структуры, память и статусы |
-| [[SDK_INVENTORY]] | Инвентаризация SDK и локальной документации |
-
-## Реализация, безопасность и эксплуатация
+## Архитектура и реализация
 
 | Документ | Содержание |
 |---|---|
-| [[BUILD_AND_INSTALL]] | Сборка, prerequisites и установка |
-| [[SECURITY]] | Ключи, PIN, хранилища, права и угрозы |
-| [[TESTING]] | Функциональные, негативные и интеграционные тесты |
-| [[WINDOWS_SERVER]] | Windows Service, security context, Session 0 |
-| [[COMPATIBILITY_MATRIX]] | Платформы, CSP/SDK и release manifest |
-| [[RELEASE_CHECKLIST]] | Контрольный список выпуска |
-| [[TROUBLESHOOTING]] | Диагностика |
-| [[CHANGELOG]] | История изменений |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Целевая архитектура Signing Service |
+| [BRIDGE_PROTOCOL.md](BRIDGE_PROTOCOL.md) | JSON-протокол Native Bridge |
+| [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md) | Практика: сертификаты, CAdES-BES, проверка и негативный тест |
+| [CADES_API.md](CADES_API.md) | CAdES API и управление памятью |
+| [CADES_PROFILES.md](CADES_PROFILES.md) | Профили BES, T и X Long Type 1 |
+| [CADES_IMPLEMENTATION_SPEC.md](CADES_IMPLEMENTATION_SPEC.md) | Техническая спецификация реализации |
+| [ROADMAP.md](ROADMAP.md) | План разработки |
 
-## SDK reference package
+## Сборка, тестирование и эксплуатация
 
-Оригинальная документация и дистрибутив SDK находятся в [[pki_sdk_docs/|docs/pki_sdk_docs]]:
+| Документ | Содержание |
+|---|---|
+| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Сборка и установка SDK/Runtime |
+| [TESTING.md](TESTING.md) | План тестирования и подтверждённые результаты |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Диагностика |
+| [SECURITY.md](SECURITY.md) | Безопасность ключей, PIN и хранилищ |
+| [WINDOWS_SERVER.md](WINDOWS_SERVER.md) | Windows Service, Session 0 и security context |
+| [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) | Матрица совместимости |
+| [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Контрольный список выпуска |
+| [CHANGELOG.md](CHANGELOG.md) | История изменений |
 
-- `cades.chm` — CAdES SDK API reference.
-- `CpPkiSdk.chm` — PKI SDK API reference.
-- `pkivalidator.chm` — PKI Validator API reference.
-- `cadessdk_2.0.15273.msi` — сохранённый дистрибутив SDK.
+## SDK reference
 
-Для точных сигнатур, структур, параметров и ownership памяти приоритет имеет локальная поставка SDK, используемая при сборке.
+Официальные материалы CryptoPro SDK находятся в каталоге docs/pki_sdk_docs. При расхождениях приоритет имеет документация SDK той версии, которая используется при сборке.
 
 ## Статусы
 
-Документы различают: реализовано в исходниках, собрано, проверено на конфигурации и принято для production. Наличие функции в коде само по себе не означает production readiness.
+Документы различают проектируемое поведение, реализацию в исходниках, успешную сборку и поведение, подтверждённое интеграционным тестом. Наличие функции в коде само по себе не означает production readiness.
