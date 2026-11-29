@@ -36,7 +36,7 @@ Signing, verification, CSR enrollment, CA issuance, client registry persistence,
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
 - SigningService:Logging:RootPath — каталог логов.
 
-Пустой серверный thumbprint или отсутствие закрытого ключа приводит к отказу запуска. Пустой allowlist не разрешает ни одного клиента.
+При первом запуске PKI bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My. Пустой allowlist не разрешает административный доступ. Kestrel запрашивает клиентский сертификат, но допускает TLS health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
 
 ## Сборка
 
@@ -72,7 +72,7 @@ Signing, verification, CSR enrollment, CA issuance, client registry persistence,
 
 Закрытые ключи CA, сервера и клиентов не передаются по сети. Клиенту выдаются только его публичный сертификат и публичная цепочка CA. Доверие к Root CA устанавливается через независимо проверенный fingerprint/канал. Проверка «сертификат выпущен Medialog» означает проверку цепочки до закреплённого Medialog Root CA, статуса отзыва и серверной записи выпуска.
 
-Это целевая архитектура, а не реализованная функция текущего каркаса. Поддержка клиентских алгоритмов, CNG key storage, CSR и TLS interoperability должна быть подтверждена прототипом на Windows. GOST на клиенте не предполагается без отдельной проверки.
+Первичный серверный bootstrap Root/Issuing CA и TLS-сертификата уже добавлен в код. Это начальная реализация, не production-ready: сейчас Root CA private key хранится в CurrentUser\\My той же identity, что и служба. До production необходимо вынести Root CA private key под отдельную административную/offline identity, ограничить ACL Issuing CA, добавить устойчивый реестр выдачи и CRL/OCSP. Поддержка клиентских алгоритмов, CNG key storage, CSR и TLS interoperability должна быть подтверждена прототипом на Windows. GOST на клиенте не предполагается без отдельной проверки.
 
 ## Ограничения безопасности первого каркаса
 
