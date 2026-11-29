@@ -41,22 +41,10 @@ public sealed class ClientCertificateIssuer
         if (!Guid.TryParseExact(clientId, "N", out _))
             throw new ArgumentException("ClientId must be a 32-character registry identifier.", nameof(clientId));
         if (string.IsNullOrWhiteSpace(csrPem) || csrPem.Length > 64 * 1024)
-            throw new ArgumentException("CSR PEM must contain 1..65536 characters.", nameof(csrPem));
-        if (!csrPem.Contains("-----BEGIN CERTIFICATE REQUEST-----", StringComparison.Ordinal) &&
-            !csrPem.Contains("-----BEGIN NEW CERTIFICATE REQUEST-----", StringComparison.Ordinal))
-            throw new ArgumentException("Only PEM-encoded PKCS#10 certificate requests are accepted.", nameof(csrPem));
+            throw new ArgumentException("CSR must contain 1..65536 characters.", nameof(csrPem));
 
-        CertificateRequest csr;
-        try
-        {
-            csr = CertificateRequest.LoadSigningRequestPem(
-                csrPem, HashAlgorithmName.SHA256,
-                CertificateRequestLoadOptions.Default, RSASignaturePadding.Pkcs1);
-        }
-        catch (CryptographicException exception)
-        {
-            throw new ArgumentException("CSR is invalid or its proof-of-possession signature cannot be verified.", nameof(csrPem), exception);
-        }
+        var csr = LoadSigningRequest(csrPem);
+
 
         if (!string.Equals(csr.PublicKey.Oid.Value, RsaEncryptionOid, StringComparison.Ordinal))
             throw new ArgumentException("The initial client certificate profile accepts RSA public keys only.", nameof(csrPem));
@@ -106,6 +94,54 @@ public sealed class ClientCertificateIssuer
             certificate.Dispose();
             throw;
         }
+    }
+
+    private static CertificateRequest LoadSigningRequest(string csrText)
+    {
+        const string standardLabel = "CERTIFICATE REQUEST";
+        const string legacyLabel = "NEW CERTIFICATE REQUEST";
+
+        Exception? pemError = null;
+        try
+        {
+            return CertificateRequest.LoadSigningRequestPem(
+                csrText, HashAlgorithmName.SHA256,
+                CertificateRequestLoadOptions.Default, RSASignaturePadding.Pkcs1);
+        }
+        catch (Exception exception) when (exception is CryptographicException or ArgumentException)
+        {
+            pemError = exception;
+        }
+
+        // certreq.exe commonly emits the legacy NEW CERTIFICATE REQUEST PEM label.
+        // If PEM loading fails, decode its Base64 body and retry as ASN.1 DER.
+        if (PemEncoding.TryFind(csrText.AsSpan(), out var fields))
+        {
+            var label = fields.Label.ToString();
+            if (label is standardLabel or legacyLabel)
+            {
+                try
+                {
+                    var base64 = fields.Base64Data.ToString();
+                    var der = Convert.FromBase64String(base64);
+                    return CertificateRequest.LoadSigningRequest(
+                        der, HashAlgorithmName.SHA256,
+                        CertificateRequestLoadOptions.Default, RSASignaturePadding.Pkcs1);
+                }
+                catch (Exception exception) when (exception is CryptographicException or ArgumentException or FormatException)
+                {
+                    throw new ArgumentException(
+                        "CSR could not be loaded as PEM or DER, or its proof-of-possession signature is invalid.",
+                        nameof(csrText), new AggregateException(pemError!, exception));
+                }
+            }
+        }
+
+        // Also accept a raw DER CSR supplied as UTF-8 text is not meaningful;
+        // the public API receives text, so binary DER must be transported as PEM.
+        throw new ArgumentException(
+            "CSR is not a supported PEM-encoded PKCS#10 request.",
+            nameof(csrText), pemError);
     }
 
     private void ValidateIssuingCa()
