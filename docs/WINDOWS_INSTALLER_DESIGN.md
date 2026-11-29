@@ -36,7 +36,7 @@ The listen address and the advertised server identity are different settings. `0
 6. Initialize or migrate configuration and PKI without overwriting existing state. The certificate SAN must match the advertised DNS/IP. Do not treat wildcard bind address as SAN.
 7. Validate service startup, health endpoint, bridge availability, CryptoPro provider/runtime, and private-key operation under the actual configured service identity.
 8. Configure firewall ingress for the selected port. Default scope should be the local subnet or an administrator-selected trusted range, not unrestricted Internet access.
-9. Launch Client Setup in per-user mode in the original interactive user's security context, not as LocalSystem and not as an elevated per-user install. Configure its endpoint using the advertised DNS/IP and selected port.
+9. Launch Client Setup in per-user mode in the original interactive user's security context, not as LocalSystem and not as an elevated per-user install. Client onboarding must then configure the endpoint and complete explicit Root CA trust and CSR enrollment.
 10. Show a final report with completed, warning, and failed checks. Do not report production-ready if cryptographic signing under service identity has not passed.
 
 ## 4. Service identity and CryptoPro
