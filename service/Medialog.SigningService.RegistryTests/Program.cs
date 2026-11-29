@@ -353,6 +353,23 @@ try
 
         Check("rejected second bootstrap does not add another administrator",
             (await bootstrapStore.ListClientsAsync()).Count == 1);
+
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator cannot be suspended",
+            () => bootstrapStore.UpdateClientStatusAsync(adminClientId, "Suspended", "registry-test"));
+
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator cannot lose Admin role",
+            () => bootstrapStore.UpdateClientRolesAsync(adminClientId, ["Client"], "registry-test"));
+
+        var protectedAdmin = (await bootstrapStore.ListClientsAsync()).Single();
+        Check("rejected lockout operations leave administrator unchanged",
+            protectedAdmin.Status == "Active" && protectedAdmin.Roles.Contains("Admin"));
+
+        var backup = await bootstrapStore.CreateBackupAsync();
+        Check("registry backup is created and passes SQLite integrity_check",
+            File.Exists(backup.FilePath) && backup.SizeBytes > 0 &&
+            backup.IntegrityCheck == "ok");
     }
 
     Console.WriteLine();
