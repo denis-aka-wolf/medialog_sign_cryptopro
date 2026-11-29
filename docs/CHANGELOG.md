@@ -1,3 +1,13 @@
+## Unreleased - PKI lifecycle foundation
+
+- Added persistent PKI lifecycle state and rotation history under ProgramData.
+- Added a background monitor that checks Server TLS expiry every 6 hours by default and starts renewal 30 days before expiry.
+- Added automatic Server TLS re-issuance under the existing Issuing CA, retaining the existing non-exportable CNG key and keeping the previous certificate in the Windows store.
+- Kestrel now selects the active Server TLS certificate for new TLS handshakes without requiring a service restart.
+- Added Admin endpoints to inspect PKI lifecycle state and trigger a Server TLS rotation.
+- Issued Server TLS certificates are capped at the Issuing CA NotAfter date.
+- Issuing CA and Root CA automated rollover, client manifest distribution/acknowledgement, and client-side trust installation are not yet implemented. This commit is the first server-side lifecycle slice and must not be treated as complete CA rollover.
+
 ## Unreleased - first administrator bootstrap foundation\n\n- Added a local-only bootstrap utility that issues the first Admin clientAuth certificate from a PKCS#10 CSR generated on the administrator's machine.\n- Added an atomic SQLite operation that creates the first Admin client and registers its certificate only while the Clients table is empty; subsequent bootstrap attempts are rejected.\n- Added a Windows CNG CSR generation script using Microsoft Software Key Storage Provider with a non-exportable RSA 3072 key.\n- Documented the out-of-band Root CA fingerprint verification, certificate-chain installation and certreq acceptance procedure.\n- Local build and integration test results for the new bootstrap utility are pending.\n\n## Unreleased - verified HTTPS enrollment foundation
 
 - Локально подтверждены 44/44 изолированные проверки `ClientRegistryStore` и `ClientCertificateIssuer`, включая CSR proof-of-possession, ограничения профиля CSR, одноразовые enrollment invitations, ротацию токенов, атомарное потребление, регистрацию/отзыв сертификатов и аудит.
