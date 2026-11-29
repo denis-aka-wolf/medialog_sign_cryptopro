@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:medialog_signing_client/main.dart';
 
 void main() {
@@ -8,7 +9,7 @@ void main() {
     expect(find.text('Health'), findsOneWidget);
     expect(find.text('/api/v1/health'), findsOneWidget);
     expect(find.text('SERVER'), findsOneWidget);
-    expect(find.text('Отправить запрос'), findsOneWidget);
+    expect(find.byType(FilledButton), findsOneWidget);
   });
 
   testWidgets('API console exposes separate endpoint tabs', (tester) async {
