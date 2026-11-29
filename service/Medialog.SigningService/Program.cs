@@ -48,13 +48,15 @@ var pkiOptions = builder.Configuration
     .GetSection(PkiOptions.SectionName)
     .Get<PkiOptions>() ?? new PkiOptions();
 
-var pkiResult = new PkiBootstrapService(pkiOptions).EnsureInitialized();
+var pkiBootstrap = new PkiBootstrapService(pkiOptions);
+var pkiResult = pkiBootstrap.EnsureInitialized();
 var serverCertificate = pkiResult.ServerCertificate;
 var clientCertificateIssuer = new ClientCertificateIssuer(
     pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
 
+builder.Services.AddSingleton<IServerCertificateIssuer>(pkiBootstrap);
 builder.Services.AddSingleton(sp => new PkiLifecycleManager(
-    pkiOptions, pkiResult, new PkiBootstrapService(pkiOptions),
+    pkiOptions, pkiResult, sp.GetRequiredService<IServerCertificateIssuer>(),
     sp.GetRequiredService<ILogger<PkiLifecycleManager>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<PkiLifecycleManager>());
 
