@@ -249,7 +249,8 @@ public sealed class PkiBootstrapService
         {
             if (!certificate.SubjectName.RawData.SequenceEqual(certificate.IssuerName.RawData))
                 throw new InvalidOperationException("Medialog Root CA must be self-issued.");
-            ValidateChain(certificate, certificate, expectedChain: [certificate.Thumbprint], requireServerAuth: false);
+            ValidateChain(certificate, certificate, expectedChain: [certificate.Thumbprint],
+                requireServerAuth: false, additionalCertificates: []);
         }
         else
         {
@@ -264,7 +265,8 @@ public sealed class PkiBootstrapService
                 ? new[] { certificate.Thumbprint, root.Thumbprint }
                 : new[] { certificate.Thumbprint, issuer.Thumbprint, root.Thumbprint };
 
-            ValidateChain(certificate, root, expectedChain, requireServerAuth: !isCa);
+            ValidateChain(certificate, root, expectedChain,
+                requireServerAuth: !isCa, additionalCertificates: [issuer]);
         }
 
         if (!isCa)
@@ -287,11 +289,14 @@ public sealed class PkiBootstrapService
         X509Certificate2 certificate,
         X509Certificate2 rootCertificate,
         string[] expectedChain,
-        bool requireServerAuth)
+        bool requireServerAuth,
+        IEnumerable<X509Certificate2> additionalCertificates)
     {
         using var chain = new X509Chain();
         chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
         chain.ChainPolicy.CustomTrustStore.Add(rootCertificate);
+        foreach (var additionalCertificate in additionalCertificates)
+            chain.ChainPolicy.ExtraStore.Add(additionalCertificate);
         chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
         chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
         chain.ChainPolicy.DisableCertificateDownloads = true;
