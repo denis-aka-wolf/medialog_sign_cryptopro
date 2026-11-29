@@ -15,7 +15,7 @@
 - Ошибки логируются всегда. Interaction logging имеет отдельный runtime switch.
 - Чтение дневных логов доступно только клиентам с ролью Admin.
 
-Подписывание и проверка документов через HTTP, публикация отзыва через CRL/OCSP, message-level CMS signing/encryption, installer и полноценная административная Flutter-панель ещё не реализованы. Первичный HTTPS CSR enrollment клиентов и выпуск clientAuth TLS-сертификатов подключены к SQLite registry. Произвольный импорт сертификатов и произвольная выдача EKU/SAN через Admin API отсутствуют. Первичный выпуск Root/Issuing CA и TLS-сертификата сервера остаётся bootstrap-прототипом.
+HTTP API для attached/detached подписания и проверки файлов добавлен как первый вертикальный срез. Публикация отзыва через CRL/OCSP, message-level CMS signing/encryption, operation manager, installer и полноценная административная Flutter-панель ещё не реализованы. Первичный HTTPS CSR enrollment клиентов и выпуск clientAuth TLS-сертификатов подключены к SQLite registry. Произвольный импорт сертификатов и произвольная выдача EKU/SAN через Admin API отсутствуют. Первичный выпуск Root/Issuing CA и TLS-сертификата сервера остаётся bootstrap-прототипом.
 
 ## Требования
 
@@ -147,9 +147,9 @@
 - GET /api/v1/admin/clients/{clientId}/certificates — список сертификатов клиента.
 - GET /api/v1/admin/registry/audit — журнал административных действий реестра.
 - POST /api/v1/admin/clients/{clientId}/enrollment-invitations — создать одноразовое приглашение (5..60 минут); сырой токен возвращается только один раз.
-- POST /api/v1/enrollment/complete — публичный HTTPS endpoint первичной регистрации по invitation token и PKCS#10 CSR; выдаёт только публичный сертификат и CA chain.
+- POST /api/v1/enrollment/complete — публичный HTTPS endpoint первичной регистрации по invitation token и PKCS#10 CSR; выдаёт только публичный сертификат и CA chain.\n- POST /api/v1/signatures/detached — multipart/form-data (`document`, `thumbprint`, optional `profile`, `tspUrl`); возвращает detached CAdES артефакт.\n- POST /api/v1/signatures/attached — multipart/form-data (`document`, `thumbprint`, optional `profile`, `tspUrl`); возвращает attached CAdES артефакт.\n- POST /api/v1/signatures/verify/detached — multipart/form-data (`document`, `signature`, optional `profile`); возвращает структурированный результат проверки.\n- POST /api/v1/signatures/verify/attached — multipart/form-data (`signature`, optional `profile`); возвращает структурированный результат проверки.
 
-Все /admin endpoints требуют mTLS и роль Admin. Первый администратор выпускается локальной bootstrap-утилитой из CSR и регистрируется в SQLite; последующая авторизация, включая первого Admin, выполняется по записи сертификата в реестре. Enrollment endpoint не требует клиентского сертификата, поскольку предназначен для первичного подключения, но требует одноразовый 256-bit invitation token, ограничен 5 запросами в минуту на IP и принимает запросы не более 128 KiB. В SQLite хранится только SHA-256 hash токена; новое приглашение отзывает предыдущее неиспользованное.
+Все /admin endpoints требуют mTLS и роль Admin. Все /api/v1/signatures endpoints требуют mTLS и роль SigningOperator либо Admin. Первый администратор выпускается локальной bootstrap-утилитой из CSR и регистрируется в SQLite; последующая авторизация, включая первого Admin, выполняется по записи сертификата в реестре. Enrollment endpoint не требует клиентского сертификата, поскольку предназначен для первичного подключения, но требует одноразовый 256-bit invitation token, ограничен 5 запросами в минуту на IP и принимает запросы не более 128 KiB. В SQLite хранится только SHA-256 hash токена; новое приглашение отзывает предыдущее неиспользованное.
 
 ## Целевая модель выпуска сертификатов
 
@@ -168,7 +168,7 @@
 - Первичный HTTPS CSR enrollment реализован. Клиентский CNG key adapter, renewal, CRL/OCSP и production trust/ACL ещё не реализованы.
 - TLS допускает соединение без клиентского сертификата для health и первичного enrollment endpoint; enrollment защищён одноразовым приглашением, административные endpoint требуют зарегистрированный клиентский сертификат и роль Admin.
 - Application-level CMS/CAdES sign-then-encrypt envelope ещё не реализован.
-- API пока не принимает документы и не выполняет операции подписания через HTTP.
+- Signing API принимает файлы только через multipart upload, не принимает клиентские локальные пути, ограничивает каждый файл 32 MiB и использует уникальный временный каталог на операцию. Результаты и временные файлы удаляются после ответа.\n- Signing API является первым вертикальным срезом: нет operation manager, асинхронных задач, idempotency/replay store и отдельной application-level CMS подписи/шифрования. Не считать его завершённым production API.
 - TLS server certificate автоматически создаётся PKI bootstrap в CurrentUser\My service identity.
 - Для целевого токена требуется отдельная проверка Session 0 и PIN UX.
 
