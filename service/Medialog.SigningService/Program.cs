@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Net.Security;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -448,6 +450,34 @@ app.MapPost("/api/v1/certificates/renew", async (
         });
     }
 }).RequireAuthorization("Client");
+
+app.MapGet("/api/v1/pki/revocations", async (CancellationToken cancellationToken) =>
+{
+    var generatedUtc = DateTimeOffset.UtcNow;
+    var revoked = await registryStore.ListRevokedCertificatesAsync(cancellationToken);
+    var payload = new
+    {
+        schemaVersion = 1,
+        issuerThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+        generatedUtc,
+        revokedCertificates = revoked
+    };
+    var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+    using var issuerKey = pkiResult.IssuingCaCertificate.GetRSAPrivateKey();
+    if (issuerKey is null)
+        return Results.Problem(title: "Issuing CA signing key is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var signature = issuerKey.SignData(payloadBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    return Results.Ok(new
+    {
+        contentType = "application/vnd.medialog.revocation-manifest+json",
+        signatureAlgorithm = "RSASSA-PKCS1-v1_5-SHA256",
+        payloadBase64 = Convert.ToBase64String(payloadBytes),
+        signatureBase64 = Convert.ToBase64String(signature),
+        signingCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem()
+    });
+}).AllowAnonymous();
 
 app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
 {

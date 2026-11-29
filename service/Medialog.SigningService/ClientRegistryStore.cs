@@ -545,6 +545,29 @@ public sealed class ClientRegistryStore
         return true;
     }
 
+    public async Task<IReadOnlyList<RevokedCertificateEntry>> ListRevokedCertificatesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Thumbprint, SerialNumber, Subject, Issuer, RevokedUtc, RevocationReason
+            FROM ClientCertificates
+            WHERE Status = 'Revoked' AND RevokedUtc IS NOT NULL
+            ORDER BY RevokedUtc DESC;
+            """;
+        var entries = new List<RevokedCertificateEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            entries.Add(new RevokedCertificateEntry(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetString(3), ParseTimestamp(reader.GetString(4)),
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
+        }
+        return entries;
+    }
+
     public async Task<ClientCertificateAuthorization?> FindCertificateAsync(
         string thumbprint,
         CancellationToken cancellationToken = default)
@@ -961,3 +984,5 @@ public sealed record UpdateClientStatusRequest(string Status);
 public sealed record UpdateClientRolesRequest(string[]? Roles);
 
 public sealed record EnrollmentInvitationResult(string Token, string ClientId, DateTimeOffset ExpiresUtc);
+
+public sealed record RevokedCertificateEntry(string Thumbprint, string SerialNumber, string Subject, string Issuer, DateTimeOffset RevokedUtc, string? Reason);
