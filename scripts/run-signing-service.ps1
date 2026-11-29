@@ -9,6 +9,7 @@ Set-StrictMode -Version Latest
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $ServiceProject = Join-Path $ProjectRoot 'service\Medialog.SigningService\Medialog.SigningService.csproj'
+$AdminBootstrapProject = Join-Path $ProjectRoot 'service\Medialog.SigningService.AdminBootstrap\Medialog.SigningService.AdminBootstrap.csproj'
 $BridgeBuildScript = Join-Path $PSScriptRoot 'build-bridge.ps1'
 $BridgeSource = Join-Path $ProjectRoot 'native\build-x64\Release\cryptopro_native_bridge.exe'
 $OutputRoot = Join-Path $ProjectRoot 'artifacts\local'
@@ -73,6 +74,17 @@ New-Item -ItemType Directory -Path $ServerOutput -Force | Out-Null
 Write-Host ([Environment]::NewLine + '[3/6] Publishing Signing Service...') -ForegroundColor Cyan
 & dotnet publish $ServiceProject --configuration Release --output $ServerOutput
 Assert-LastExitCode 'Signing Service publish'
+
+if (-not (Test-Path -LiteralPath $AdminBootstrapProject)) {
+    throw "AdminBootstrap project was not found: $AdminBootstrapProject"
+}
+$AdminBootstrapOutput = Join-Path $ServerOutput 'AdminBootstrap'
+Write-Host ([Environment]::NewLine + 'Publishing local administrator bootstrap utility...') -ForegroundColor Cyan
+& dotnet publish $AdminBootstrapProject --configuration Release --output $AdminBootstrapOutput
+Assert-LastExitCode 'AdminBootstrap publish'
+if (-not (Test-Path -LiteralPath (Join-Path $AdminBootstrapOutput 'Medialog.SigningService.AdminBootstrap.dll'))) {
+    throw 'Published AdminBootstrap assembly was not found.'
+}
 
 $ServiceDll = Join-Path $ServerOutput 'Medialog.SigningService.dll'
 $ServiceConfig = Join-Path $ServerOutput 'appsettings.json'
@@ -165,6 +177,7 @@ $manifest = [ordered]@{
         serverDirectory = 'Server'
         serviceAssembly = 'Server/Medialog.SigningService.dll'
         serviceConfig = 'Server/appsettings.json'
+        adminBootstrap = 'Server/AdminBootstrap/Medialog.SigningService.AdminBootstrap.dll'
         nativeBridge = 'Server/cryptopro_native_bridge.exe'
         documentationDirectory = 'Documentation'
     }
