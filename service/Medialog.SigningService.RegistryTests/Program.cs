@@ -177,6 +177,18 @@ try
         secondClient.ClientId, "registry-test", 15);
     Check("one-time enrollment invitation is created", firstInvitation is not null &&
         firstInvitation.ClientId == secondClient.ClientId && firstInvitation.Token.Length >= 40);
+
+    if (firstInvitation is not null)
+    {
+        await using var invitationConnection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = databasePath, Mode = SqliteOpenMode.ReadWrite }.ToString());
+        await invitationConnection.OpenAsync();
+        await using var rawTokenCommand = invitationConnection.CreateCommand();
+        rawTokenCommand.CommandText = "SELECT COUNT(*) FROM EnrollmentInvitations WHERE TokenHash = $rawToken;";
+        rawTokenCommand.Parameters.AddWithValue("$rawToken", firstInvitation.Token);
+        var rawTokenStored = Convert.ToInt32(await rawTokenCommand.ExecuteScalarAsync());
+        Check("raw invitation token is not stored in SQLite", rawTokenStored == 0);
+    }
     Check("invitation token resolves to its client",
         firstInvitation is not null &&
         await store.FindEnrollmentClientIdAsync(firstInvitation.Token) == secondClient.ClientId);
@@ -247,7 +259,11 @@ try
     Check("audit records individual certificate revocation", actions.Contains("CLIENT_CERTIFICATE_REVOKED"));
     Check("audit records invitation creation", actions.Contains("CLIENT_ENROLLMENT_INVITATION_CREATED"));
     Check("audit records successful enrollment", actions.Contains("CLIENT_CERTIFICATE_ENROLLED"));
-    Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && !string.IsNullOrWhiteSpace(item.TargetId)));
+    Check("enrollment audit identifies client and invitation creator",
+        audit.Any(item => item.Action == "CLIENT_CERTIFICATE_ENROLLED" &&
+            item.Actor == $"client:{secondClient.ClientId}" &&
+            item.DetailsJson.Contains("invitationCreatedBy", StringComparison.Ordinal)));
+    Check("audit entries have actor and target", audit.All(item => !string.IsNullOrWhiteSpace(item.Actor) && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
 
     Console.WriteLine();
