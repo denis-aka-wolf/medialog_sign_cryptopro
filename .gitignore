@@ -6,6 +6,7 @@
 
 /test-data/
 /admin-bootstrap/
+/artifacts/
 
 **/bin/
 **/obj/
