@@ -1,17 +1,40 @@
-# medialog_signing_client
+# Medialog Signing Client
 
-A new Flutter project.
+Отдельное Windows Flutter-приложение для подключения к Medialog Signing Service с другого компьютера. Не является CryptoPro Workbench и не содержит Native Bridge.
 
-## Getting Started
+## Первый вертикальный срез
 
-This project is a starting point for a Flutter application.
+- Ввод HTTPS-адреса Signing Service.
+- Проверка `GET /api/v1/health`.
+- Отображение версии службы и публичных отпечатков Root CA, Issuing CA и TLS-сертификата.
+- Журнал сетевых попыток и диагностических сообщений в пределах текущего запуска приложения.
+- Таймауты и понятная классификация сетевых/TLS ошибок.
 
-A few resources to get you started if this is your first Flutter project:
+## Безопасность TLS
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Клиент использует стандартную проверку сертификатов Dart `HttpClient` и системную цепочку доверия Windows. Проверка TLS не отключается и не обходится. Самоподписанный, недоверенный, просроченный сертификат или несовпадение имени узла должны приводить к ошибке TLS.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Адрес должен использовать HTTPS. HTTP намеренно отклоняется. Для удалённого подключения DNS-имя или IP-адрес должны присутствовать в SAN серверного TLS-сертификата, а Medialog Root CA должен быть установлен в доверенное хранилище Windows после независимой проверки fingerprint.
+
+## Запуск и проверка
+
+Из корня репозитория:
+
+```powershell
+flutter pub get --directory .\client
+flutter analyze .\client
+flutter test .\client
+flutter run -d windows --project-dir .\client
+```
+
+Сборка:
+
+```powershell
+flutter build windows --release --project-dir .\client
+```
+
+## Ограничения текущего этапа
+
+Пока реализована только анонимная health-проверка. Административные и signing endpoints требуют зарегистрированный клиентский сертификат и mTLS. Клиентский enrollment, создание ключа/CSR в Windows CNG, безопасное хранение non-exportable private key и native mTLS transport ещё не реализованы. Не экспортировать закрытый ключ в PEM ради обхода этого ограничения.
+
+Health endpoint подтверждает только доступность HTTP API и сообщает публичные PKI fingerprints. Он не подтверждает возможность подписания, доступность CryptoPro CSP/CAdES или авторизацию клиента.
