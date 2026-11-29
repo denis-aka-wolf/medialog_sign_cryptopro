@@ -32,7 +32,7 @@
 - SigningService:Https:Port — HTTPS порт.
 - SigningService:Https:TrustedClientThumbprints — allowlist зарегистрированных клиентов (временный механизм до внедрения persistent registry).
 - SigningService:Https:AdminClientThumbprints — allowlist администраторов; эти thumbprints должны также присутствовать в TrustedClientThumbprints.
-- SigningService:Pki — параметры первичной генерации Root CA, Issuing CA и серверного TLS-сертификата.
+- SigningService:Pki — параметры первичной генерации Root CA, Issuing CA и серверного TLS-сертификата. В ServerDnsNames обязательно перечислить DNS-имена/IP, по которым клиенты будут подключаться; localhost оставлен только для локального smoke test.
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
 - SigningService:Logging:RootPath — каталог логов.
 
