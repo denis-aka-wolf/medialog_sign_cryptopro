@@ -192,6 +192,7 @@ builder.Services
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("Client", policy => policy.RequireAuthenticatedUser().RequireClaim("client_id"));
     options.AddPolicy("SigningOperator", policy => policy.RequireRole("SigningOperator", "Admin"));
 });
 
@@ -394,6 +395,58 @@ app.MapPost("/api/v1/enrollment/complete", async (
         });
     }
 }).AllowAnonymous().RequireRateLimiting("Enrollment");
+
+app.MapPost("/api/v1/certificates/renew", async (
+    RenewClientCertificateRequest request,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    var clientId = context.User.FindFirst("client_id")?.Value;
+    var previousThumbprint = context.User.FindFirst("client_thumbprint")?.Value;
+    if (!Guid.TryParseExact(clientId, "N", out _) ||
+        string.IsNullOrWhiteSpace(previousThumbprint) ||
+        string.IsNullOrWhiteSpace(request.CsrPem) || request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "A registered client certificate and valid CSR are required." });
+
+    X509Certificate2 replacement;
+    try
+    {
+        replacement = clientCertificateIssuer.IssueClientCertificate(clientId!, request.CsrPem);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+    }
+
+    using (replacement)
+    {
+        var renewed = await registryStore.RenewCertificateAsync(
+            clientId!, previousThumbprint!, replacement.Thumbprint ?? string.Empty,
+            replacement.SerialNumber, replacement.Subject, replacement.Issuer,
+            new DateTimeOffset(replacement.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(replacement.NotAfter.ToUniversalTime()), cancellationToken);
+        if (!renewed)
+            return Results.Conflict(new { error = "The presented certificate is no longer active for this client." });
+
+        await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_RENEWED", new
+        {
+            clientId, previousThumbprint, newThumbprint = replacement.Thumbprint
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            clientId,
+            certificatePem = replacement.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            thumbprint = replacement.Thumbprint,
+            notBeforeUtc = replacement.NotBefore.ToUniversalTime(),
+            notAfterUtc = replacement.NotAfter.ToUniversalTime(),
+            previousCertificateRevoked = true
+        });
+    }
+}).RequireAuthorization("Client");
 
 app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
 {
@@ -665,3 +718,5 @@ await app.RunAsync();
 public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
 public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
+
+public sealed record RenewClientCertificateRequest(string CsrPem);
