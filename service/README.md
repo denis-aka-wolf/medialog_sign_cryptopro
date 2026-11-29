@@ -31,8 +31,7 @@
 Файл appsettings.json содержит настройки:
 
 - SigningService:Https:Port — HTTPS порт.
-- SigningService:Https:TrustedClientThumbprints — временный bootstrap allowlist клиентов/администратора до завершения enrollment.
-- SigningService:Https:AdminClientThumbprints — временный bootstrap allowlist администраторов; thumbprints администраторов должны также присутствовать в TrustedClientThumbprints.
+- SigningService:Https:TrustedClientThumbprints и AdminClientThumbprints — временный legacy allowlist fallback для миграции/аварийного восстановления. Первоначальный Admin штатно создаётся отдельной локальной bootstrap-утилитой и авторизуется по SQLite registry.
 - SigningService:Registry:DatabasePath — путь к SQLite базе реестра (по умолчанию `%ProgramData%/Medialog/SigningService/data/client-registry.db`).
 - SigningService:Pki — параметры первичной генерации Root CA, Issuing CA и серверного TLS-сертификата. В ServerDnsNames обязательно перечислить DNS-имена/IP, по которым клиенты будут подключаться; localhost оставлен только для локального smoke test.
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
@@ -107,7 +106,7 @@
 
 После проверки TLS-сертификата и цепочки служба ищет его thumbprint в `ClientCertificates` и связывает с записью `Clients`. Доступ разрешается только при активном статусе клиента, активном статусе сертификата и неистёкшем сертификате. Роли берутся из записи клиента.
 
-Статические `TrustedClientThumbprints` и `AdminClientThumbprints` остаются временным bootstrap-механизмом для первоначального администратора. Если сертификат найден в реестре, но неактивен, он не может получить доступ через bootstrap allowlist.
+Статические `TrustedClientThumbprints` и `AdminClientThumbprints` сохранены как временный legacy fallback для миграции/аварийного восстановления. Первоначальный Admin создаётся локальной утилитой и после регистрации авторизуется по SQLite. Если сертификат найден в реестре, но неактивен, allowlist не может вернуть ему доступ.
 
 ### Текущие ограничения и production требования
 
@@ -150,7 +149,7 @@
 - POST /api/v1/admin/clients/{clientId}/enrollment-invitations — создать одноразовое приглашение (5..60 минут); сырой токен возвращается только один раз.
 - POST /api/v1/enrollment/complete — публичный HTTPS endpoint первичной регистрации по invitation token и PKCS#10 CSR; выдаёт только публичный сертификат и CA chain.
 
-Все /admin endpoints требуют mTLS и роль Admin. Начальный администратор проходит временную bootstrap-проверку по allowlist; далее обычная авторизация выполняется по записи сертификата в реестре. Enrollment endpoint не требует клиентского сертификата, поскольку предназначен для первичного подключения, но требует одноразовый 256-bit invitation token, ограничен 5 запросами в минуту на IP и принимает запросы не более 128 KiB. В SQLite хранится только SHA-256 hash токена; новое приглашение отзывает предыдущее неиспользованное.
+Все /admin endpoints требуют mTLS и роль Admin. Первый администратор выпускается локальной bootstrap-утилитой из CSR и регистрируется в SQLite; последующая авторизация, включая первого Admin, выполняется по записи сертификата в реестре. Enrollment endpoint не требует клиентского сертификата, поскольку предназначен для первичного подключения, но требует одноразовый 256-bit invitation token, ограничен 5 запросами в минуту на IP и принимает запросы не более 128 KiB. В SQLite хранится только SHA-256 hash токена; новое приглашение отзывает предыдущее неиспользованное.
 
 ## Целевая модель выпуска сертификатов
 
@@ -162,12 +161,12 @@
 
 ## Ограничения безопасности первого каркаса
 
-- Bootstrap thumbprints пока остаются временным механизмом для первоначального доступа; сертификаты остальных клиентов авторизуются через SQLite registry.
+- Bootstrap thumbprints остаются только временным legacy fallback; первый Admin и остальные клиенты авторизуются через SQLite registry.
 - Реестр получает метаданные сертификатов через первичный CSR enrollment; renewal и CRL/OCSP пока отсутствуют.
 - SQLite-файл требует отдельной настройки ACL, резервного копирования и восстановления для production.
 - Switch interaction logging пока runtime-only и сбрасывается при перезапуске.
 - Первичный HTTPS CSR enrollment реализован. Клиентский CNG key adapter, renewal, CRL/OCSP и production trust/ACL ещё не реализованы.
-- TLS допускает соединение без клиентского сертификата для health и первичного enrollment endpoint; enrollment защищён одноразовым приглашением, административные endpoint требуют сертификат, allowlist и роль Admin.
+- TLS допускает соединение без клиентского сертификата для health и первичного enrollment endpoint; enrollment защищён одноразовым приглашением, административные endpoint требуют зарегистрированный клиентский сертификат и роль Admin.
 - Application-level CMS/CAdES sign-then-encrypt envelope ещё не реализован.
 - API пока не принимает документы и не выполняет операции подписания через HTTP.
 - TLS server certificate автоматически создаётся PKI bootstrap в CurrentUser\My service identity.
