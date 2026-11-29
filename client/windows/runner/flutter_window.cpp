@@ -5,6 +5,8 @@
 #include <wincrypt.h>
 #include <ncrypt.h>
 #include <algorithm>
+#include <cstring>
+#include <cwchar>
 #include <optional>
 #include <string>
 #include <vector>

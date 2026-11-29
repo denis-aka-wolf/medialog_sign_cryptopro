@@ -132,14 +132,14 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
       if(f.file){
         final file=File(v);if(!await file.exists())throw FormatException('Файл не найден: $v');
         final name=v.split(RegExp(r'[\\/]')).last.replaceAll('"','');
-        builder.add(utf8.encode('--$boundary\\r\\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n'));
+        builder.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n'));
         builder.add(await file.readAsBytes());
-        builder.add(utf8.encode('\\r\\n'));
+        builder.add(utf8.encode('\r\n'));
       }else{
-        builder.add(utf8.encode('--$boundary\\r\\nContent-Disposition: form-data; name="${f.name}"\\r\\n\\r\\n$v\\r\\n'));
+        builder.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"\r\n\r\n$v\r\n'));
       }
     }
-    builder.add(utf8.encode('--$boundary--\\r\\n'));
+    builder.add(utf8.encode('--$boundary--\r\n'));
     return builder.takeBytes();
   }
 
@@ -161,7 +161,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
         if(op.multipart){
           body=await _multipartBytes(i,op);
           final first=utf8.decode(body.take(100).toList(),allowMalformed:true);
-          final match=RegExp(r'^--(medialog-[^\\r\\n]+)').firstMatch(first);
+          final match=RegExp(r'^--(medialog-[^\r\n]+)').firstMatch(first);
           if(match==null) throw const FormatException('Не удалось определить multipart boundary.');
           headers['Content-Type']='multipart/form-data; boundary=${match.group(1)}';
         }else if(op.method!='GET'){
@@ -172,8 +172,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
         final status=native['statusCode'] as int? ?? 0;
         final rawHeaders=native['headers'] as String? ?? '';
         final bytes=(native['body'] as Uint8List?) ?? Uint8List(0);
-        final mime=RegExp(r'(?im)^Content-Type:\\s*([^;\\r\\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
-        setState(()=>_results[i]='HTTP $status\\n$uri\\nContent-Type: $mime\\n\\nHEADERS\\n$rawHeaders\\nBODY\\n${_response(bytes,mime)}');
+        final mime=RegExp(r'(?im)^Content-Type:\\s*([^;\r\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
+        setState(()=>_results[i]='HTTP $status\n$uri\nContent-Type: $mime\n\nHEADERS\n$rawHeaders\nBODY\n${_response(bytes,mime)}');
         return;
       }
       final req=await _http.openUrl(op.method,uri).timeout(const Duration(seconds:12));
@@ -184,8 +184,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
       final mime=res.headers.contentType?.mimeType??'unknown';
       final headerLines=<String>[];
       res.headers.forEach((name,values){headerLines.add('$name: ${values.join(', ')}');});
-      final headers=headerLines.join('\\n');
-      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\\n$uri\\nContent-Type: $mime\\n\\nHEADERS\\n$headers\\n\\nBODY\\n${_response(bytes,mime)}');
+      final headers=headerLines.join('\n');
+      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n${_response(bytes,mime)}');
     }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n${e.message}');}
     on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n${e.message}\nПроверьте доверие к CA и SAN сертификата сервера.');}
     on FormatException catch(e){setState(()=>_results[i]='INPUT ERROR\n${e.message}');}
