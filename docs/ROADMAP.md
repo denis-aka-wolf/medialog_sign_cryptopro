@@ -27,18 +27,19 @@
 - [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
 - [x] Усиленная проверка цепочки, ролей сертификатов, SAN и соответствия CNG private keys.
 
-### SQLite Registry и certificate lifecycle: 34/34 isolated integration checks passed locally (2026-11-29). Enrollment API tests pending.
+### SQLite Registry, certificate lifecycle и enrollment primitives: 44/44 isolated integration checks passed locally (2026-11-29). Signing Service Release build passed.
 
-- [x] Release-сборка Signing Service прошла без предупреждений и ошибок после обновления SQLitePCLRaw.
+- [x] Release-сборка Signing Service прошла без предупреждений и ошибок после обновления SQLitePCLRaw; повторная сборка после добавления HTTPS enrollment также прошла без предупреждений и ошибок (2026-11-29).
 - [x] Служба запустилась в Production и слушает HTTPS на порту 8443.
 - [x] SQLite-файл создан в `%ProgramData%\\Medialog\\SigningService\\data\\client-registry.db`.
 - [x] `PRAGMA integrity_check` вернул `ok`.
 - [x] Подтверждены таблицы Clients, ClientCertificates и RegistryAudit, внешний ключ ClientCertificates.ClientId → Clients.ClientId и ожидаемые индексы.
 - [x] Health endpoint вернул `status=ok`, `pki.initialized=True`.
-- [x] Изолированный C# integration harness: 28 проверок реального ClientRegistryStore и lifecycle сертификатов пройдены (создание клиента, роли, статусы, terminal revoke, audit).
-- [ ] Повторный запуск расширенного integration harness для регистрации/отзыва сертификатов и каскадного отзыва клиента ожидает локального результата.
+- [x] Изолированный C# integration harness: 44 проверки реальных ClientRegistryStore и ClientCertificateIssuer пройдены, включая CSR proof-of-possession, ограничения CSR, приглашения, ротацию/одноразовое потребление токена, регистрацию/отзыв сертификатов и аудит.
+- [x] Release-сборка `Medialog.SigningService.csproj` после подключения HTTPS enrollment прошла локально без предупреждений и ошибок.
+- [ ] Полный HTTP end-to-end тест через Kestrel: Admin mTLS → создание приглашения → HTTPS CSR enrollment → получение клиентского сертификата.
 
-Эти проверки подтверждают сборку, запуск, инициализацию и структуру базы. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CSR issuer primitive реализован и покрывается расширенными тестами; enrollment invitations и HTTP workflow ещё не подключены. CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
+Проверки 44/44 подтверждают внутреннюю логику реестра, issuer и lifecycle enrollment, но не прохождение HTTP-маршрутов через Kestrel. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
 
 ### Реализовано в исходниках, но не считается подтверждённым
 
@@ -169,7 +170,9 @@
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
 - [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
 - [ ] Тесты поддельного CA, чужого сертификата, отозванного сертификата, истечения срока и повторной регистрации.
-- [ ] Локально прогнать расширенные тесты enrollment invitation lifecycle и собрать Signing Service после подключения HTTP workflow.
+- [x] Локально прогнать расширенные тесты enrollment invitation lifecycle: 44/44 passed (2026-11-29).
+- [x] Собрать Signing Service после подключения HTTP workflow: Release build passed, 0 warnings, 0 errors (2026-11-29).
+- [ ] Выполнить HTTP end-to-end проверку Admin invitation и public CSR enrollment через реальный Kestrel listener.
 
 **Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Клиент генерирует собственный закрытый ключ локально, CryptoPro на клиенте не требуется, private keys никогда не передаются по сети.
 
