@@ -114,7 +114,11 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
       final res=await req.close().timeout(const Duration(seconds:35));
       final bytes=await res.fold<List<int>>(<int>[],(a,b)=>a..addAll(b));
       final mime=res.headers.contentType?.mimeType??'unknown';
-      final headerLines = <String>[];\n      res.headers.forEach((name, values) {\n        headerLines.add('$name: ${values.join(', ')}');\n      });\n      final headers = headerLines.join('\\n');
+      final headerLines = <String>[];
+      res.headers.forEach((name, values) {
+        headerLines.add('$name: ${values.join(', ')}');
+      });
+      final headers = headerLines.join('\\n');
       setState(()=>_results[i]='HTTP '+res.statusCode.toString()+' '+(res.reasonPhrase??'')+'\n'+uri.toString()+'\nContent-Type: '+mime+'\n\nHEADERS\n'+headers+'\n\nBODY\n'+_response(bytes,mime));
     }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n'+e.message);}
     on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n'+e.message+'\nПроверьте доверие к CA и SAN сертификата сервера.');}
