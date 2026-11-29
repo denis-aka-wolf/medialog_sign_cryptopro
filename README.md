@@ -4,9 +4,9 @@
 
 ## Цель продукта
 
-Medialog подключается к одному **CryptoPro Signing Service API** в двух вариантах размещения:
+Medialog подключается к одному CryptoPro Signing Service API в двух вариантах размещения:
 
-- **Desktop:** клиент обращается к локальному endpoint на `localhost`.
+- **Desktop:** клиент обращается к локальному endpoint на localhost.
 - **Server-side:** доверенный клиент обращается к endpoint сервиса по HTTPS.
 
 Это единый продукт, API и криптографическое ядро. Различаются endpoint, host deployment и security context. Desktop сценарий с USB-токеном/PIN может требовать интерактивный пользовательский agent: Windows-служба в Session 0 не должна рассчитывать на показ пользовательских диалогов.
@@ -19,29 +19,33 @@ Medialog подключается к одному **CryptoPro Signing Service AP
 - CAdES-T;
 - CAdES-X Long Type 1.
 
-Native Bridge реализует создание CAdES-BES и повышение результата до CAdES-T или CAdES-X Long Type 1 через `CadesEnhanceMessage`. Flutter Workbench позволяет выбрать профиль и необязательный TSP URL. Проверка принимает ожидаемый профиль и возвращает статус SDK и время signature timestamp. Реализация ещё требует сборки на Windows с установленным SDK 2.0.15273 и криптографических acceptance-тестов на реальных тестовых сертификатах, TSP и OCSP.
+**CAdES-BES:** подтверждены реальное detached-подписание и проверка на Windows x64 с CryptoPro CSP 5.0.13003, CAdES Runtime x64 и USB ГОСТ-сертификатом. Подробные команды и результаты приведены в [практическом руководстве Native Bridge](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md).
+
+**CAdES-T и CAdES-X Long Type 1:** остаются следующими этапами интеграционного тестирования, включая TSP/OCSP и независимую проверку.
 
 ## Структура
 
-- `app/` — Flutter-клиент.
-- `native/` — C++ Native Bridge / криптографический слой.
-- `docs/` — архитектура, API, безопасность, тестирование и roadmap.
-- `docs/pki_sdk_docs/` — локальная официальная документация и дистрибутив CryptoPro SDK.
+- app/ — Flutter-клиент.
+- native/ — C++ Native Bridge / криптографический слой.
+- docs/ — архитектура, API, безопасность, тестирование и roadmap.
+- docs/pki_sdk_docs/ — локальная официальная документация и дистрибутив CryptoPro SDK.
 
 ## Документация
 
-Начните с [индекса документации](docs/INDEX.md), затем изучите:
+Начните с [индекса документации](docs/INDEX.md). Практический сценарий реального подписания: [NATIVE_BRIDGE_PRACTICAL_TEST.md](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md).
 
-- [Целевая архитектура и диаграммы](docs/ARCHITECTURE.md)
-- [Roadmap до production](docs/ROADMAP.md)
+Другие основные документы:
+
+- [Целевая архитектура](docs/ARCHITECTURE.md)
+- [JSON-протокол Native Bridge](docs/BRIDGE_PROTOCOL.md)
+- [Roadmap](docs/ROADMAP.md)
 - [Профили CAdES](docs/CADES_PROFILES.md)
-- [Решения по CAdES API](docs/CADES_API.md)
-- [SDK Inventory](docs/SDK_INVENTORY.md)
-- [Windows Server](docs/WINDOWS_SERVER.md)
+- [Сборка и установка](docs/BUILD_AND_INSTALL.md)
+- [План тестирования и результаты](docs/TESTING.md)
 
 ## Важные ограничения
 
-- Среда разработки и целевая Windows-конфигурация должны быть проверены отдельно.
-- Нужны подтверждённые версии и лицензии CryptoPro CSP, CAdES runtime/SDK, драйверов и дополнительных компонентов.
+- Среда разработки и целевая Windows-конфигурация должны проверяться отдельно.
 - Криптографическая проверка подписи не тождественна проверке доверия к цепочке, отзыва сертификата и timestamp.
 - PIN-коды и закрытые ключи не должны передаваться через API или попадать в логи.
+- Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или production readiness.
