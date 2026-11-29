@@ -27,7 +27,7 @@
 - [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
 - [x] Усиленная проверка цепочки, ролей сертификатов, SAN и соответствия CNG private keys.
 
-### Реестр SQLite: локально проверено
+### Реестр SQLite registry and certificate lifecycle: 28/28 isolated integration checks passed locally (2026-11-29). SQLite: локально проверено
 
 - [x] Release-сборка Signing Service прошла без предупреждений и ошибок после обновления SQLitePCLRaw.
 - [x] Служба запустилась в Production и слушает HTTPS на порту 8443.
