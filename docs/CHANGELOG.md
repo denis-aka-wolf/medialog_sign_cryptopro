@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased - Signing Service security foundation
+
+- Добавлен SERVICE_SECURITY_DESIGN.md: внутренняя PKI, CSR enrollment, server/client certificates, mTLS, прикладная подпись и шифрование сообщений, anti-replay, API, logging и административная Flutter-панель.
+- Уточнена модель закрытых ключей: каждая сторона генерирует ключевую пару локально; через API передаются CSR и публичные сертификаты, private keys не передаются.
+- Зафиксировано разделение сертификатов TLS, подписи и шифрования с проверкой Key Usage/EKU и CryptoPro GOST compatibility.
+- Уточнены требования к Windows Service identity, CurrentUser\\MY, загруженному профилю и Session 0/PIN UX.
+- Roadmap переписан как release plan самостоятельного Signing Service; интеграция НетрИки отложена до прохождения release gate.
+- Обновлены SECURITY.md, WINDOWS_SERVER.md и индекс документации.
+
+# Changelog
+
 ## Unreleased - verified CAdES-BES integration
 
 - Добавлена практическая инструкция docs/NATIVE_BRIDGE_PRACTICAL_TEST.md с командами PowerShell для status, list-certificates, проверки сертификата и цепочки, создания тестового файла, detached CAdES-BES signing/verification и негативного теста после изменения документа.
