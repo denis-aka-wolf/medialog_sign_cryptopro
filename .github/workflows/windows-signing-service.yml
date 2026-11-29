@@ -1,0 +1,31 @@
+name: Windows Signing Service
+
+on:
+  push:
+    branches: [main, feature/signing-service-foundation]
+    paths:
+      - "service/**"
+      - ".github/workflows/windows-signing-service.yml"
+  pull_request:
+    paths:
+      - "service/**"
+      - ".github/workflows/windows-signing-service.yml"
+  workflow_dispatch:
+
+jobs:
+  build-service:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore service/Medialog.SigningService/Medialog.SigningService.csproj
+
+      - name: Build Release
+        run: dotnet build service/Medialog.SigningService/Medialog.SigningService.csproj --configuration Release --no-restore
