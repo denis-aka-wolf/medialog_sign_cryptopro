@@ -9,6 +9,7 @@ namespace Medialog.SigningService;
 public sealed class ClientRegistryStore
 {
     private readonly string _connectionString;
+    private readonly string _backupDirectory;
 
     public ClientRegistryStore(IOptions<SigningServiceOptions> options)
     {
@@ -18,6 +19,11 @@ public sealed class ClientRegistryStore
             throw new InvalidOperationException("SigningService:Registry:DatabasePath is required.");
 
         var fullPath = Path.GetFullPath(configuredPath);
+        var configuredBackupDirectory = Environment.ExpandEnvironmentVariables(
+            options.Value.Registry.BackupDirectoryPath);
+        _backupDirectory = Path.GetFullPath(string.IsNullOrWhiteSpace(configuredBackupDirectory)
+            ? Path.Combine(Path.GetDirectoryName(fullPath)!, "backups")
+            : configuredBackupDirectory);
         var directory = Path.GetDirectoryName(fullPath);
         if (string.IsNullOrWhiteSpace(directory))
             throw new InvalidOperationException("Client registry database path has no parent directory.");
