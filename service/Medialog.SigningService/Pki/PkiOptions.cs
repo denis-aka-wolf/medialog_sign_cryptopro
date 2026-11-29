@@ -9,7 +9,10 @@ public sealed class PkiOptions
     public string ServerCertificateSubject { get; set; } = "CN=Medialog Signing Service";
     public string[] ServerDnsNames { get; set; } = ["localhost"];
     public int RsaKeySize { get; set; } = 3072;
+    public int RootCaValidityDays { get; set; } = 10950;
+    public int IssuingCaValidityDays { get; set; } = 7300;
     public int ServerCertificateValidityDays { get; set; } = 730;
+    public int ClientCertificateValidityDays { get; set; } = 365;
     public PkiLifecycleOptions Lifecycle { get; set; } = new();
 
     public sealed class PkiLifecycleOptions

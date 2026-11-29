@@ -57,7 +57,7 @@ var pkiBootstrap = new PkiBootstrapService(pkiOptions);
 var pkiResult = pkiBootstrap.EnsureInitialized();
 var serverCertificate = pkiResult.ServerCertificate;
 var clientCertificateIssuer = new ClientCertificateIssuer(
-    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
+    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate,\n    pkiOptions.ClientCertificateValidityDays);
 
 builder.Services.AddSingleton<IServerCertificateIssuer>(pkiBootstrap);
 builder.Services.AddSingleton(sp => new PkiLifecycleManager(
