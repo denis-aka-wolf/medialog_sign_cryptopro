@@ -73,7 +73,11 @@ PkiLifecycleManager pkiLifecycleManager = null!;
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 128 * 1024;
-    options.ListenAnyIP(serviceOptions.Https.Port, listen =>
+    var bindAddressText = builder.Configuration["SigningService:Https:BindAddress"] ?? "0.0.0.0";
+if (!System.Net.IPAddress.TryParse(bindAddressText, out var bindAddress))
+    throw new InvalidOperationException("SigningService:Https:BindAddress must be a valid IP address.");
+
+options.Listen(bindAddress, serviceOptions.Https.Port, listen =>
     {
         listen.UseHttps(https =>
         {
