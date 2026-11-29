@@ -189,7 +189,7 @@ public sealed class PkiBootstrapService
             .Any(item => string.Equals(item.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase));
 
         if (!exists)
-            trustStore.Add(new X509Certificate2(certificate.RawData));
+            trustStore.Add(X509CertificateLoader.LoadCertificate(certificate.RawData));
     }
 
     private CngKey OpenOrCreateKey(string keyName)
