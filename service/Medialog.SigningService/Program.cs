@@ -44,6 +44,11 @@ var serviceOptions = builder.Configuration
 if (serviceOptions.Https.Port is < 1 or > 65535)
     throw new InvalidOperationException("SigningService:Https:Port must be between 1 and 65535.");
 
+if (!new[] { "CertificateOnly", "CertificateAndRegistry" }.Contains(
+    serviceOptions.Https.ClientTrustMode, StringComparer.OrdinalIgnoreCase))
+    throw new InvalidOperationException(
+        "SigningService:Https:ClientTrustMode must be CertificateOnly or CertificateAndRegistry.");
+
 var pkiOptions = builder.Configuration
     .GetSection(PkiOptions.SectionName)
     .Get<PkiOptions>() ?? new PkiOptions();
@@ -136,6 +141,8 @@ builder.Services
                     claims.Add(new Claim(ClaimTypes.NameIdentifier, thumbprint));
                     claims.Add(new Claim("client_id", thumbprint));
                     claims.Add(new Claim(ClaimTypes.Role, "Client"));
+                    if (adminClients.Contains(thumbprint))
+                        claims.Add(new Claim(ClaimTypes.Role, "Admin"));
                     context.Principal = new ClaimsPrincipal(
                         new ClaimsIdentity(claims, context.Scheme.Name));
                     context.Success();
