@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'models/health_response.dart';
 import 'services/signing_service_client.dart';
@@ -81,7 +81,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       _addEntry(
         '200',
         '/api/v1/health',
-        'Успешный ответ за ${elapsed} мс',
+        'Успешный ответ за $elapsed мс',
         success: result.isHealthy,
       );
     } catch (error) {

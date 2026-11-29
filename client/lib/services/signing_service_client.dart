@@ -55,7 +55,7 @@ class SigningServiceClient {
       final request = await _httpClient.getUrl(uri).timeout(
         const Duration(seconds: 10),
       );
-      request.headers.accept.add('application/json');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(
         const Duration(seconds: 15),
       );
