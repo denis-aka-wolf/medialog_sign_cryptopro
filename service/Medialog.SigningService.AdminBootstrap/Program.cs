@@ -55,11 +55,29 @@ try
     var stagedCertificate = certificatePath + suffix;
     var stagedIssuing = issuingPath + suffix;
     var stagedRoot = rootPath + suffix;
+    var stagedPaths = new[] { stagedCertificate, stagedIssuing, stagedRoot };
+    foreach (var path in stagedPaths)
+    {
+        if (File.Exists(path))
+            throw new IOException($"Refusing to overwrite an existing staging file: {path}");
+    }
+
+    var publishedPaths = new List<string>();
+    var registryCommitted = false;
     try
     {
         await File.WriteAllBytesAsync(stagedCertificate, clientCertificate.Export(X509ContentType.Cert));
         await File.WriteAllBytesAsync(stagedIssuing, pki.IssuingCaCertificate.Export(X509ContentType.Cert));
         await File.WriteAllBytesAsync(stagedRoot, pki.RootCaCertificate.Export(X509ContentType.Cert));
+
+        // Publish the public files before committing the administrator record. If file
+        // publication fails, the registry remains empty and bootstrap can be retried.
+        File.Move(stagedCertificate, certificatePath);
+        publishedPaths.Add(certificatePath);
+        File.Move(stagedIssuing, issuingPath);
+        publishedPaths.Add(issuingPath);
+        File.Move(stagedRoot, rootPath);
+        publishedPaths.Add(rootPath);
 
         await registry.BootstrapFirstAdministratorAsync(
             clientId,
@@ -70,16 +88,21 @@ try
             clientCertificate.Issuer,
             new DateTimeOffset(clientCertificate.NotBefore.ToUniversalTime()),
             new DateTimeOffset(clientCertificate.NotAfter.ToUniversalTime()));
-
-        File.Move(stagedCertificate, certificatePath);
-        File.Move(stagedIssuing, issuingPath);
-        File.Move(stagedRoot, rootPath);
+        registryCommitted = true;
     }
     finally
     {
         TryDelete(stagedCertificate);
         TryDelete(stagedIssuing);
         TryDelete(stagedRoot);
+
+        // If registry insertion failed, remove only files created by this invocation.
+        // A crash in this narrow window can leave harmless public certificate files.
+        if (!registryCommitted)
+        {
+            foreach (var path in publishedPaths)
+                TryDelete(path);
+        }
     }
 
     Console.WriteLine("First administrator successfully registered.");
