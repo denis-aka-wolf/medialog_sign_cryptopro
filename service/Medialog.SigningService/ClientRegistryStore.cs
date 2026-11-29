@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -81,6 +82,20 @@ public sealed class ClientRegistryStore
 
             CREATE INDEX IF NOT EXISTS IX_RegistryAudit_TimestampUtc
                 ON RegistryAudit(TimestampUtc DESC);
+
+            CREATE TABLE IF NOT EXISTS EnrollmentInvitations (
+                TokenHash TEXT NOT NULL PRIMARY KEY,
+                ClientId TEXT NOT NULL,
+                CreatedUtc TEXT NOT NULL,
+                ExpiresUtc TEXT NOT NULL,
+                CreatedBy TEXT NOT NULL,
+                ConsumedUtc TEXT NULL,
+                RevokedUtc TEXT NULL,
+                FOREIGN KEY (ClientId) REFERENCES Clients(ClientId)
+            );
+
+            CREATE INDEX IF NOT EXISTS IX_EnrollmentInvitations_ClientId
+                ON EnrollmentInvitations(ClientId);
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -253,6 +268,170 @@ public sealed class ClientRegistryStore
         return changed == 1;
     }
 
+    public async Task<EnrollmentInvitationResult?> CreateEnrollmentInvitationAsync(
+        string clientId,
+        string actor,
+        int lifetimeMinutes = 15,
+        CancellationToken cancellationToken = default)
+    {
+        if (lifetimeMinutes is < 5 or > 60)
+            throw new ArgumentOutOfRangeException(nameof(lifetimeMinutes), "Invitation lifetime must be 5..60 minutes.");
+
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var tokenHash = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
+        var now = DateTimeOffset.UtcNow;
+        var expires = now.AddMinutes(lifetimeMinutes);
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var clientCommand = connection.CreateCommand())
+        {
+            clientCommand.Transaction = (SqliteTransaction)transaction;
+            clientCommand.CommandText = "SELECT Status FROM Clients WHERE ClientId = $clientId LIMIT 1;";
+            clientCommand.Parameters.AddWithValue("$clientId", clientId);
+            var status = (string?)await clientCommand.ExecuteScalarAsync(cancellationToken);
+            if (status is null)
+                return null;
+            if (status != "Active")
+                throw new InvalidOperationException("Enrollment invitations can only be created for Active clients.");
+        }
+
+        await using (var revokePrevious = connection.CreateCommand())
+        {
+            revokePrevious.Transaction = (SqliteTransaction)transaction;
+            revokePrevious.CommandText = """
+                UPDATE EnrollmentInvitations SET RevokedUtc = $now
+                WHERE ClientId = $clientId AND ConsumedUtc IS NULL AND RevokedUtc IS NULL;
+                """;
+            revokePrevious.Parameters.AddWithValue("$now", FormatTimestamp(now));
+            revokePrevious.Parameters.AddWithValue("$clientId", clientId);
+            await revokePrevious.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = (SqliteTransaction)transaction;
+            insert.CommandText = """
+                INSERT INTO EnrollmentInvitations
+                    (TokenHash, ClientId, CreatedUtc, ExpiresUtc, CreatedBy)
+                VALUES ($hash, $clientId, $created, $expires, $actor);
+                """;
+            insert.Parameters.AddWithValue("$hash", tokenHash);
+            insert.Parameters.AddWithValue("$clientId", clientId);
+            insert.Parameters.AddWithValue("$created", FormatTimestamp(now));
+            insert.Parameters.AddWithValue("$expires", FormatTimestamp(expires));
+            insert.Parameters.AddWithValue("$actor", actor);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
+            "CLIENT_ENROLLMENT_INVITATION_CREATED", "Client", clientId,
+            new { expiresUtc = expires, lifetimeMinutes }, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+
+        return new EnrollmentInvitationResult(token, clientId, expires);
+    }
+
+    /// <summary>
+    /// Atomically consumes a one-time invitation, registers the issued public certificate,
+    /// and writes the audit event. The raw invitation token is never persisted.
+    /// </summary>
+    public async Task<bool> CompleteEnrollmentAsync(
+        string invitationToken,
+        string thumbprint,
+        string serialNumber,
+        string subject,
+        string issuer,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(invitationToken) || invitationToken.Length > 128)
+            return false;
+
+        var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer) || notAfterUtc <= notBeforeUtc)
+            throw new ArgumentException("Issued certificate metadata is invalid.");
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(invitationToken)));
+        var now = DateTimeOffset.UtcNow;
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        string clientId;
+        string createdBy;
+        await using (var lookup = connection.CreateCommand())
+        {
+            lookup.Transaction = (SqliteTransaction)transaction;
+            lookup.CommandText = """
+                SELECT i.ClientId, i.CreatedBy, i.ExpiresUtc, c.Status
+                FROM EnrollmentInvitations i
+                INNER JOIN Clients c ON c.ClientId = i.ClientId
+                WHERE i.TokenHash = $hash
+                  AND i.ConsumedUtc IS NULL
+                  AND i.RevokedUtc IS NULL
+                LIMIT 1;
+                """;
+            lookup.Parameters.AddWithValue("$hash", tokenHash);
+            await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+                return false;
+            clientId = reader.GetString(0);
+            createdBy = reader.GetString(1);
+            var expires = ParseTimestamp(reader.GetString(2));
+            var status = reader.GetString(3);
+            if (expires <= now || status != "Active")
+                return false;
+        }
+
+        await using (var insert = connection.CreateCommand())
+        {
+            insert.Transaction = (SqliteTransaction)transaction;
+            insert.CommandText = """
+                INSERT INTO ClientCertificates
+                    (Thumbprint, ClientId, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, Status, RegisteredUtc)
+                VALUES
+                    ($thumbprint, $clientId, $serialNumber, $subject, $issuer,
+                     $notBefore, $notAfter, 'Active', $registered);
+                """;
+            insert.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+            insert.Parameters.AddWithValue("$clientId", clientId);
+            insert.Parameters.AddWithValue("$serialNumber", serialNumber.Trim());
+            insert.Parameters.AddWithValue("$subject", subject.Trim());
+            insert.Parameters.AddWithValue("$issuer", issuer.Trim());
+            insert.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            insert.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            insert.Parameters.AddWithValue("$registered", FormatTimestamp(now));
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var consume = connection.CreateCommand())
+        {
+            consume.Transaction = (SqliteTransaction)transaction;
+            consume.CommandText = """
+                UPDATE EnrollmentInvitations SET ConsumedUtc = $now
+                WHERE TokenHash = $hash AND ConsumedUtc IS NULL AND RevokedUtc IS NULL;
+                """;
+            consume.Parameters.AddWithValue("$now", FormatTimestamp(now));
+            consume.Parameters.AddWithValue("$hash", tokenHash);
+            if (await consume.ExecuteNonQueryAsync(cancellationToken) != 1)
+                throw new InvalidOperationException("Enrollment invitation was consumed concurrently.");
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, createdBy,
+            "CLIENT_CERTIFICATE_ENROLLED", "Certificate", normalizedThumbprint,
+            new { clientId, serialNumber, subject, issuer, invitationConsumed = true },
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
     public async Task<ClientCertificateAuthorization?> FindCertificateAsync(
         string thumbprint,
         CancellationToken cancellationToken = default)
@@ -356,6 +535,18 @@ public sealed class ClientRegistryStore
         {
             if (status == "Revoked")
             {
+                await using (var revokeInvitations = connection.CreateCommand())
+                {
+                    revokeInvitations.Transaction = (SqliteTransaction)transaction;
+                    revokeInvitations.CommandText = """
+                        UPDATE EnrollmentInvitations SET RevokedUtc = $now
+                        WHERE ClientId = $clientId AND ConsumedUtc IS NULL AND RevokedUtc IS NULL;
+                        """;
+                    revokeInvitations.Parameters.AddWithValue("$now", FormatTimestamp(now));
+                    revokeInvitations.Parameters.AddWithValue("$clientId", clientId);
+                    await revokeInvitations.ExecuteNonQueryAsync(cancellationToken);
+                }
+
                 await using var revokeCertificates = connection.CreateCommand();
                 revokeCertificates.Transaction = (SqliteTransaction)transaction;
                 revokeCertificates.CommandText = """
@@ -557,3 +748,5 @@ public sealed record RegistryAuditEntry(
 public sealed record CreateClientRequest(string DisplayName, string[]? Roles);
 public sealed record UpdateClientStatusRequest(string Status);
 public sealed record UpdateClientRolesRequest(string[]? Roles);
+
+public sealed record EnrollmentInvitationResult(string Token, string ClientId, DateTimeOffset ExpiresUtc);
