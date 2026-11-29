@@ -10,7 +10,6 @@ public sealed class SigningServiceOptions
     public sealed class HttpsOptions
     {
         public int Port { get; set; } = 8443;
-        public string ServerCertificateThumbprint { get; set; } = "";
         public string[] TrustedClientThumbprints { get; set; } = [];
         public string[] AdminClientThumbprints { get; set; } = [];
     }
