@@ -35,6 +35,8 @@
 - [x] `PRAGMA integrity_check` вернул `ok`.
 - [x] Подтверждены таблицы Clients, ClientCertificates и RegistryAudit, внешний ключ ClientCertificates.ClientId → Clients.ClientId и ожидаемые индексы.
 - [x] Health endpoint вернул `status=ok`, `pki.initialized=True`.
+- [x] Изолированный C# integration harness: 20 проверок реального ClientRegistryStore пройдены (создание клиента, роли, статусы, terminal revoke, audit).
+- [ ] Повторный запуск расширенного integration harness для регистрации/отзыва сертификатов и каскадного отзыва клиента ожидает локального результата.
 
 Эти проверки подтверждают сборку, запуск, инициализацию и структуру базы. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CSR enrollment, выпуск клиентских сертификатов, CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
 
@@ -158,7 +160,10 @@
 - [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
-- [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы, таблица сертификатов подготовлена к CSR enrollment.
+- [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы.
+- [x] Внутренние операции регистрации выданного сертификата и индивидуального отзыва с атомарным аудитом.
+- [x] Отзыв клиентской записи каскадно отзывает все активные сертификаты в одной транзакции.
+- [ ] CSR enrollment пока не подключён к операциям регистрации; произвольная ручная выдача через Admin API отсутствует.
 - [ ] Реестр серийных номеров/thumbprints выпущенных сертификатов и история выдачи/renewal.
 - [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
