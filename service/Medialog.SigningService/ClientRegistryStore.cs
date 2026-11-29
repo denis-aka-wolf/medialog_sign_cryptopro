@@ -146,6 +146,113 @@ public sealed class ClientRegistryStore
         return result;
     }
 
+    /// <summary>
+    /// Registers certificate metadata only after the enrollment flow has issued and validated
+    /// the certificate. This method does not issue certificates or accept private key material.
+    /// </summary>
+    public async Task RegisterIssuedCertificateAsync(
+        string clientId,
+        string thumbprint,
+        string serialNumber,
+        string subject,
+        string issuer,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (string.IsNullOrWhiteSpace(clientId))
+            throw new ArgumentException("ClientId is required.", nameof(clientId));
+        if (string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer))
+            throw new ArgumentException("Certificate serial number, subject and issuer are required.");
+        if (notAfterUtc <= notBeforeUtc)
+            throw new ArgumentException("Certificate NotAfter must be later than NotBefore.");
+
+        var now = DateTimeOffset.UtcNow;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var clientCommand = connection.CreateCommand())
+        {
+            clientCommand.Transaction = (SqliteTransaction)transaction;
+            clientCommand.CommandText = "SELECT Status FROM Clients WHERE ClientId = $clientId LIMIT 1;";
+            clientCommand.Parameters.AddWithValue("$clientId", clientId);
+            var status = (string?)await clientCommand.ExecuteScalarAsync(cancellationToken);
+            if (status is null)
+                throw new InvalidOperationException("Client does not exist.");
+            if (status != "Active")
+                throw new InvalidOperationException("Certificates can only be registered for an Active client.");
+        }
+
+        await using (var command = connection.CreateCommand())
+        {
+            command.Transaction = (SqliteTransaction)transaction;
+            command.CommandText = """
+                INSERT INTO ClientCertificates
+                    (Thumbprint, ClientId, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, Status, RegisteredUtc)
+                VALUES
+                    ($thumbprint, $clientId, $serialNumber, $subject, $issuer,
+                     $notBefore, $notAfter, 'Active', $registered);
+                """;
+            command.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+            command.Parameters.AddWithValue("$clientId", clientId);
+            command.Parameters.AddWithValue("$serialNumber", serialNumber.Trim());
+            command.Parameters.AddWithValue("$subject", subject.Trim());
+            command.Parameters.AddWithValue("$issuer", issuer.Trim());
+            command.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            command.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            command.Parameters.AddWithValue("$registered", FormatTimestamp(now));
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
+            "CLIENT_CERTIFICATE_REGISTERED", "Certificate", normalizedThumbprint,
+            new { clientId, serialNumber, subject, issuer, notBeforeUtc, notAfterUtc },
+            cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    public async Task<bool> RevokeClientCertificateAsync(
+        string thumbprint,
+        string reason,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 500)
+            throw new ArgumentException("Revocation reason must contain 1 to 500 characters.", nameof(reason));
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText = """
+            UPDATE ClientCertificates
+            SET Status = 'Revoked', RevokedUtc = $now, RevocationReason = $reason
+            WHERE Thumbprint = $thumbprint COLLATE NOCASE AND Status = 'Active';
+            """;
+        command.Parameters.AddWithValue("$now", FormatTimestamp(now));
+        command.Parameters.AddWithValue("$reason", reason.Trim());
+        command.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+        var changed = await command.ExecuteNonQueryAsync(cancellationToken);
+
+        if (changed == 1)
+        {
+            await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
+                "CLIENT_CERTIFICATE_REVOKED", "Certificate", normalizedThumbprint,
+                new { reason = reason.Trim() }, cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        return changed == 1;
+    }
+
     public async Task<ClientCertificateAuthorization?> FindCertificateAsync(
         string thumbprint,
         CancellationToken cancellationToken = default)
@@ -247,6 +354,22 @@ public sealed class ClientRegistryStore
 
         if (changed == 1)
         {
+            if (status == "Revoked")
+            {
+                await using var revokeCertificates = connection.CreateCommand();
+                revokeCertificates.Transaction = (SqliteTransaction)transaction;
+                revokeCertificates.CommandText = """
+                    UPDATE ClientCertificates
+                    SET Status = 'Revoked',
+                        RevokedUtc = $now,
+                        RevocationReason = 'Client account revoked'
+                    WHERE ClientId = $clientId AND Status = 'Active';
+                    """;
+                revokeCertificates.Parameters.AddWithValue("$now", FormatTimestamp(now));
+                revokeCertificates.Parameters.AddWithValue("$clientId", clientId);
+                await revokeCertificates.ExecuteNonQueryAsync(cancellationToken);
+            }
+
             await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
                 "CLIENT_STATUS_CHANGED", "Client", clientId, new { status }, cancellationToken);
         }
@@ -351,6 +474,17 @@ public sealed class ClientRegistryStore
         command.Parameters.AddWithValue("$targetId", targetId);
         command.Parameters.AddWithValue("$details", JsonSerializer.Serialize(details));
         await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static string NormalizeThumbprint(string thumbprint)
+    {
+        var normalized = new string((thumbprint ?? string.Empty)
+            .Where(Uri.IsHexDigit)
+            .ToArray())
+            .ToUpperInvariant();
+        if (normalized.Length != 40)
+            throw new ArgumentException("Certificate thumbprint must contain exactly 40 hexadecimal characters.", nameof(thumbprint));
+        return normalized;
     }
 
     private static string[] NormalizeRoles(IReadOnlyCollection<string>? roles)
