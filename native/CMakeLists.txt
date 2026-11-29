@@ -25,7 +25,7 @@ target_include_directories(cryptopro_native_bridge PRIVATE "${CRYPTOPRO_INCLUDE_
 target_link_libraries(cryptopro_native_bridge PRIVATE "${CRYPTOPRO_LIBRARY}" Crypt32 Advapi32 Ncrypt)
 target_compile_definitions(cryptopro_native_bridge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(MSVC)
-  target_compile_options(cryptopro_native_bridge PRIVATE /W4 /permissive- /EHsc /utf-8)
+  target_compile_options(cryptopro_native_bridge PRIVATE /W4 /permissive- /EHsc)
   set_property(TARGET cryptopro_native_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 endif()
 set_target_properties(cryptopro_native_bridge PROPERTIES OUTPUT_NAME "cryptopro_native_bridge")
