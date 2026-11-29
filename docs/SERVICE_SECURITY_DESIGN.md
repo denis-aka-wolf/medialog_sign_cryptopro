@@ -203,3 +203,40 @@ Flutter UI не хранит CA private key и не получает private key
 - CI, installer, upgrade/uninstall, compatibility matrix, security review, operational runbook и release acceptance report.
 
 Реальные CryptoPro/TSP/OCSP и Windows Service тесты должны выполняться на целевой Windows-машине с установленными CSP, CAdES Runtime и подходящими тестовыми сертификатами. Наличие исходников или успешной CI-компиляции не заменяет эти проверки.
+
+## 4.4 Persistent client registry
+
+The Signing Service maintains a local SQLite registry at the configured
+`SigningService:Registry:DatabasePath` (default:
+`%ProgramData%/Medialog/SigningService/data/client-registry.db`).
+
+The initial schema contains:
+
+- `Clients`: stable clientId, display name, status, roles and creation/update metadata.
+- `ClientCertificates`: certificate thumbprint, serial, subject/issuer, validity, status and revocation metadata.
+- `RegistryAudit`: append-only administrative events with actor, action, target and structured details.
+
+Client states are `Active`, `Suspended` and `Revoked`. Certificate states are
+`Active` and `Revoked`. A certificate is accepted only when its registry row
+exists, its certificate status is Active, its client status is Active and its
+NotAfter timestamp is in the future. The TLS certificate-chain and validity
+checks remain mandatory and are performed before registry authorization.
+
+The administrator API currently supports client creation, role changes, state
+changes, certificate inventory lookup and audit lookup. Client certificates
+are not manually imported by this API. CSR enrollment is the only planned
+normal issuance path and will populate ClientCertificates after server-side
+issuance and validation.
+
+For initial bootstrap only, the existing
+`TrustedClientThumbprints` / `AdminClientThumbprints` configuration remains
+as a fallback. It allows a pre-provisioned administrator to enter the API and
+create registry records before enrollment exists. Once clients are enrolled,
+their registry records become the authorization source. A thumbprint already
+present in the registry but suspended/revoked is denied and cannot fall back
+to the bootstrap allowlist.
+
+The SQLite file and its parent directory must be ACL-restricted to the service
+identity and designated server administrators. The database is local service
+state, not a network share. Backup, restore, integrity checking, encryption at
+rest and retention are operational hardening tasks before production.
