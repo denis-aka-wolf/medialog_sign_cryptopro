@@ -99,3 +99,10 @@
 - Не публиковать endpoint напрямую в Интернет.
 - Не считать наличие сертификата доказательством доступа к private key.
 - Не считать успешный mTLS достаточным основанием для разрешения операции без RBAC.
+
+
+## Registry administrator lockout and backup
+
+The registry refuses operations that would leave zero Active clients with the Admin role. An administrator must create or activate another administrator before suspending/revoking the current final administrator or removing its Admin role. These conflicts are returned as HTTP 409.
+
+The admin-only `POST /api/v1/admin/registry/backup` endpoint creates a consistent SQLite online backup and validates it with `PRAGMA integrity_check`. The default directory is `%ProgramData%/Medialog/SigningService/backups`, configurable through `SigningService:Registry:BackupDirectoryPath`. The service does not yet configure NTFS ACLs, schedule backups, replicate them off-host, or expose an online restore operation. Administrators must apply restrictive ACLs, protect off-host copies, and test restore procedures before production.

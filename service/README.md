@@ -192,3 +192,21 @@ HTTP API для attached/detached подписания и проверки фа�
 - Новый сертификат регистрируется для того же `clientId`, предыдущий сертификат отзывается в той же транзакции. При ошибке транзакции прежний сертификат остаётся активным.
 - `GET /api/v1/pki/revocations` возвращает Base64 payload и RSA-SHA256 подпись Issuing CA. Для проверки подписи декодировать `payloadBase64` и `signatureBase64`, затем проверить `VerifyData(payload, signature, SHA256, Pkcs1)` сертификатом Issuing CA, чей thumbprint заранее закреплён в доверенной конфигурации клиента.
 - Манифест пока не является RFC 5280 CRL: он не подключён к Windows CryptoAPI revocation checking и не заменяет OCSP. До появления стандартного CRL/OCSP клиенты обязаны периодически получать и проверять этот feed самостоятельно.
+
+
+## Registry protection and backup
+
+The admin API prevents suspending, revoking, or removing the Admin role from the last active administrator. The operation returns HTTP 409 until another active administrator exists.
+
+An administrator can create a consistent SQLite online backup:
+
+```http
+POST /api/v1/admin/registry/backup
+```
+
+The service uses SQLite's online backup API, then runs `PRAGMA integrity_check` against the backup before reporting success. The default destination is `%ProgramData%/Medialog/SigningService/backups`; configure it with `SigningService:Registry:BackupDirectoryPath`. Backup files inherit the destination directory's Windows ACL. Configure and verify restrictive ACLs for that directory, copy backups to a separate protected system, and periodically test restore while the service is stopped. This endpoint creates a backup but does not implement automated scheduling, off-host replication, or restore.
+
+
+## Runtime diagnostics
+
+The admin-only `GET /api/v1/admin/diagnostics` endpoint reports the Windows service identity and session, configured Bridge executable presence, Bridge status probe result, and whether the service identity can read its `CurrentUser\\My` certificate store. It returns HTTP 200 with `status: degraded` when the service is running but the Bridge probe fails, so infrastructure diagnostics remain available while CryptoPro is unavailable. The endpoint reports certificate counts only and does not expose certificate private keys or PINs.

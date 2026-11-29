@@ -296,7 +296,11 @@ try
     var bootstrapDatabasePath = Path.Combine(testRoot, "first-admin-registry.db");
     var bootstrapStore = new ClientRegistryStore(Options.Create(new SigningServiceOptions
     {
-        Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = bootstrapDatabasePath }
+        Registry = new SigningServiceOptions.RegistryOptions
+        {
+            DatabasePath = bootstrapDatabasePath,
+            BackupDirectoryPath = Path.Combine(testRoot, "backups")
+        }
     }));
     await bootstrapStore.InitializeAsync();
 
@@ -349,6 +353,44 @@ try
 
         Check("rejected second bootstrap does not add another administrator",
             (await bootstrapStore.ListClientsAsync()).Count == 1);
+
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator cannot be suspended",
+            () => bootstrapStore.UpdateClientStatusAsync(adminClientId, "Suspended", "registry-test"));
+
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator cannot lose Admin role",
+            () => bootstrapStore.UpdateClientRolesAsync(adminClientId, ["Client"], "registry-test"));
+
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator certificate cannot be revoked",
+            () => bootstrapStore.RevokeClientCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty, "Lockout test", "registry-test"));
+        Check("rejected administrator certificate revocation leaves certificate active",
+            (await bootstrapStore.FindCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty)) is { IsActive: true });
+
+        var backupAdmin = await bootstrapStore.CreateClientAsync(
+            "Backup Administrator", ["Admin", "Client"], "registry-test");
+        var backupAdminThumbprint = new string('F', 40);
+        await bootstrapStore.RegisterIssuedCertificateAsync(
+            backupAdmin.ClientId, backupAdminThumbprint, "06FA78BC",
+            $"CN=Medialog Client {backupAdmin.ClientId}", "CN=Medialog Issuing CA",
+            notBefore, notAfter, "registry-test");
+        Check("administrator certificate can be revoked when another active administrator certificate exists",
+            await bootstrapStore.RevokeClientCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty, "Replacement administrator ready", "registry-test"));
+
+        var protectedAdmin = (await bootstrapStore.ListClientsAsync())
+            .Single(client => client.ClientId == adminClientId);
+        Check("rejected lockout operations leave administrator unchanged",
+            protectedAdmin.Status == "Active" && protectedAdmin.Roles.Contains("Admin"));
+
+        var backup = await bootstrapStore.CreateBackupAsync();
+        Check("registry backup is created and passes SQLite integrity_check",
+            File.Exists(Path.Combine(Path.Combine(testRoot, "backups"), backup.FileName)) &&
+            !Path.IsPathRooted(backup.FileName) && backup.SizeBytes > 0 &&
+            backup.IntegrityCheck == "ok");
     }
 
     Console.WriteLine();

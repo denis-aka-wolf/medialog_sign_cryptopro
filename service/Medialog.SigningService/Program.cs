@@ -536,6 +536,10 @@ app.MapPut("/api/v1/admin/clients/{clientId}/status", async (
     {
         return Results.BadRequest(new { error = exception.Message });
     }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 }).RequireAuthorization("Admin");
 
 app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
@@ -564,6 +568,10 @@ app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
     {
         return Results.BadRequest(new { error = exception.Message });
     }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/clients/{clientId}/certificates", async (
@@ -580,6 +588,31 @@ app.MapGet("/api/v1/admin/registry/audit", async (
 {
     var audit = await registryStore.ListAuditAsync(limit ?? 100, cancellationToken);
     return Results.Ok(audit);
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/registry/backup", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var backup = await registryStore.CreateBackupAsync(cancellationToken);
+        await dailyLog.ServiceAsync("REGISTRY_BACKUP_CREATED", new
+        {
+            backup.CreatedUtc, backup.SizeBytes, backup.IntegrityCheck
+        }, cancellationToken);
+        return Results.Ok(backup);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("REGISTRY_BACKUP_FAILED",
+            exception.GetType().FullName ?? "Exception", cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "Client registry backup failed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/pki/lifecycle", () =>
@@ -606,6 +639,84 @@ app.MapPost("/api/v1/admin/pki/server-certificate/rotate", async (
         return Results.Problem(title: "Server TLS certificate rotation failed.",
             detail: exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
     }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationToken) =>
+{
+    var identity = WindowsIdentity.GetCurrent();
+    var configuredBridgePath = serviceOptions.Bridge.ExecutablePath;
+    var bridgeExecutable = string.IsNullOrWhiteSpace(configuredBridgePath)
+        ? string.Empty
+        : Path.IsPathRooted(configuredBridgePath)
+            ? configuredBridgePath
+            : Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, configuredBridgePath));
+
+    JsonObject? bridgeStatus = null;
+    string? bridgeErrorType = null;
+    try
+    {
+        bridgeStatus = await bridge.InvokeAsync(
+            new JsonObject { ["action"] = "status" }, cancellationToken);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch (Exception exception)
+    {
+        bridgeErrorType = exception.GetType().Name;
+        logger.LogWarning(exception, "Bridge diagnostic probe failed.");
+        await dailyLog.ErrorAsync(
+            "BRIDGE_DIAGNOSTIC_PROBE_FAILED",
+            bridgeErrorType,
+            cancellationToken: cancellationToken);
+    }
+
+    var certificateStoreReadable = false;
+    var certificateCount = 0;
+    var certificatesWithPrivateKeys = 0;
+    string? certificateStoreErrorType = null;
+    try
+    {
+        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        certificateCount = store.Certificates.Count;
+        certificatesWithPrivateKeys = store.Certificates
+            .OfType<X509Certificate2>().Count(certificate => certificate.HasPrivateKey);
+        certificateStoreReadable = true;
+    }
+    catch (Exception exception)
+    {
+        certificateStoreErrorType = exception.GetType().Name;
+    }
+
+    return Results.Ok(new
+    {
+        status = bridgeStatus is null ? "degraded" : "ok",
+        service = "running",
+        version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
+        processIdentity = identity.Name,
+        userName = Environment.UserName,
+        machineName = Environment.MachineName,
+        sessionId = Process.GetCurrentProcess().SessionId,
+        httpsPort = serviceOptions.Https.Port,
+        bridge = new
+        {
+            available = bridgeStatus is not null,
+            executableConfigured = !string.IsNullOrWhiteSpace(configuredBridgePath),
+            executableExists = bridgeExecutable.Length > 0 && File.Exists(bridgeExecutable),
+            executablePath = bridgeExecutable,
+            errorType = bridgeErrorType,
+            status = bridgeStatus
+        },
+        currentUserCertificateStore = new
+        {
+            readable = certificateStoreReadable,
+            certificateCount,
+            certificatesWithPrivateKeys,
+            errorType = certificateStoreErrorType
+        }
+    });
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
