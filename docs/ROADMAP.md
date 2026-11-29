@@ -18,6 +18,16 @@
 
 Подробные команды и JSON приведены в [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md). Это подтверждение только detached BES на одной конфигурации и одном токене.
 
+### Добавлено в код, ожидает локальной проверки
+
+- [ ] Первичный Windows CNG bootstrap Medialog Root CA, Issuing CA и server TLS certificate.
+- [ ] Автоматическая установка публичных Root/Issuing сертификатов в CurrentUser trust stores.
+- [ ] Kestrel использует TLS-сертификат, выпущенный Medialog PKI; ручной thumbprint удалён.
+- [ ] Health endpoint возвращает публичные отпечатки PKI и server certificate.
+- [ ] Административные endpoint по-прежнему требуют клиентский сертификат и allowlist.
+
+Это только bootstrap-прототип. Root CA private key пока доступен service identity, persistent issuance registry, клиентский CSR enrollment и revocation ещё не реализованы. Не считать PKI этап завершённым и не использовать в production.
+
 ### Реализовано в исходниках, но не считается подтверждённым
 
 - [x] Вызовы attached/detached BES signing.
