@@ -41,10 +41,13 @@ builder.WebHost.ConfigureKestrel(options =>
     {
         listen.UseHttps(https =>
         {
-            https.ServerCertificateContext = SslStreamCertificateContext.Create(
-                serverCertificate,
-                new X509Certificate2Collection { pkiResult.IssuingCaCertificate },
-                offline: true);
+            https.OnAuthenticate = (_, sslOptions) =>
+            {
+                sslOptions.ServerCertificateContext = SslStreamCertificateContext.Create(
+                    serverCertificate,
+                    new X509Certificate2Collection { pkiResult.IssuingCaCertificate },
+                    offline: true);
+            };
             https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
             https.SslProtocols = System.Security.Authentication.SslProtocols.Tls12 |
                                  System.Security.Authentication.SslProtocols.Tls13;
