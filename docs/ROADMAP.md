@@ -1,160 +1,210 @@
-# Roadmap до промышленного релиза
+# Roadmap: Medialog CryptoPro Signing Service
 
-> Обязательный релизный объём: единый CryptoPro Signing Service API и три профиля CAdES: BES, T, X Long Type 1.
+> Цель: завершённый самостоятельный Windows-продукт с CryptoPro CAdES, Windows Service, HTTPS/mTLS, PKI enrollment, прикладной подписью/шифрованием сообщений, административной Flutter-панелью, логами, установщиком и приёмочными тестами.
 >
-> SDK source of truth: `docs/pki_sdk_docs/`. Перед реализацией сверять API/ABI с CHM и заголовками SDK 2.0.15273.
+> Интеграцию НетрИки и Medialog не начинаем, пока этот репозиторий не пройдёт release acceptance.
 
-## Целевой результат
+## Подтверждённое состояние на 29.11.2026
 
-- Один сервис и единый versioned API для Desktop и Server-side.
-- Desktop клиент подключается к loopback endpoint.
-- Server-side клиент подключается к тому же API по HTTPS.
-- Общие Certificate Manager, CAdES Engine, Verification Engine, Operation Manager и Audit.
-- Реализованы и проверены CAdES-BES, CAdES-T, CAdES-X Long Type 1.
-- Подпись и доверие к PKI представлены раздельными результатами.
-- Установщик, обновление, журналирование, тесты и документация готовы.
+### Подтверждено на реальной Windows x64 конфигурации
 
-Архитектура: [ARCHITECTURE](ARCHITECTURE.md). Спецификация SDK: [CADES_IMPLEMENTATION_SPEC](CADES_IMPLEMENTATION_SPEC.md). Профили: [CADES_PROFILES](CADES_PROFILES.md).
+- [x] C++ Native Bridge собирается MSVC x64.
+- [x] CryptoPro CAdES Runtime x64 загружается.
+- [x] CSP providers обнаруживаются.
+- [x] Реальный USB ГОСТ Р 34.10-2012 сертификат обнаружен в CurrentUser\MY.
+- [x] Detached CAdES-BES создан.
+- [x] Detached CAdES-BES успешно проверен после установки недостающего корневого сертификата.
+- [x] Изменение исходного документа обнаруживается как bad_signature.
 
-## Текущее состояние исходников 0.1.0
+Подробные команды и JSON приведены в [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md). Это подтверждение только detached BES на одной конфигурации и одном токене.
 
-### Реализовано в исходниках
+### Реализовано в исходниках, но не считается подтверждённым
 
-- [x] C++17 x64 process-per-request Bridge.
-- [x] Один JSON request на процесс.
-- [x] `status` и поиск зарегистрированных CryptoPro providers.
-- [x] Перечисление `CurrentUser\\MY`.
-- [x] Сертификатный SHA-1 thumbprint lookup.
-- [x] CAdES-BES attached/detached sign calls.
-- [x] BES → CAdES-T / X Long Type 1 enhancement via `CadesEnhanceMessage`.
-- [x] Profile selection in Flutter Workbench and JSON protocol.
-- [x] Profile-aware attached/detached verification request and timestamp field extraction.
-- [x] Attached/detached verify calls.
-- [x] Освобождение CAdES blobs/verification info.
-- [x] CMake x64 project и PowerShell build/smoke scripts.
-- [x] Документация и SDK reference package в `docs/pki_sdk_docs/`.
+- [x] Вызовы attached/detached BES signing.
+- [x] Enhancement BES → T / X Long Type 1 через CadesEnhanceMessage.
+- [x] Upgrade существующего CMS для выбранного signer.
+- [x] Attached/detached verify API.
+- [x] Выбор ожидаемого CAdES профиля в verification request.
+- [x] Извлечение signature timestamp field.
+- [x] JSON process-per-request Native Bridge.
 
-### Не подтверждено
+Реализация в исходниках не доказывает успешную компиляцию конкретного изменения, корректность артефакта или production readiness.
 
-- [ ] Компиляция C++ проекта MSVC x64.
-- [ ] Запуск на Windows с установленным CAdES runtime.
-- [ ] Подписание реальным CSP ключом/токеном.
-- [ ] Независимая проверка реальных BES артефактов.
-- [ ] Совместимость с целевой Medialog/Нетрica системой.
-- [ ] Работа на Windows Server и в Session 0.
-- [ ] Соответствие конкретной поставке SDK и лицензии.
+## Общая последовательность работ
 
-## Этап 0. Документация и фиксация архитектуры
+1. Завершить криптографическое ядро и профили CAdES.
+2. Завершить проверку PKI, trust, revocation и timestamp.
+3. Укрепить Native Bridge и выделить стабильный Crypto Engine API.
+4. Реализовать долгоживущий Signing Service и сетевой API.
+5. Реализовать Windows Service hosting под заданной identity.
+6. Реализовать внутреннюю PKI, CSR enrollment, renewal и revocation.
+7. Реализовать mTLS и прикладную подпись/шифрование сообщений.
+8. Реализовать дневное логирование и аудит.
+9. Реализовать административную Flutter-панель.
+10. Реализовать installer, CI, security review и release acceptance.
 
-- [x] Считать `docs/pki_sdk_docs/` первичным локальным источником API reference.
-- [x] Устранить конфликт старой документации C#/.NET COM и текущего C++ Native Bridge.
-- [x] Зафиксировать единый API с loopback и remote HTTPS endpoints.
-- [x] Добавить спецификацию pipeline BES → T/X Long Type 1.
-- [x] Извлечь и зафиксировать ABI/typedef из локального `cades.h` 2.0.15273; добавить compile-time ABI guards.
-- [ ] Зафиксировать TSP/OCSP endpoints и лицензионную модель.
+## Этап 1. Завершить CAdES engine
 
-## Этап 1. Сборка и проверка CAdES-BES
+- [x] Detached CAdES-BES: реальный тест подписания и проверки.
+- [ ] Attached CAdES-BES: sign + verify на реальном сертификате.
+- [ ] Detached CAdES-T: sign + timestamp + verify.
+- [ ] Attached CAdES-T: sign + timestamp + verify.
+- [ ] Detached CAdES-X Long Type 1: sign + verify.
+- [ ] Attached CAdES-X Long Type 1: sign + verify.
+- [ ] Upgrade BES → T без перезаписи исходного CMS.
+- [ ] Upgrade BES/T → X Long Type 1 без перезаписи исходного CMS.
+- [ ] Multi-signer: signerIndex, выбор signer и проверка результата.
+- [ ] Независимая проверка каждого артефакта.
+- [ ] Проверка форматов в целевой принимающей системе.
+- [ ] RAII для всех SDK-owned ресурсов и проверка cleanup на success/error paths.
 
-- [ ] Сборка Release x64 под MSVC.
-- [ ] Проверка загрузки `cades.dll`, линковки и CSP.
-- [ ] Диагностика сертификатов и фактического доступа к private key.
-- [ ] Attached/detached BES.
-- [ ] Проверка независимым валидатором.
-- [ ] Тесты Cyrillic paths, лимитов файлов и ошибок токена.
-- [ ] Зафиксировать версии Windows, CSP, CAdES SDK/runtime, драйверов и носителей.
+**Выход этапа:** все обязательные профили создаются и проходят CAdES API и независимую проверку на целевой конфигурации.
 
-**Выход:** воспроизводимая сборка и подтверждённый BES на целевом оборудовании.
+## Этап 2. Trust, PKI validation и timestamp
 
-## Этап 2. CAdES enhancement и профили T / X Long Type 1
+- [ ] Разделить криптографическую целостность подписи и доверие к сертификату.
+- [ ] Ввести единый VerificationReport: integrity, profile, signer, certificate, chain, revocation, timestamp, policy.
+- [ ] Проверять NotBefore/NotAfter, Basic Constraints, Key Usage, EKU и алгоритмы.
+- [ ] Проверить root/intermediate stores и построение цепочки.
+- [ ] CRL: загрузка, сроки, недоступность, неверная подпись и revoked certificate.
+- [ ] OCSP: good/revoked/unknown, timeout, proxy и недоступность responder.
+- [ ] TSA: валидный timestamp, недоступность, неверный ответ, истёкший/недоверенный TSA certificate.
+- [ ] Проверить проверку на момент подписания и на текущий момент.
+- [ ] Согласовать TSP/OCSP endpoints, лицензии и proxy policy.
+- [ ] Административная диагностика доверенных root/intermediate сертификатов.
+- [ ] Безопасная установка недостающих сертификатов после проверки fingerprint и chain.
 
-- [x] Реализовать enhancement выбранного signer через `CadesEnhanceMessage` (SDK blob lifecycle вручную контролируется).
-- [x] Реализовать BES → T.
-- [x] Реализовать BES → X Long Type 1.
-- [x] Добавить отдельную операцию upgrade существующего CMS для выбранного signer (T/X Long Type 1).
-- [ ] Ввести общий RAII слой для всех SDK-owned ресурсов.
-- [ ] Добавить `CadesEnhanceMessageAll` только при подтверждённом сценарии multi-signer.
-- [x] Реализовать upgrade существующей подписи до T/X Long Type 1 через отдельную операцию.
-- [ ] Добавить явные TSP/OCSP/proxy параметры и серверную конфигурацию.
-- [ ] Проверить лицензии TSP Client / OCSP Client.
-- [x] Добавить выбор ожидаемого профиля в verification API и извлечение signature timestamp.
-- [ ] Расширить результат до полноценного VerificationReport с независимыми chain/revocation/policy decisions.
-- [ ] Проверить attached/detached и независимый валидатор.
+**Выход этапа:** воспроизводимый VerificationReport и согласованная PKI policy.
 
-**Выход:** все три профиля реально создаются и проходят проверку.
+## Этап 3. Native Bridge hardening
 
-## Этап 3. Единый Signing Service и API
+- [ ] Строгая JSON schema validation и negative tests.
+- [ ] Ограничение размера входного JSON во время чтения.
+- [ ] Unicode paths, пробелы, длинные пути и reparse point.
+- [ ] Проверка больших файлов и текущего 4 GiB ограничения CAdES buffer API.
+- [ ] Безопасные временные файлы и атомарная запись.
+- [ ] Запрет опасного overwrite и input/output collision.
+- [ ] Ограничения параллелизма и защита от гонок.
+- [ ] Timeout, cancellation и завершение зависшего CSP вызова.
+- [ ] Обработка извлечения/блокировки токена во время операции.
+- [ ] Проверка фактического доступа к private key, а не только key link.
+- [ ] Единый каталог ошибок и диагностические коды.
+- [ ] RAII, COM/SDK resource cleanup и тесты error paths.
+- [ ] Отдельный Crypto Engine interface, не зависящий от транспорта.
+- [ ] Автоматические unit/contract tests.
 
-- [ ] Перевести process-per-request Bridge в долгоживущий сервис с единым API.
-- [ ] Transport Adapter для loopback и HTTPS.
-- [ ] Единый Operation Manager: operationId, статусы, timeout, cancellation, получение результата.
-- [ ] Аутентификация/авторизация, RBAC и политики профилей.
-- [ ] Защита локального endpoint от нежелательных Origin/CSRF.
-- [ ] Защита сетевого endpoint TLS и mTLS/Windows Authentication.
-- [ ] Стабильные контракты Flutter/Medialog.
-- [ ] Конкурентные запросы и graceful shutdown.
+**Выход этапа:** стабильный Crypto Engine, который может вызываться из долгоживущего Service Host.
 
-## Этап 4. Windows hosting и security context
+## Этап 4. Signing Service API
 
-- [ ] Desktop host в интерактивной пользовательской сессии для USB-токена/PIN.
-- [ ] Проверить необходимость user-session broker/agent.
-- [ ] Server host как Windows Service под выделенной service identity.
-- [ ] Настроить доступ к сертификатам и key containers.
-- [ ] Проверить CurrentUser/LocalMachine stores, HSM и token support.
-- [ ] Исключить зависимость от интерактивного desktop в Session 0.
-- [ ] Установщик, автозапуск, recovery, ACL и ротация логов.
+- [ ] Долгоживущий service host вместо запуска EXE на каждую операцию.
+- [ ] Versioned HTTP/JSON API.
+- [ ] Loopback и remote HTTPS adapters используют одни контракты.
+- [ ] Operation Manager: operationId, correlationId, status, result, timeout, cancellation.
+- [ ] Потоковая передача документов или защищённое временное хранилище; запрет клиентских локальных путей.
+- [ ] Idempotency keys и защита от повторного выполнения.
+- [ ] Ограничение параллелизма, размера payload и времени операций.
+- [ ] Authentication, RBAC, client allowlist и профили разрешённых операций.
+- [ ] Health API с состоянием Service/CSP/CAdES/PKI.
+- [ ] Graceful shutdown, recovery и устойчивость к сетевым сбоям.
 
-## Этап 5. Certificate Manager и Verification Engine
+**Выход этапа:** стабильный API, доступный локально и по сети.
 
-- [ ] Полные свойства сертификата, Key Usage, EKU, алгоритмы, срок действия.
-- [ ] Отдельно: private-key link, фактический доступ к ключу, пригодность для профиля.
-- [ ] Структурированный VerificationReport.
-- [ ] Раздельные integrity, profile, certificate, chain, revocation, timestamp, policy.
-- [ ] PKI Validator/PKI SDK интеграция по локальному CHM.
-- [ ] Строгая и диагностическая политики проверки.
+## Этап 5. Windows Service и execution identity
 
-## Этап 6. Production hardening
+- [ ] Windows Service installer и регистрация службы.
+- [ ] Выбор Windows domain/local account при установке.
+- [ ] Log On As, загрузка user profile, ACL и recovery actions.
+- [ ] CurrentUser\MY именно выбранной service identity.
+- [ ] Probe CryptoPro CSP, CAdES Runtime, provider и реального доступа к тестовому ключу.
+- [ ] Автозапуск, reboot, crash recovery и upgrade.
+- [ ] Session 0 и PIN UX: тест каждого целевого токена.
+- [ ] User-session agent/broker, если нужен интерактивный PIN.
+- [ ] Не хранить PIN в конфигурации и не передавать его по API.
+- [ ] Firewall, bind address/port и безопасная конфигурация endpoint.
 
-- [ ] Строгий JSON parser и schema validation.
-- [ ] Ограничение размера запроса во время чтения.
-- [ ] Лимиты размера файлов, потоковая обработка где поддерживается.
-- [ ] Защищённая рабочая область, ACL, защита от reparse point и TOCTOU.
-- [ ] Безопасные временные файлы, атомарная запись, политика overwrite.
-- [ ] SHA-256 исходного и итогового артефактов.
-- [ ] Ограничения параллелизма, timeout, cancellation и восстановление после извлечения токена.
-- [ ] Audit с correlationId/operationId без PIN и секретов.
-- [ ] Code signing исполняемых файлов и установщика.
-- [ ] Security review и Windows CI.
+**Выход этапа:** служба запускается после reboot под заданной identity и подписывает реальным целевым ключом в поддерживаемом non-interactive сценарии.
 
-## Этап 7. Интеграция Medialog
+## Этап 6. PKI и управление клиентами
 
-- [ ] Выбор документа в Medialog.
-- [ ] Передача документа в Signing Service.
-- [ ] Выбор сертификата и профиля BES/T/X Long Type 1.
-- [ ] Подписание и проверка артефакта.
-- [ ] Возврат артефакта и VerificationReport.
-- [ ] Сохранение operationId, documentId, хешей, профиля, сертификата, времени и результата.
-- [ ] Audit trail и повторное получение результата.
+- [ ] Offline Root CA и защищённый Issuing CA design.
+- [ ] Серверная генерация собственной ключевой пары и CSR.
+- [ ] Клиентская генерация собственной ключевой пары и CSR.
+- [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом.
+- [ ] Шаблоны TLS server/client, message signing и message encryption.
+- [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и ГОСТ алгоритмы.
+- [ ] Выпуск, установка публичного сертификата и chain distribution.
+- [ ] Реестр clientId, сертификатов, ролей и статусов.
+- [ ] Renewal с новым CSR/keypair.
+- [ ] Disable/revoke, CRL/OCSP publication и key rotation.
+- [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
 
-## Этап 8. Выпуск и эксплуатация
+**Выход этапа:** управляемый жизненный цикл сертификатов сервера и каждого клиента без передачи private keys.
 
-- [ ] Установщик Desktop и Server профилей.
-- [ ] Проверка prerequisites: CSP, CAdES runtime, TSP/OCSP licenses, драйверы.
-- [ ] Обновление/откат и безопасное удаление.
-- [ ] Диагностический пакет без секретов.
-- [ ] Матрица совместимости и Release Manifest.
-- [ ] Приёмка на Windows 10/11 и Windows Server раздельно.
-- [ ] Runbook, troubleshooting и инструкции администратору/пользователю.
+## Этап 7. Защита соединения и сообщений
 
-## Критерии Production
+- [ ] HTTPS TLS 1.2+ и mTLS для remote API.
+- [ ] Проверка client certificate, EKU, chain, expiry, revocation и registry status.
+- [ ] Прикладной CMS/CAdES SignedData для сообщений клиента и сервера.
+- [ ] CMS EnvelopedData или согласованный CryptoPro GOST envelope для адресного шифрования.
+- [ ] Клиент подписывает запрос и шифрует его на серверный encryption certificate.
+- [ ] Сервер подписывает ответ и шифрует его на клиентский encryption certificate.
+- [ ] Canonical payload, messageId, requestId, timestamps, expiry, sender/recipient/key IDs.
+- [ ] Anti-replay, wrong-recipient, tampering и key rollover tests.
+- [ ] Согласованные алгоритмы, контейнеры и interoperability test vectors.
+- [ ] mTLS остаётся обязательным и не заменяется прикладной защитой сообщений.
 
-- [ ] Release x64 сборка воспроизводима.
-- [ ] Версии CSP/SDK/runtime и лицензии зафиксированы.
-- [ ] BES, T и X Long Type 1 реально создаются и проверяются.
-- [ ] Проверены аппаратные токены, контейнеры и HSM.
-- [ ] Криптографическая целостность отделена от доверия/отзыва/времени.
-- [ ] Desktop localhost и Server HTTPS используют один API и одно ядро.
-- [ ] Service identity, user context, PIN UX и доступ к ключам проверены.
-- [ ] Интеграция Medialog и аудит завершены.
-- [ ] Установщик, мониторинг, документация и приёмочный отчёт готовы.
+**Выход этапа:** запросы и ответы имеют проверяемое авторство, целостность и конфиденциальность на уровне транспорта и сообщения.
 
-> «Реализовано в исходниках» не равно «собрано», «протестировано» или «допущено в production».
+## Этап 8. Logging и audit
+
+- [ ] errors/YYYY/MM/DD — отдельные дневные файлы ошибок.
+- [ ] interactions/YYYY/MM/DD — отдельные дневные файлы взаимодействий.
+- [ ] service/YYYY/MM/DD — старт, остановка, health и recovery события.
+- [ ] Ошибки логируются всегда.
+- [ ] Interaction logging включается/выключается отдельно в admin UI.
+- [ ] Audit операций подписи и PKI management нельзя отключить.
+- [ ] operationId, correlationId, clientId, timestamps, duration и safe error context.
+- [ ] Редактирование PIN, ключей, токенов, документов и decrypted payload.
+- [ ] ACL, retention, rotation, disk-full handling и export diagnostics.
+- [ ] Тесты повреждения/недоступности каталога логов и переполнения диска.
+
+**Выход этапа:** диагностируемый сервис без утечки секретов и содержимого документов.
+
+## Этап 9. Административная Flutter-панель
+
+- [ ] Dashboard: служба, uptime, endpoint, версия и health.
+- [ ] CryptoPro status: CSP providers, CAdES Runtime, store и key probe.
+- [ ] Ссылки на официальные CSP/SDK/Runtime дистрибутивы и инструкция установки.
+- [ ] Trust store: root/intermediate, сроки, chain, CRL/OCSP и установка после подтверждения.
+- [ ] Clients: список, роли, статус, последний запрос и сертификаты.
+- [ ] Server certificate: просмотр, CSR, renewal и expiry warnings.
+- [ ] Client certificates: просмотр, повторный выпуск, renewal и revoke.
+- [ ] Logs: просмотр, фильтр, поиск по operationId/clientId и экспорт.
+- [ ] Отдельные switches для error diagnostics и interaction logging.
+- [ ] Settings: endpoint, TLS, concurrency, retention и service account diagnostics.
+- [ ] Admin authorization; CA/private keys недоступны Flutter UI.
+- [ ] Flutter unit/widget tests.
+
+**Выход этапа:** администратор управляет жизненным циклом службы и клиентских сертификатов без ручного редактирования конфигурации.
+
+## Этап 10. Installer, CI и production acceptance
+
+- [ ] Native build и unit tests в CI.
+- [ ] Flutter analyze/test/build в CI.
+- [ ] Windows Service install/upgrade/uninstall tests.
+- [ ] Integration runner с установленными CryptoPro CSP и CAdES Runtime.
+- [ ] Совместимость Windows 10/11 и Windows Server отдельно.
+- [ ] Поддерживаемые токены, CSP, SDK, Runtime и лицензии в compatibility matrix.
+- [ ] Code signing бинарников и установщика.
+- [ ] Installer prerequisites и проверка конфигурации service identity.
+- [ ] Upgrade/rollback и восстановление после сбоя.
+- [ ] Security review, threat model и penetration tests API.
+- [ ] Runbook, troubleshooting, backup/recovery и release manifest.
+- [ ] Приёмочный отчёт по всем обязательным сценариям.
+
+## Release gate
+
+Репозиторий считается завершённым только когда все этапы 1–10 прошли проверки. Нельзя объявлять готовность по наличию кода или документации. Реальные CryptoPro операции, Windows Service identity, PKI enrollment, mTLS, message protection и логи должны быть проверены на целевой Windows конфигурации.
+
+Модуль НетрИки разрабатывается только после прохождения этого release gate.
