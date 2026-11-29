@@ -5,9 +5,10 @@
 - Добавлен SERVICE_SECURITY_DESIGN.md: внутренняя PKI, CSR enrollment, server/client certificates, mTLS, прикладная подпись и шифрование сообщений, anti-replay, API, logging и административная Flutter-панель.
 - Уточнена модель закрытых ключей: каждая сторона генерирует ключевую пару локально; через API передаются CSR и публичные сертификаты, private keys не передаются.
 - Зафиксировано разделение сертификатов TLS, подписи и шифрования с проверкой Key Usage/EKU и CryptoPro GOST compatibility.
-- Добавлен начальный .NET 10 Windows Service host с HTTPS/mTLS, certificate allowlists, admin status, certificate inventory и дневными JSONL logs.
+- Добавлен начальный .NET 10 Windows Service host с HTTPS, необязательным клиентским сертификатом на TLS-уровне, certificate allowlists, admin status, certificate inventory и дневными JSONL logs.
+- Усилена PKI bootstrap validation: проверяются ожидаемые Subject, цепочка до конкретного Medialog Root CA, роль CA/leaf, Basic Constraints, Key Usage, EKU serverAuth, SAN, RSA key size, CNG provider/key name и non-exportable private key. Неоднозначные или несовместимые существующие сертификаты приводят к остановке запуска вместо автоматической замены.
 - Добавлен runtime switch для interaction logging и API чтения дневных логов.
-- Добавлен Windows CI workflow для сборки Signing Service. GitHub Actions jobs созданы, но runner не был назначен; компиляция пока не подтверждена.
+- GitHub Actions не используются и не входят в процесс сборки/проверки проекта; все проверки выполняются локально на целевых Windows-машинах.
 - Добавлен scripts/test-cades-profiles.ps1 для attached/detached BES/T/X Long Type 1 и upgrade BES → T/X Long Type 1. Реальные результаты ещё не получены.
 - Roadmap переписан как release plan самостоятельного Signing Service; интеграция НетрИки отложена до прохождения release gate.
 - Обновлены SECURITY.md, WINDOWS_SERVER.md, INDEX.md, README.md, TESTING.md и статусы CADES_PROFILES.md.
