@@ -118,7 +118,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
       res.headers.forEach((name, values) {
         headerLines.add('$name: ${values.join(', ')}');
       });
-      final headers = headerLines.join('\\n');
+      final headers = headerLines.join('\n');
       setState(()=>_results[i]='HTTP '+res.statusCode.toString()+' '+(res.reasonPhrase??'')+'\n'+uri.toString()+'\nContent-Type: '+mime+'\n\nHEADERS\n'+headers+'\n\nBODY\n'+_response(bytes,mime));
     }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n'+e.message);}
     on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n'+e.message+'\nПроверьте доверие к CA и SAN сертификата сервера.');}
