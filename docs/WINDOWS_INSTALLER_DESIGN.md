@@ -1,6 +1,6 @@
 # Windows Installer Design
 
-Status: implementation baseline, not a production deployment claim.
+Status: implementation in progress; not a production deployment claim.
 
 ## 1. Goals
 
@@ -16,7 +16,7 @@ CryptoPro CSP and CAdES Runtime remain separately licensed prerequisites. The se
 | Setting | Default | User/admin override |
 |---|---|---|
 | Service listen address | `0.0.0.0` | Yes |
-| Windows service identity | A separately specified user account | Yes: current interactive account or another specified account; `LocalSystem` is prohibited |
+| Windows service identity | Another explicitly specified Windows user account | Current interactive user may be selected when appropriate. **LocalSystem is prohibited and is never an option or fallback.** |
 | Client install scope when launched by Server Setup | Current user only | Yes, by rerunning Client Setup in machine-wide mode |
 | HTTPS port | No assumed fixed value | Required selection; suggest the currently documented default only if available, and reject occupied ports |
 
@@ -41,9 +41,9 @@ The listen address and the advertised server identity are different settings. `0
 
 ## 4. Service identity and CryptoPro
 
-LocalSystem is the selected default, not a guarantee of key access. The current service bootstrap uses CurrentUser certificate stores; under LocalSystem this means the LocalSystem profile, not the administrator's personal store. The installer must ensure the profile is available and must run diagnostics and a real test signing operation as the service identity.
+The service must run under a dedicated, explicitly selected non-system Windows user account by default. An administrator may select the current interactive account only after confirming that it is stable, has a loaded profile, and has service logon rights. **LocalSystem is prohibited: it must not appear in UI, configuration, command-line options, service creation calls, or fallback logic.** The installer must ensure the selected profile is available and must run diagnostics and a real test signing operation as the actual service identity.
 
-The current-user option is appropriate only when the chosen account is dedicated, stable, has a loaded profile, and has service logon rights. The default separately specified account must receive only the minimum ACLs needed for ProgramData, logs, database, PKI material, Bridge execution, and the intended CryptoPro key container. Do not copy or export private keys to make deployment easier.
+The selected account must receive only the minimum ACLs needed for ProgramData, logs, database, PKI material, Bridge execution, and the intended CryptoPro key container. Do not copy or export private keys to make deployment easier.
 
 If CryptoPro cannot use the chosen service identity or token non-interactively, stop and explain the limitation. Do not silently fall back to another identity or claim that a certificate visible to an administrator is usable by the service. No installer mode, command-line switch, configuration value, or recovery path may select `LocalSystem`.
 
@@ -52,7 +52,7 @@ If CryptoPro cannot use the chosen service identity or token non-interactively, 
 - Per-machine: install application binaries under Program Files; requires elevation.
 - Per-user: install binaries under `%LOCALAPPDATA%\Programs\Medialog`; no elevation.
 - Store roaming user preferences under `%APPDATA%\Medialog` only when those settings are suitable for roaming. Do not put executables in Roaming.
-- Collect server URL/port, establish Root CA trust through an explicit and verifiable trust step, and perform the existing client CSR enrollment flow.
+- The initial Client Setup installs the Flutter bundle, creates a Start Menu shortcut, and registers a scoped uninstall entry. Server URL selection, explicit Root CA trust, and CSR enrollment remain separate client onboarding work; this installer does not claim to perform them yet.
 - Never grant Admin role as part of ordinary client enrollment. Initial Admin remains a separate, explicit server-side bootstrap operation.
 - Keep client private keys in the user's Windows/CNG or CryptoPro-managed key store. Never export them.
 
@@ -69,7 +69,7 @@ When invoked by Server Setup, Client Setup must run unelevated as the original i
 
 ## 7. Packaging direction
 
-Use WiX Toolset with a Burn bootstrapper for the server EXE and MSI packages for the machine-level service and client scopes. Keep the per-user client install as a separate unelevated invocation so the elevated server chain does not accidentally install the client for the elevated administrator or LocalSystem.
+Client Setup is a self-contained .NET Windows GUI executable that embeds the staged Flutter bundle and supports per-user and per-machine file placement. This avoids applying WiX harvested per-user components to a per-user MSI package. Server Setup still requires a separate elevated bootstrapper and protected service-credential handoff; it is not implemented by the current Client Setup project.
 
 Pin the WiX toolset version and build prerequisites in the repository. Do not introduce CI as a prerequisite; package validation and signing are performed in the documented local Windows release workflow.
 
@@ -101,7 +101,7 @@ The exact project split may change after inspecting the current publish outputs 
 1. Clean Windows x64 machine with prerequisites: server setup installs and starts service.
 2. Port conflict and invalid advertised SAN input are detected before service activation.
 3. Bind wildcard works while TLS SAN contains only the advertised DNS/IP values.
-4. LocalSystem deployment reports actual identity and passes Bridge status, certificate access, and real signing/verification tests under that identity.
+4. The selected non-system service account passes Bridge status, certificate access, and real signing/verification tests under that identity.
 5. Custom-account deployment never leaks credentials and validates service logon and ACLs.
 6. Firewall rule is scoped and removable without affecting unrelated rules.
 7. Server setup installs client only for the invoking user, unelevated.
