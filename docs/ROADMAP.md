@@ -18,15 +18,23 @@
 
 Подробные команды и JSON приведены в [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md). Это подтверждение только detached BES на одной конфигурации и одном токене.
 
-### Добавлено в код, ожидает локальной проверки
+### Реализовано в коде и локально проверено
 
-- [ ] Первичный Windows CNG bootstrap Medialog Root CA, Issuing CA и server TLS certificate.
-- [ ] Автоматическая установка публичных Root/Issuing сертификатов в CurrentUser trust stores.
-- [ ] Kestrel использует TLS-сертификат, выпущенный Medialog PKI; ручной thumbprint удалён.
-- [ ] Health endpoint возвращает публичные отпечатки PKI и server certificate.
-- [ ] Административные endpoint по-прежнему требуют клиентский сертификат и allowlist.
+- [x] Первичный Windows CNG bootstrap Medialog Root CA, Issuing CA и server TLS certificate.
+- [x] Автоматическая установка публичных Root/Issuing сертификатов в CurrentUser trust stores.
+- [x] Kestrel использует TLS-сертификат, выпущенный Medialog PKI; ручной thumbprint удалён.
+- [x] Health endpoint возвращает публичные отпечатки PKI и server certificate.
+- [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
+- [x] Усиленная проверка цепочки, ролей сертификатов, SAN и соответствия CNG private keys.
 
-Это только bootstrap-прототип. Root CA private key пока доступен service identity, persistent issuance registry, клиентский CSR enrollment и revocation ещё не реализованы. Не считать PKI этап завершённым и не использовать в production.
+### Реализовано в исходниках, ожидает локальной проверки
+
+- [x] SQLite client registry: клиенты, роли, статусы и административный audit.
+- [x] mTLS authorization lookup по сертификату в реестре.
+- [x] Admin API создания клиента, изменения ролей/статуса и чтения аудита.
+- [x] Временный bootstrap allowlist для первоначального администратора.
+
+PKI всё ещё является bootstrap-прототипом: Root CA private key доступен service identity. CSR enrollment, выпуск клиентских сертификатов, CRL/OCSP и production ACL/backup ещё не реализованы. Реестр и новые API пока не прошли локальную сборку и runtime-проверку. Не использовать в production.
 
 ### Реализовано в исходниках, но не считается подтверждённым
 
@@ -137,10 +145,10 @@
 
 ## Этап 6. Собственная PKI Medialog и управление клиентами
 
-- [ ] Первичная инициализация Medialog Root CA на сервере.
+- [x] Первичная инициализация Medialog Root CA на сервере (bootstrap implementation; Root key пока online).
 - [ ] Защищённое хранение CA private keys, отдельная Windows identity/ACL, backup и recovery.
-- [ ] Отдельный Issuing CA для повседневного выпуска сертификатов.
-- [ ] Серверная генерация собственной ключевой пары и CSR; выпуск серверного TLS-сертификата Medialog CA.
+- [x] Отдельный Issuing CA для повседневного выпуска сертификатов (bootstrap implementation).
+- [x] Серверная генерация собственной ключевой пары и выпуск server TLS-сертификата Medialog CA.
 - [ ] Клиентская генерация собственной ключевой пары средствами Windows CNG/CryptoAPI без CryptoPro; закрытый ключ неэкспортируемый.
 - [ ] Прототип и проверка клиентского CNG provider, CSR/X.509, алгоритмов и совместимости с Flutter/Dart TLS-стеком. GOST не заявлять до успешного interoperability test.
 - [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом и административным подтверждением согласно политике.
@@ -148,7 +156,8 @@
 - [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
-- [ ] Реестр clientId, серийных номеров, thumbprints, ролей, статусов и истории выпуска.
+- [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; таблица сертификатов подготовлена, заполнение появится вместе с CSR enrollment.
+- [ ] Реестр серийных номеров/thumbprints выпущенных сертификатов и история выдачи/renewal.
 - [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
 - [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
