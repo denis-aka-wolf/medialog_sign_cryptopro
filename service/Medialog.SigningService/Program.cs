@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Net.Security;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
@@ -44,6 +46,11 @@ var serviceOptions = builder.Configuration
 if (serviceOptions.Https.Port is < 1 or > 65535)
     throw new InvalidOperationException("SigningService:Https:Port must be between 1 and 65535.");
 
+if (!new[] { "CertificateOnly", "CertificateAndRegistry" }.Contains(
+    serviceOptions.Https.ClientTrustMode, StringComparer.OrdinalIgnoreCase))
+    throw new InvalidOperationException(
+        "SigningService:Https:ClientTrustMode must be CertificateOnly or CertificateAndRegistry.");
+
 var pkiOptions = builder.Configuration
     .GetSection(PkiOptions.SectionName)
     .Get<PkiOptions>() ?? new PkiOptions();
@@ -52,7 +59,8 @@ var pkiBootstrap = new PkiBootstrapService(pkiOptions);
 var pkiResult = pkiBootstrap.EnsureInitialized();
 var serverCertificate = pkiResult.ServerCertificate;
 var clientCertificateIssuer = new ClientCertificateIssuer(
-    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
+    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate,
+    pkiOptions.ClientCertificateValidityDays);
 
 builder.Services.AddSingleton<IServerCertificateIssuer>(pkiBootstrap);
 builder.Services.AddSingleton(sp => new PkiLifecycleManager(
@@ -123,15 +131,31 @@ builder.Services
                     return;
                 }
 
-                var registry = context.HttpContext.RequestServices
-                    .GetRequiredService<ClientRegistryStore>();
-                var registered = await registry.FindCertificateAsync(
-                    thumbprint, context.HttpContext.RequestAborted);
-
                 var claims = new List<Claim>
                 {
                     new Claim("client_thumbprint", thumbprint)
                 };
+
+                if (string.Equals(serviceOptions.Https.ClientTrustMode, "CertificateOnly",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    // The certificate middleware has already validated the chain, usage and
+                    // validity period. This mode intentionally does not require a registry row.
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, thumbprint));
+                    claims.Add(new Claim("client_id", thumbprint));
+                    claims.Add(new Claim(ClaimTypes.Role, "Client"));
+                    if (adminClients.Contains(thumbprint))
+                        claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                    context.Principal = new ClaimsPrincipal(
+                        new ClaimsIdentity(claims, context.Scheme.Name));
+                    context.Success();
+                    return;
+                }
+
+                var registry = context.HttpContext.RequestServices
+                    .GetRequiredService<ClientRegistryStore>();
+                var registered = await registry.FindCertificateAsync(
+                    thumbprint, context.HttpContext.RequestAborted);
 
                 if (registered is not null)
                 {
@@ -171,6 +195,7 @@ builder.Services
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("Client", policy => policy.RequireAuthenticatedUser().RequireClaim("client_id"));
     options.AddPolicy("SigningOperator", policy => policy.RequireRole("SigningOperator", "Admin"));
 });
 
@@ -373,6 +398,86 @@ app.MapPost("/api/v1/enrollment/complete", async (
         });
     }
 }).AllowAnonymous().RequireRateLimiting("Enrollment");
+
+app.MapPost("/api/v1/certificates/renew", async (
+    RenewClientCertificateRequest request,
+    HttpContext context,
+    CancellationToken cancellationToken) =>
+{
+    var clientId = context.User.FindFirst("client_id")?.Value;
+    var previousThumbprint = context.User.FindFirst("client_thumbprint")?.Value;
+    if (!Guid.TryParseExact(clientId, "N", out _) ||
+        string.IsNullOrWhiteSpace(previousThumbprint) ||
+        string.IsNullOrWhiteSpace(request.CsrPem) || request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "A registered client certificate and valid CSR are required." });
+
+    X509Certificate2 replacement;
+    try
+    {
+        replacement = clientCertificateIssuer.IssueClientCertificate(clientId!, request.CsrPem);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+    }
+
+    using (replacement)
+    {
+        var renewed = await registryStore.RenewCertificateAsync(
+            clientId!, previousThumbprint!, replacement.Thumbprint ?? string.Empty,
+            replacement.SerialNumber, replacement.Subject, replacement.Issuer,
+            new DateTimeOffset(replacement.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(replacement.NotAfter.ToUniversalTime()), cancellationToken);
+        if (!renewed)
+            return Results.Conflict(new { error = "The presented certificate is no longer active for this client." });
+
+        await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_RENEWED", new
+        {
+            clientId, previousThumbprint, newThumbprint = replacement.Thumbprint
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            clientId,
+            certificatePem = replacement.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            thumbprint = replacement.Thumbprint,
+            notBeforeUtc = replacement.NotBefore.ToUniversalTime(),
+            notAfterUtc = replacement.NotAfter.ToUniversalTime(),
+            previousCertificateRevoked = true
+        });
+    }
+}).RequireAuthorization("Client");
+
+app.MapGet("/api/v1/pki/revocations", async (CancellationToken cancellationToken) =>
+{
+    var generatedUtc = DateTimeOffset.UtcNow;
+    var revoked = await registryStore.ListRevokedCertificatesAsync(cancellationToken);
+    var payload = new
+    {
+        schemaVersion = 1,
+        issuerThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+        generatedUtc,
+        revokedCertificates = revoked
+    };
+    var payloadBytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+    using var issuerKey = pkiResult.IssuingCaCertificate.GetRSAPrivateKey();
+    if (issuerKey is null)
+        return Results.Problem(title: "Issuing CA signing key is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var signature = issuerKey.SignData(payloadBytes, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+    return Results.Ok(new
+    {
+        contentType = "application/vnd.medialog.revocation-manifest+json",
+        signatureAlgorithm = "RSASSA-PKCS1-v1_5-SHA256",
+        payloadBase64 = Convert.ToBase64String(payloadBytes),
+        signatureBase64 = Convert.ToBase64String(signature),
+        signingCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem()
+    });
+}).AllowAnonymous();
 
 app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
 {
@@ -644,3 +749,5 @@ await app.RunAsync();
 public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
 public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
+
+public sealed record RenewClientCertificateRequest(string CsrPem);

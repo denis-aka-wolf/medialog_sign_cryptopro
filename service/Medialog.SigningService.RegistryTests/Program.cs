@@ -49,7 +49,7 @@ try
         caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         using var testCa = caRequest.CreateSelfSigned(
-            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(730));
         var issuer = new ClientCertificateIssuer(testCa, testCa);
 
         using var clientKey = RSA.Create(3072);
@@ -226,6 +226,22 @@ try
                 $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
                 notBefore, notAfter));
     }
+
+    var renewedOldThumbprint = new string('C', 40);
+    var renewedNewThumbprint = new string('E', 40);
+    var renewalSucceeded = await store.RenewCertificateAsync(
+        secondClient.ClientId, renewedOldThumbprint, renewedNewThumbprint,
+        "05EF67AB", $"CN=Medialog Client {secondClient.ClientId}",
+        "CN=Medialog Issuing CA", notBefore, notAfter);
+    Check("certificate renewal registers replacement for the same client and revokes old certificate",
+        renewalSucceeded &&
+        (await store.FindCertificateAsync(renewedOldThumbprint)) is { CertificateStatus: "Revoked", IsActive: false } &&
+        (await store.FindCertificateAsync(renewedNewThumbprint)) is { ClientId: var renewedClientId, IsActive: true } &&
+        renewedClientId == secondClient.ClientId);
+    var revokedFeed = await store.ListRevokedCertificatesAsync();
+    Check("revocation feed contains the superseded certificate",
+        revokedFeed.Any(item => item.Thumbprint == renewedOldThumbprint &&
+            item.Reason == "Superseded by certificate renewal"));
 
     var thirdClient = await store.CreateClientAsync("Revoked invitation test", ["Client"], "registry-test");
     var revokedInvitation = await store.CreateEnrollmentInvitationAsync(

@@ -459,6 +459,115 @@ public sealed class ClientRegistryStore
         return true;
     }
 
+    /// <summary>
+    /// Atomically registers a replacement certificate and revokes the previous certificate.
+    /// The previous certificate remains active unless the replacement is committed.
+    /// </summary>
+    public async Task<bool> RenewCertificateAsync(
+        string clientId, string previousThumbprint, string newThumbprint,
+        string serialNumber, string subject, string issuer,
+        DateTimeOffset notBeforeUtc, DateTimeOffset notAfterUtc,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParseExact(clientId, "N", out _))
+            throw new ArgumentException("ClientId is invalid.", nameof(clientId));
+        var oldThumbprint = NormalizeThumbprint(previousThumbprint);
+        var nextThumbprint = NormalizeThumbprint(newThumbprint);
+        if (string.Equals(oldThumbprint, nextThumbprint, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Replacement certificate must have a different thumbprint.");
+        if (string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer) || notAfterUtc <= notBeforeUtc)
+            throw new ArgumentException("Replacement certificate metadata is invalid.");
+
+        var now = DateTimeOffset.UtcNow;
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using (var verify = connection.CreateCommand())
+        {
+            verify.Transaction = (SqliteTransaction)transaction;
+            verify.CommandText = """
+                SELECT COUNT(*) FROM ClientCertificates cc
+                INNER JOIN Clients c ON c.ClientId = cc.ClientId
+                WHERE cc.Thumbprint = $old COLLATE NOCASE
+                  AND cc.ClientId = $clientId AND cc.Status = 'Active'
+                  AND c.Status = 'Active' AND cc.NotAfterUtc > $now;
+                """;
+            verify.Parameters.AddWithValue("$old", oldThumbprint);
+            verify.Parameters.AddWithValue("$clientId", clientId);
+            verify.Parameters.AddWithValue("$now", FormatTimestamp(now));
+            if (Convert.ToInt32(await verify.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) != 1)
+                return false;
+        }
+
+        await using (var add = connection.CreateCommand())
+        {
+            add.Transaction = (SqliteTransaction)transaction;
+            add.CommandText = """
+                INSERT INTO ClientCertificates
+                    (Thumbprint, ClientId, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, Status, RegisteredUtc)
+                VALUES
+                    ($thumbprint, $clientId, $serial, $subject, $issuer,
+                     $notBefore, $notAfter, 'Active', $registered);
+                """;
+            add.Parameters.AddWithValue("$thumbprint", nextThumbprint);
+            add.Parameters.AddWithValue("$clientId", clientId);
+            add.Parameters.AddWithValue("$serial", serialNumber.Trim());
+            add.Parameters.AddWithValue("$subject", subject.Trim());
+            add.Parameters.AddWithValue("$issuer", issuer.Trim());
+            add.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            add.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            add.Parameters.AddWithValue("$registered", FormatTimestamp(now));
+            await add.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var revoke = connection.CreateCommand())
+        {
+            revoke.Transaction = (SqliteTransaction)transaction;
+            revoke.CommandText = """
+                UPDATE ClientCertificates SET Status = 'Revoked',
+                    RevokedUtc = $now, RevocationReason = 'Superseded by certificate renewal'
+                WHERE Thumbprint = $old COLLATE NOCASE
+                  AND ClientId = $clientId AND Status = 'Active';
+                """;
+            revoke.Parameters.AddWithValue("$now", FormatTimestamp(now));
+            revoke.Parameters.AddWithValue("$old", oldThumbprint);
+            revoke.Parameters.AddWithValue("$clientId", clientId);
+            if (await revoke.ExecuteNonQueryAsync(cancellationToken) != 1)
+                throw new InvalidOperationException("Previous certificate changed during renewal.");
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, $"client:{clientId}",
+            "CLIENT_CERTIFICATE_RENEWED", "Certificate", nextThumbprint,
+            new { clientId, previousThumbprint = oldThumbprint, newThumbprint = nextThumbprint },
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<IReadOnlyList<RevokedCertificateEntry>> ListRevokedCertificatesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT Thumbprint, SerialNumber, Subject, Issuer, RevokedUtc, RevocationReason
+            FROM ClientCertificates
+            WHERE Status = 'Revoked' AND RevokedUtc IS NOT NULL
+            ORDER BY RevokedUtc DESC;
+            """;
+        var entries = new List<RevokedCertificateEntry>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            entries.Add(new RevokedCertificateEntry(
+                reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                reader.GetString(3), ParseTimestamp(reader.GetString(4)),
+                reader.IsDBNull(5) ? null : reader.GetString(5)));
+        }
+        return entries;
+    }
+
     public async Task<ClientCertificateAuthorization?> FindCertificateAsync(
         string thumbprint,
         CancellationToken cancellationToken = default)
@@ -875,3 +984,5 @@ public sealed record UpdateClientStatusRequest(string Status);
 public sealed record UpdateClientRolesRequest(string[]? Roles);
 
 public sealed record EnrollmentInvitationResult(string Token, string ClientId, DateTimeOffset ExpiresUtc);
+
+public sealed record RevokedCertificateEntry(string Thumbprint, string SerialNumber, string Subject, string Issuer, DateTimeOffset RevokedUtc, string? Reason);

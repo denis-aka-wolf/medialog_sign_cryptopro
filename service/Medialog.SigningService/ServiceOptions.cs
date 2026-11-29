@@ -11,6 +11,12 @@ public sealed class SigningServiceOptions
     public sealed class HttpsOptions
     {
         public int Port { get; set; } = 8443;
+
+        /// <summary>
+        /// CertificateOnly accepts any certificate that passes TLS chain, usage and validity
+        /// validation. CertificateAndRegistry additionally requires an active registry entry.
+        /// </summary>
+        public string ClientTrustMode { get; set; } = "CertificateAndRegistry";
         public string[] TrustedClientThumbprints { get; set; } = [];
         public string[] AdminClientThumbprints { get; set; } = [];
     }

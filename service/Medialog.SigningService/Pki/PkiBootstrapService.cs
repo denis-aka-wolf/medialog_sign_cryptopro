@@ -38,13 +38,13 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         var root = GetOrCreateCertificate(
             store, _options.RootCaSubject, RootKeyName,
             isCertificateAuthority: true, issuer: null, rootCertificate: null,
-            validity: TimeSpan.FromDays(3650), dnsNames: []);
+            validity: TimeSpan.FromDays(_options.RootCaValidityDays), dnsNames: []);
 
         var issuing = GetOrCreateCertificate(
             store, _options.IssuingCaSubject, IssuingKeyName,
             isCertificateAuthority: true, issuer: root.Certificate,
             rootCertificate: root.Certificate,
-            validity: TimeSpan.FromDays(1825), dnsNames: []);
+            validity: TimeSpan.FromDays(_options.IssuingCaValidityDays), dnsNames: []);
 
         var server = GetOrCreateCertificate(
             store, _options.ServerCertificateSubject, ServerKeyName,
@@ -493,8 +493,17 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         if (_options.RsaKeySize < 2048 || _options.RsaKeySize > 8192 || _options.RsaKeySize % 256 != 0)
             throw new InvalidOperationException("SigningService:Pki:RsaKeySize must be 2048..8192 and divisible by 256.");
 
-        if (_options.ServerCertificateValidityDays is < 30 or > 825)
-            throw new InvalidOperationException("SigningService:Pki:ServerCertificateValidityDays must be between 30 and 825.");
+        if (_options.ServerCertificateValidityDays is < 30 or > 10950)
+            throw new InvalidOperationException("SigningService:Pki:ServerCertificateValidityDays must be between 30 and 10950.");
+
+        if (_options.RootCaValidityDays is < 365 or > 10950)
+            throw new InvalidOperationException("SigningService:Pki:RootCaValidityDays must be between 365 and 10950.");
+
+        if (_options.IssuingCaValidityDays is < 365 or > 7300)
+            throw new InvalidOperationException("SigningService:Pki:IssuingCaValidityDays must be between 365 and 7300.");
+
+        if (_options.ClientCertificateValidityDays is < 30 or > 397)
+            throw new InvalidOperationException("SigningService:Pki:ClientCertificateValidityDays must be between 30 and 397.");
 
         if (_options.ServerDnsNames.Length == 0 ||
             _options.ServerDnsNames.Any(string.IsNullOrWhiteSpace))

@@ -78,7 +78,11 @@ public sealed class ClientCertificateIssuer
             issuerKey, RSASignaturePadding.Pkcs1);
 
         var notBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
-        var notAfter = notBefore.AddDays(_validityDays);
+        var requestedNotAfter = notBefore.AddDays(_validityDays);
+        var issuerNotAfter = new DateTimeOffset(_issuingCa.NotAfter.ToUniversalTime());
+        var notAfter = requestedNotAfter < issuerNotAfter ? requestedNotAfter : issuerNotAfter;
+        if (notAfter <= DateTimeOffset.UtcNow.AddDays(30))
+            throw new InvalidOperationException("Issuing CA expires too soon to issue a client certificate with at least 30 days of validity.");
         var certificate = request.Create(
             _issuingCa.SubjectName, signatureGenerator,
             notBefore, notAfter, CreateSerialNumber());
