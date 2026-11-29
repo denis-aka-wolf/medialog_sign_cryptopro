@@ -77,6 +77,10 @@ internal static class Program
                 loggerFactory.CreateLogger<PkiLifecycleManager>()))
             {
                 await automaticManager.StartAsync(CancellationToken.None);
+                await WaitUntilAsync(
+                    () => automaticManager.GetStatus().History.Count == 1 &&
+                          automaticManager.CurrentServerCertificate.Thumbprint != expiringServer.Thumbprint,
+                    TimeSpan.FromSeconds(5));
                 var automaticStatus = automaticManager.GetStatus();
                 Check("background lifecycle rotates an expiring certificate at startup",
                     automaticStatus.History.Count == 1 &&
@@ -214,6 +218,18 @@ internal static class Program
                chain.ChainElements.Count == 3 &&
                chain.ChainElements[1].Certificate.Thumbprint == issuingCa.Thumbprint &&
                chain.ChainElements[2].Certificate.Thumbprint == rootCa.Thumbprint;
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+                break;
+
+            await Task.Delay(TimeSpan.FromMilliseconds(25));
+        }
     }
 
     private static void Check(string name, bool condition)
