@@ -4,6 +4,8 @@
 /.vscode/
 .vscode/settings.json
 
+/test-data/
+
 **/bin/
 **/obj/
 *.user
