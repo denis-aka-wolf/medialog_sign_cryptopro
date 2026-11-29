@@ -451,9 +451,9 @@ public sealed class ClientRegistryStore
                 throw new InvalidOperationException("Enrollment invitation was consumed concurrently.");
         }
 
-        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, createdBy,
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, $"client:{clientId}",
             "CLIENT_CERTIFICATE_ENROLLED", "Certificate", normalizedThumbprint,
-            new { clientId, serialNumber, subject, issuer, invitationConsumed = true },
+            new { clientId, serialNumber, subject, issuer, invitationCreatedBy = createdBy, invitationConsumed = true },
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
