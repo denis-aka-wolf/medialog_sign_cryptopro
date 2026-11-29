@@ -51,6 +51,20 @@
 | P-001 | JSON с escaped Unicode | Корректный разбор |
 | P-002 | Невалидный JSON | JSON error envelope |
 
+## Матрица CAdES профилей
+
+Для запуска автоматизированного smoke/integration набора attached/detached и upgrade:
+
+    .\\scripts\\test-cades-profiles.ps1 -Thumbprint "<SHA1_THUMBPRINT>"
+
+При необходимости явно задать TSA:
+
+    .\\scripts\\test-cades-profiles.ps1 -Thumbprint "<SHA1_THUMBPRINT>" -TspUrl "https://<tsa-endpoint>"
+
+Чтобы завершать процесс ненулевым кодом при любом непрошедшем сценарии, добавить параметр -RequireAll. Без него скрипт собирает результаты всех тестов и сохраняет results.json в отдельном временном каталоге.
+
+Набор проверяет attached/detached BES, T и X Long Type 1, а также upgrade BES → T и BES → X Long Type 1. Успешный запуск пока не зафиксирован. T/X Long Type 1 требуют корректной TSA/OCSP/CRL конфигурации и действующих лицензий CryptoPro. Для независимой проверки артефактов по-прежнему требуется отдельный валидатор.
+
 ## Криптографическая проверка
 
 Для каждой операции подписи:
