@@ -205,3 +205,8 @@ POST /api/v1/admin/registry/backup
 ```
 
 The service uses SQLite's online backup API, then runs `PRAGMA integrity_check` against the backup before reporting success. The default destination is `%ProgramData%/Medialog/SigningService/backups`; configure it with `SigningService:Registry:BackupDirectoryPath`. Backup files inherit the destination directory's Windows ACL. Configure and verify restrictive ACLs for that directory, copy backups to a separate protected system, and periodically test restore while the service is stopped. This endpoint creates a backup but does not implement automated scheduling, off-host replication, or restore.
+
+
+## Runtime diagnostics
+
+The admin-only `GET /api/v1/admin/diagnostics` endpoint reports the Windows service identity and session, configured Bridge executable presence, Bridge status probe result, and whether the service identity can read its `CurrentUser\\My` certificate store. It returns HTTP 200 with `status: degraded` when the service is running but the Bridge probe fails, so infrastructure diagnostics remain available while CryptoPro is unavailable. The endpoint reports certificate counts only and does not expose certificate private keys or PINs.
