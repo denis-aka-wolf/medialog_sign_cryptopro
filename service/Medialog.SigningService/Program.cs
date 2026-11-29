@@ -601,6 +601,10 @@ app.MapPost("/api/v1/admin/registry/backup", async (CancellationToken cancellati
         }, cancellationToken);
         return Results.Ok(backup);
     }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
     catch (Exception exception)
     {
         await dailyLog.ErrorAsync("REGISTRY_BACKUP_FAILED",

@@ -362,13 +362,22 @@ try
             "sole active administrator cannot lose Admin role",
             () => bootstrapStore.UpdateClientRolesAsync(adminClientId, ["Client"], "registry-test"));
 
+        await CheckThrows<InvalidOperationException>(
+            "sole active administrator certificate cannot be revoked",
+            () => bootstrapStore.RevokeClientCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty, "Lockout test", "registry-test"));
+        Check("rejected administrator certificate revocation leaves certificate active",
+            (await bootstrapStore.FindCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty)) is { IsActive: true });
+
         var protectedAdmin = (await bootstrapStore.ListClientsAsync()).Single();
         Check("rejected lockout operations leave administrator unchanged",
             protectedAdmin.Status == "Active" && protectedAdmin.Roles.Contains("Admin"));
 
         var backup = await bootstrapStore.CreateBackupAsync();
         Check("registry backup is created and passes SQLite integrity_check",
-            File.Exists(backup.FilePath) && backup.SizeBytes > 0 &&
+            File.Exists(Path.Combine(Path.Combine(testRoot, "backups"), backup.FileName)) &&
+            !Path.IsPathRooted(backup.FileName) && backup.SizeBytes > 0 &&
             backup.IntegrityCheck == "ok");
     }
 

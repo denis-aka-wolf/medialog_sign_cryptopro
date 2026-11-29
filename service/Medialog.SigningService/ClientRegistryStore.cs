@@ -251,6 +251,9 @@ public sealed class ClientRegistryStore
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
 
+        await EnsureActiveAdministratorCertificateRemainsAsync(
+            connection, (SqliteTransaction)transaction, normalizedThumbprint, cancellationToken);
+
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
@@ -880,13 +883,53 @@ public sealed class ClientRegistryStore
                     $"SQLite backup integrity check failed: {result ?? "no result"}.");
 
             var info = new FileInfo(backupPath);
-            return new RegistryBackupResult(backupPath, info.Length, timestamp, "ok");
+            return new RegistryBackupResult(fileName, info.Length, timestamp, "ok");
         }
         catch
         {
             try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { }
             throw;
         }
+    }
+
+    private static async Task EnsureActiveAdministratorCertificateRemainsAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string thumbprint,
+        CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT COUNT(*)
+            FROM ClientCertificates targetCertificate
+            JOIN Clients targetClient ON targetClient.ClientId = targetCertificate.ClientId
+            WHERE targetCertificate.Thumbprint = $thumbprint COLLATE NOCASE
+              AND targetCertificate.Status = 'Active'
+              AND targetClient.Status = 'Active'
+              AND targetClient.RolesJson LIKE '%"Admin"%'
+              AND (
+                  SELECT COUNT(*) FROM ClientCertificates ownCertificate
+                  WHERE ownCertificate.ClientId = targetClient.ClientId
+                    AND ownCertificate.Status = 'Active'
+              ) = 1
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM Clients otherAdmin
+                  JOIN ClientCertificates otherCertificate
+                    ON otherCertificate.ClientId = otherAdmin.ClientId
+                  WHERE otherAdmin.ClientId <> targetClient.ClientId
+                    AND otherAdmin.Status = 'Active'
+                    AND otherAdmin.RolesJson LIKE '%"Admin"%'
+                    AND otherCertificate.Status = 'Active'
+              );
+            """;
+        command.Parameters.AddWithValue("$thumbprint", thumbprint);
+        var wouldLockOut = Convert.ToInt32(
+            await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) > 0;
+        if (wouldLockOut)
+            throw new InvalidOperationException(
+                "The operation would revoke the last active administrator certificate. Register another active administrator certificate first.");
     }
 
     private static async Task EnsureActiveAdministratorRemainsAsync(
@@ -1057,7 +1100,7 @@ public sealed record ClientCertificateAuthorization(
     bool IsActive);
 
 public sealed record RegistryBackupResult(
-    string FilePath, long SizeBytes, DateTimeOffset CreatedUtc, string IntegrityCheck);
+    string FileName, long SizeBytes, DateTimeOffset CreatedUtc, string IntegrityCheck);
 
 public sealed record RegistryAuditEntry(
     long AuditId,
