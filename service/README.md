@@ -22,9 +22,8 @@
 - .NET 10 SDK для сборки.
 - CryptoPro CSP и CryptoPro CAdES Runtime x64 для криптографических операций.
 - Native Bridge EXE, собранный из каталога native.
-- Серверный TLS сертификат с закрытым ключом в CurrentUser\MY именно учётной записи службы.
-- Корневой/промежуточный CA сертификат, которому доверяют клиентские сертификаты.
-- Сертификаты администраторов и клиентов в доверенной цепочке и их thumbprints в конфигурации.
+- При первом запуске PKI bootstrap создаёт Root CA, Issuing CA и TLS-сертификат в CurrentUser\My учётной записи процесса.
+- Для административного доступа пока требуется клиентский сертификат, доверенный локальной Medialog CA, и его thumbprint в allowlist.
 
 ## Конфигурация
 
@@ -83,7 +82,7 @@
 - TLS допускает соединение без клиентского сертификата только для публичного health endpoint; административные endpoint требуют сертификат, allowlist и роль Admin.
 - Application-level CMS/CAdES sign-then-encrypt envelope ещё не реализован.
 - API пока не принимает документы и не выполняет операции подписания через HTTP.
-- TLS server certificate должен быть предварительно установлен вручную в CurrentUser\MY service identity.
+- TLS server certificate автоматически создаётся PKI bootstrap в CurrentUser\My service identity.
 - Для целевого токена требуется отдельная проверка Session 0 и PIN UX.
 
 Не использовать этот каркас для production signing до закрытия acceptance gates в docs/SERVICE_SECURITY_DESIGN.md и docs/ROADMAP.md.
