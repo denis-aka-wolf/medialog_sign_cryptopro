@@ -353,7 +353,7 @@ public sealed class ClientRegistryStore
 
     private static string[] NormalizeRoles(IReadOnlyCollection<string>? roles)
     {
-        var requested = roles is { Count: > 0 } ? roles : ["Client"];
+        IEnumerable<string> requested = roles is { Count: > 0 } ? roles : new[] { "Client" };
         var allowed = new HashSet<string>(["Client", "SigningOperator", "Admin"], StringComparer.Ordinal);
         var normalized = requested
             .Where(role => !string.IsNullOrWhiteSpace(role))
