@@ -20,6 +20,7 @@ builder.Services.Configure<SigningServiceOptions>(
     builder.Configuration.GetSection(SigningServiceOptions.SectionName));
 builder.Services.AddSingleton<DailyJsonLog>();
 builder.Services.AddSingleton<BridgeProcessClient>();
+builder.Services.AddSingleton<ClientRegistryStore>();
 
 var serviceOptions = builder.Configuration
     .GetSection(SigningServiceOptions.SectionName)
@@ -76,30 +77,58 @@ builder.Services
         options.ValidateValidityPeriod = true;
         options.Events = new CertificateAuthenticationEvents
         {
-            OnCertificateValidated = context =>
+            OnCertificateValidated = async context =>
             {
-            var thumbprint = CertificateStore.NormalizeThumbprint(
-                context.ClientCertificate?.Thumbprint);
+                var thumbprint = CertificateStore.NormalizeThumbprint(
+                    context.ClientCertificate?.Thumbprint);
 
-            if (thumbprint.Length == 0 || !trustedClients.Contains(thumbprint))
-            {
-                context.Fail("Client certificate is not registered with this Signing Service.");
-                return Task.CompletedTask;
-            }
+                if (thumbprint.Length == 0)
+                {
+                    context.Fail("Client certificate thumbprint is missing.");
+                    return;
+                }
 
-            var claims = new List<Claim>
-            {
-                new Claim(ClaimTypes.NameIdentifier, thumbprint),
-                new Claim("client_thumbprint", thumbprint)
-            };
+                var registry = context.HttpContext.RequestServices
+                    .GetRequiredService<ClientRegistryStore>();
+                var registered = await registry.FindCertificateAsync(
+                    thumbprint, context.HttpContext.RequestAborted);
 
-            if (adminClients.Contains(thumbprint))
-                claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                var claims = new List<Claim>
+                {
+                    new Claim("client_thumbprint", thumbprint)
+                };
 
-            context.Principal = new ClaimsPrincipal(
-                new ClaimsIdentity(claims, context.Scheme.Name));
-            context.Success();
-            return Task.CompletedTask;
+                if (registered is not null)
+                {
+                    if (!registered.IsActive)
+                    {
+                        context.Fail("Client certificate or client account is inactive.");
+                        return;
+                    }
+
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, registered.ClientId));
+                    claims.Add(new Claim("client_id", registered.ClientId));
+                    claims.Add(new Claim("client_name", registered.DisplayName));
+                    foreach (var role in registered.Roles)
+                        claims.Add(new Claim(ClaimTypes.Role, role));
+                }
+                else if (trustedClients.Contains(thumbprint))
+                {
+                    // Temporary bootstrap path retained for initial administrator enrollment.
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, thumbprint));
+                    claims.Add(new Claim(ClaimTypes.Role, "Client"));
+                    if (adminClients.Contains(thumbprint))
+                        claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                }
+                else
+                {
+                    context.Fail("Client certificate is not registered with this Signing Service.");
+                    return;
+                }
+
+                context.Principal = new ClaimsPrincipal(
+                    new ClaimsIdentity(claims, context.Scheme.Name));
+                context.Success();
             }
         };
     });
@@ -111,6 +140,8 @@ builder.Services.AddAuthorization(options =>
 
 var app = builder.Build();
 var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
+var registryStore = app.Services.GetRequiredService<ClientRegistryStore>();
+await registryStore.InitializeAsync();
 var bridge = app.Services.GetRequiredService<BridgeProcessClient>();
 var logger = app.Services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("SigningService");
@@ -191,6 +222,109 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
         serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint
     }
 })).AllowAnonymous();
+
+app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
+{
+    var clients = await registryStore.ListClientsAsync(cancellationToken);
+    return Results.Ok(clients);
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/clients", async (
+    CreateClientRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var client = await registryStore.CreateClientAsync(
+            request.DisplayName, request.Roles, actor, cancellationToken);
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_CLIENT_CREATED", new
+        {
+            clientId = client.ClientId,
+            actor,
+            client.DisplayName,
+            client.Roles
+        }, cancellationToken);
+        return Results.Created("/api/v1/admin/clients", client);
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/clients/{clientId}/status", async (
+    string clientId,
+    UpdateClientStatusRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var updated = await registryStore.UpdateClientStatusAsync(
+            clientId, request.Status, actor, cancellationToken);
+        if (!updated)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_STATUS_CHANGED", new
+        {
+            clientId,
+            actor,
+            status = request.Status
+        }, cancellationToken);
+        return Results.NoContent();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
+    string clientId,
+    UpdateClientRolesRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var updated = await registryStore.UpdateClientRolesAsync(
+            clientId, request.Roles, actor, cancellationToken);
+        if (!updated)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_ROLES_CHANGED", new
+        {
+            clientId,
+            actor,
+            roles = request.Roles
+        }, cancellationToken);
+        return Results.NoContent();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/clients/{clientId}/certificates", async (
+    string clientId,
+    CancellationToken cancellationToken) =>
+{
+    var certificates = await registryStore.ListCertificatesAsync(clientId, cancellationToken);
+    return Results.Ok(certificates);
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/registry/audit", async (
+    int? limit,
+    CancellationToken cancellationToken) =>
+{
+    var audit = await registryStore.ListAuditAsync(limit ?? 100, cancellationToken);
+    return Results.Ok(audit);
+}).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
 {
