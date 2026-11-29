@@ -55,7 +55,10 @@ public sealed class BridgeProcessClient(IConfiguration configuration)
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(timeoutSeconds));
-            await process.WaitForExitAsync(timeout.Token);
+            await Task.WhenAll(
+                process.WaitForExitAsync(timeout.Token),
+                stdoutTask,
+                stderrTask).WaitAsync(timeout.Token);
 
             var stdout = await stdoutTask;
             var stderr = await stderrTask;
@@ -78,6 +81,10 @@ public sealed class BridgeProcessClient(IConfiguration configuration)
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
             throw;
+        }
+        finally
+        {
+            try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { }
         }
     }
 
