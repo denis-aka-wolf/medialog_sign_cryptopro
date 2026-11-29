@@ -1,4 +1,7 @@
 using Medialog.SigningService;
+using Medialog.SigningService.Pki;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
@@ -38,6 +41,75 @@ async Task CheckThrows<TException>(string name, Func<Task> action) where TExcept
 
 try
 {
+    using (var caKey = RSA.Create(3072))
+    {
+        var caRequest = new CertificateRequest(
+            "CN=Medialog CSR Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var testCa = caRequest.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        var issuer = new ClientCertificateIssuer(testCa, testCa);
+
+        using var clientKey = RSA.Create(3072);
+        var clientRequest = new CertificateRequest(
+            "CN=Untrusted CSR Subject", clientKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        clientRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        clientRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        var csrPem = clientRequest.CreateSigningRequestPem();
+        var legacyCsrPem = csrPem
+            .Replace("BEGIN CERTIFICATE REQUEST", "BEGIN NEW CERTIFICATE REQUEST", StringComparison.Ordinal)
+            .Replace("END CERTIFICATE REQUEST", "END NEW CERTIFICATE REQUEST", StringComparison.Ordinal);
+        using (var legacyIssued = issuer.IssueClientCertificate(Guid.NewGuid().ToString("N"), legacyCsrPem))
+        {
+            Check("legacy NEW CERTIFICATE REQUEST PEM from certreq.exe is accepted",
+                legacyIssued.HasPrivateKey == false &&
+                legacyIssued.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+                    .Single().EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2"));
+        }
+
+        var csrClientId = Guid.NewGuid().ToString("N");
+        using var issuedClientCertificate = issuer.IssueClientCertificate(csrClientId, csrPem);
+        var issuedConstraints = issuedClientCertificate.Extensions
+            .OfType<X509BasicConstraintsExtension>().SingleOrDefault();
+        var issuedUsage = issuedClientCertificate.Extensions
+            .OfType<X509KeyUsageExtension>().SingleOrDefault();
+        var issuedEku = issuedClientCertificate.Extensions
+            .OfType<X509EnhancedKeyUsageExtension>().SingleOrDefault();
+        Check("CSR issuance replaces caller subject with registry identity",
+            issuedClientCertificate.Subject == $"CN=Medialog Client {csrClientId}");
+        Check("CSR-supplied CA extensions are not copied",
+            issuedConstraints?.CertificateAuthority == false &&
+            issuedUsage?.KeyUsages == X509KeyUsageFlags.DigitalSignature);
+        Check("issued client certificate has clientAuth EKU",
+            issuedEku?.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2") == true);
+        using var issuedPublicKey = issuedClientCertificate.GetRSAPublicKey();
+        Check("issued client certificate contains no private key",
+            !issuedClientCertificate.HasPrivateKey && issuedPublicKey?.KeySize == 3072);
+
+        using var weakKey = RSA.Create(2048);
+        var weakRequest = new CertificateRequest(
+            "CN=Weak", weakKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        await CheckThrows<ArgumentException>(
+            "CSR with undersized RSA key is rejected",
+            () => Task.Run(() =>
+            {
+                using var ignored = issuer.IssueClientCertificate(
+                    Guid.NewGuid().ToString("N"), weakRequest.CreateSigningRequestPem());
+            }));
+
+        var tamperedCsr = csrPem.Replace("A", "B", StringComparison.Ordinal);
+        await CheckThrows<ArgumentException>(
+            "CSR with invalid proof-of-possession is rejected",
+            () => Task.Run(() =>
+            {
+                using var ignored = issuer.IssueClientCertificate(
+                    Guid.NewGuid().ToString("N"), tamperedCsr);
+            }));
+    }
+
     var options = Options.Create(new SigningServiceOptions
     {
         Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = databasePath }
@@ -87,29 +159,16 @@ try
             created.ClientId, "NOT-A-THUMBPRINT", "01", "CN=Bad", "CN=CA",
             notBefore, notAfter, "registry-test"));
 
-    var secondClient = await store.CreateClientAsync("Certificate revocation test", ["Client"], "registry-test");
-    var secondThumbprint = new string('B', 40);
-    await store.RegisterIssuedCertificateAsync(
-        secondClient.ClientId, secondThumbprint, "02BC34DE", "CN=Second Test Client",
-        "CN=Medialog Issuing CA", notBefore, notAfter, "registry-test");
-    var directlyRevoked = await store.RevokeClientCertificateAsync(
-        secondThumbprint, "Test revocation", "registry-test");
-    var directRevocation = await store.FindCertificateAsync(secondThumbprint);
-    Check("certificate can be individually revoked", directlyRevoked &&
-        directRevocation?.CertificateStatus == "Revoked" && directRevocation.IsActive == false);
-    Check("already revoked certificate cannot be revoked twice", 
-        !await store.RevokeClientCertificateAsync(secondThumbprint, "Duplicate", "registry-test"));
-
     var clients = await store.ListClientsAsync();
     Check("client appears in list", clients.Count == 1 && clients[0].ClientId == created.ClientId);
 
     var rolesUpdated = await store.UpdateClientRolesAsync(created.ClientId, ["Client", "SigningOperator"], "registry-test");
     var afterRoles = await store.ListClientsAsync();
-    Check("role update persists", rolesUpdated && afterRoles.Single().Roles.SequenceEqual(["Client", "SigningOperator"]));
+    Check("role update persists", rolesUpdated && afterRoles.Single(client => client.ClientId == created.ClientId).Roles.SequenceEqual(["Client", "SigningOperator"]));
 
     var suspended = await store.UpdateClientStatusAsync(created.ClientId, "Suspended", "registry-test");
     var afterSuspend = await store.ListClientsAsync();
-    Check("status changes to Suspended", suspended && afterSuspend.Single().Status == "Suspended");
+    Check("status changes to Suspended", suspended && afterSuspend.Single(client => client.ClientId == created.ClientId).Status == "Suspended");
 
     var reactivated = await store.UpdateClientStatusAsync(created.ClientId, "Active", "registry-test");
     Check("suspended client can be reactivated", reactivated);
@@ -120,9 +179,73 @@ try
     var cascadeCertificate = await store.FindCertificateAsync(certificateThumbprint);
     var cascadeRows = await store.ListCertificatesAsync(created.ClientId);
     Check("revoking client also revokes its active certificates",
-        cascadeCertificate?.CertificateStatus == "Revoked" &&
+        cascadeCertificate is { CertificateStatus: "Revoked", IsActive: false } &&
         cascadeRows.Single().RevocationReason == "Client account revoked" &&
         cascadeRows.Single().RevokedUtc is not null);
+
+    var secondClient = await store.CreateClientAsync("Certificate revocation test", ["Client"], "registry-test");
+    var firstInvitation = await store.CreateEnrollmentInvitationAsync(
+        secondClient.ClientId, "registry-test", 15);
+    Check("one-time enrollment invitation is created", firstInvitation is not null &&
+        firstInvitation.ClientId == secondClient.ClientId && firstInvitation.Token.Length >= 40);
+
+    if (firstInvitation is not null)
+    {
+        await using var invitationConnection = new SqliteConnection(
+            new SqliteConnectionStringBuilder { DataSource = databasePath, Mode = SqliteOpenMode.ReadWrite }.ToString());
+        await invitationConnection.OpenAsync();
+        await using var rawTokenCommand = invitationConnection.CreateCommand();
+        rawTokenCommand.CommandText = "SELECT COUNT(*) FROM EnrollmentInvitations WHERE TokenHash = $rawToken;";
+        rawTokenCommand.Parameters.AddWithValue("$rawToken", firstInvitation.Token);
+        var rawTokenStored = Convert.ToInt32(await rawTokenCommand.ExecuteScalarAsync());
+        Check("raw invitation token is not stored in SQLite", rawTokenStored == 0);
+    }
+    Check("invitation token resolves to its client",
+        firstInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(firstInvitation.Token) == secondClient.ClientId);
+
+    var replacementInvitation = await store.CreateEnrollmentInvitationAsync(
+        secondClient.ClientId, "registry-test", 15);
+    Check("new invitation revokes previous unused invitation",
+        firstInvitation is not null && replacementInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(firstInvitation.Token) is null &&
+        await store.FindEnrollmentClientIdAsync(replacementInvitation.Token) == secondClient.ClientId);
+
+    if (replacementInvitation is not null)
+    {
+        var enrolledThumbprint = new string('C', 40);
+        var enrolled = await store.CompleteEnrollmentAsync(
+            replacementInvitation.Token, enrolledThumbprint, "03CD45EF",
+            $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
+            notBefore, notAfter);
+        Check("enrollment atomically consumes invitation and registers certificate", enrolled &&
+            (await store.FindCertificateAsync(enrolledThumbprint))?.IsActive == true);
+        Check("consumed invitation cannot enroll a second certificate",
+            !await store.CompleteEnrollmentAsync(
+                replacementInvitation.Token, new string('D', 40), "04DE56FA",
+                $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
+                notBefore, notAfter));
+    }
+
+    var thirdClient = await store.CreateClientAsync("Revoked invitation test", ["Client"], "registry-test");
+    var revokedInvitation = await store.CreateEnrollmentInvitationAsync(
+        thirdClient.ClientId, "registry-test", 15);
+    await store.UpdateClientStatusAsync(thirdClient.ClientId, "Revoked", "registry-test");
+    Check("revoking client invalidates unused enrollment invitation",
+        revokedInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(revokedInvitation.Token) is null);
+
+    var secondThumbprint = new string('B', 40);
+    await store.RegisterIssuedCertificateAsync(
+        secondClient.ClientId, secondThumbprint, "02BC34DE", "CN=Second Test Client",
+        "CN=Medialog Issuing CA", notBefore, notAfter, "registry-test");
+    var directlyRevoked = await store.RevokeClientCertificateAsync(
+        secondThumbprint, "Test revocation", "registry-test");
+    var directRevocation = await store.FindCertificateAsync(secondThumbprint);
+    Check("certificate can be individually revoked", directlyRevoked &&
+        directRevocation is { CertificateStatus: "Revoked", IsActive: false });
+    Check("already revoked certificate cannot be revoked twice",
+        !await store.RevokeClientCertificateAsync(secondThumbprint, "Duplicate", "registry-test"));
 
     var reactivateRevoked = await store.UpdateClientStatusAsync(created.ClientId, "Active", "registry-test");
     var changeRevokedRoles = await store.UpdateClientRolesAsync(created.ClientId, ["Admin"], "registry-test");
@@ -145,8 +268,72 @@ try
     Check("audit records status changes", actions.Contains("CLIENT_STATUS_CHANGED"));
     Check("audit records certificate registration", actions.Contains("CLIENT_CERTIFICATE_REGISTERED"));
     Check("audit records individual certificate revocation", actions.Contains("CLIENT_CERTIFICATE_REVOKED"));
-    Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && item.TargetId == created.ClientId));
+    Check("audit records invitation creation", actions.Contains("CLIENT_ENROLLMENT_INVITATION_CREATED"));
+    Check("audit records successful enrollment", actions.Contains("CLIENT_CERTIFICATE_ENROLLED"));
+    Check("enrollment audit identifies client and invitation creator",
+        audit.Any(item => item.Action == "CLIENT_CERTIFICATE_ENROLLED" &&
+            item.Actor == $"client:{secondClient.ClientId}" &&
+            item.DetailsJson.Contains("invitationCreatedBy", StringComparison.Ordinal)));
+    Check("audit entries have actor and target", audit.All(item => !string.IsNullOrWhiteSpace(item.Actor) && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
+
+    var bootstrapDatabasePath = Path.Combine(testRoot, "first-admin-registry.db");
+    var bootstrapStore = new ClientRegistryStore(Options.Create(new SigningServiceOptions
+    {
+        Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = bootstrapDatabasePath }
+    }));
+    await bootstrapStore.InitializeAsync();
+
+    using (var bootstrapCaKey = RSA.Create(3072))
+    {
+        var bootstrapCaRequest = new CertificateRequest(
+            "CN=Medialog Bootstrap Test CA", bootstrapCaKey,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        bootstrapCaRequest.CertificateExtensions.Add(
+            new X509BasicConstraintsExtension(true, true, 0, true));
+        bootstrapCaRequest.CertificateExtensions.Add(
+            new X509KeyUsageExtension(
+                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var bootstrapCa = bootstrapCaRequest.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(60));
+        var bootstrapIssuer = new ClientCertificateIssuer(bootstrapCa, bootstrapCa);
+
+        using var adminKey = RSA.Create(3072);
+        var adminRequest = new CertificateRequest(
+            "CN=Local Bootstrap Administrator", adminKey,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var adminCsr = adminRequest.CreateSigningRequestPem();
+        var adminClientId = Guid.NewGuid().ToString("N");
+        using var adminCertificate = bootstrapIssuer.IssueClientCertificate(adminClientId, adminCsr);
+
+        await bootstrapStore.BootstrapFirstAdministratorAsync(
+            adminClientId, "First Administrator",
+            adminCertificate.Thumbprint ?? string.Empty,
+            adminCertificate.SerialNumber, adminCertificate.Subject, adminCertificate.Issuer,
+            new DateTimeOffset(adminCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(adminCertificate.NotAfter.ToUniversalTime()));
+
+        var bootstrappedClients = await bootstrapStore.ListClientsAsync();
+        var bootstrappedAuthorization = await bootstrapStore.FindCertificateAsync(
+            adminCertificate.Thumbprint ?? string.Empty);
+        Check("first administrator bootstrap creates Admin client and registers certificate",
+            bootstrappedClients.Count == 1 &&
+            bootstrappedClients[0].ClientId == adminClientId &&
+            bootstrappedClients[0].Roles.Contains("Admin") &&
+            bootstrappedAuthorization is { IsActive: true });
+
+        await CheckThrows<InvalidOperationException>(
+            "first administrator bootstrap is permanently closed after first client",
+            () => bootstrapStore.BootstrapFirstAdministratorAsync(
+                Guid.NewGuid().ToString("N"), "Second Administrator",
+                adminCertificate.Thumbprint ?? string.Empty,
+                adminCertificate.SerialNumber, adminCertificate.Subject, adminCertificate.Issuer,
+                new DateTimeOffset(adminCertificate.NotBefore.ToUniversalTime()),
+                new DateTimeOffset(adminCertificate.NotAfter.ToUniversalTime())));
+
+        Check("rejected second bootstrap does not add another administrator",
+            (await bootstrapStore.ListClientsAsync()).Count == 1);
+    }
 
     Console.WriteLine();
     Console.WriteLine($"Registry test result: {passed} passed, {failed} failed.");

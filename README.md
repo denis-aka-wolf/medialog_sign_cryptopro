@@ -36,7 +36,7 @@ Medialog подключается к одному CryptoPro Signing Service API 
 
 Другие основные документы:
 
-- [Целевая архитектура](docs/ARCHITECTURE.md)
+- [Целевая архитектура](docs/ARCHITECTURE.md)\n- [Безопасность Signing Service и PKI](docs/SERVICE_SECURITY_DESIGN.md)\n- [Windows Service host: текущее состояние и запуск](service/README.md)
 - [JSON-протокол Native Bridge](docs/BRIDGE_PROTOCOL.md)
 - [Roadmap](docs/ROADMAP.md)
 - [Профили CAdES](docs/CADES_PROFILES.md)

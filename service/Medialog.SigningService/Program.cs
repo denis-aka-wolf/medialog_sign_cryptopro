@@ -1,0 +1,605 @@
+using System.Diagnostics;
+using System.Net.Security;
+using System.Security.Claims;
+using System.Threading.RateLimiting;
+using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
+using System.Text.Json.Nodes;
+using Medialog.SigningService;
+using Medialog.SigningService.Pki;
+using Microsoft.AspNetCore.Authentication.Certificate;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseWindowsService(options =>
+{
+    options.ServiceName = "Medialog CryptoPro Signing Service";
+});
+
+builder.Services.Configure<SigningServiceOptions>(
+    builder.Configuration.GetSection(SigningServiceOptions.SectionName));
+builder.Services.AddSingleton<DailyJsonLog>();
+builder.Services.AddSingleton<BridgeProcessClient>();
+builder.Services.AddSingleton<ClientRegistryStore>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("Enrollment", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+});
+
+var serviceOptions = builder.Configuration
+    .GetSection(SigningServiceOptions.SectionName)
+    .Get<SigningServiceOptions>() ?? new SigningServiceOptions();
+
+if (serviceOptions.Https.Port is < 1 or > 65535)
+    throw new InvalidOperationException("SigningService:Https:Port must be between 1 and 65535.");
+
+var pkiOptions = builder.Configuration
+    .GetSection(PkiOptions.SectionName)
+    .Get<PkiOptions>() ?? new PkiOptions();
+
+var pkiResult = new PkiBootstrapService(pkiOptions).EnsureInitialized();
+var serverCertificate = pkiResult.ServerCertificate;
+var clientCertificateIssuer = new ClientCertificateIssuer(
+    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = 128 * 1024;
+    options.ListenAnyIP(serviceOptions.Https.Port, listen =>
+    {
+        listen.UseHttps(https =>
+        {
+            https.OnAuthenticate = (_, sslOptions) =>
+            {
+                sslOptions.ServerCertificateContext = SslStreamCertificateContext.Create(
+                    serverCertificate,
+                    new X509Certificate2Collection { pkiResult.IssuingCaCertificate },
+                    offline: true);
+            };
+            https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
+            https.SslProtocols = System.Security.Authentication.SslProtocols.Tls12 |
+                                 System.Security.Authentication.SslProtocols.Tls13;
+            // Client certificate revocation is enforced against the authoritative SQLite registry below.
+            // CRL/OCSP publication is not implemented yet, so online chain revocation would reject
+            // our internally-issued certificates that do not carry revocation endpoints.
+            https.CheckCertificateRevocation = false;
+        });
+    });
+});
+
+var trustedClients = serviceOptions.Https.TrustedClientThumbprints
+    .Select(CertificateStore.NormalizeThumbprint)
+    .Where(value => value.Length > 0)
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+var adminClients = serviceOptions.Https.AdminClientThumbprints
+    .Select(CertificateStore.NormalizeThumbprint)
+    .Where(value => value.Length > 0)
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+builder.Services
+    .AddAuthentication(CertificateAuthenticationDefaults.AuthenticationScheme)
+    .AddCertificate(options =>
+    {
+        options.AllowedCertificateTypes = CertificateTypes.Chained;
+        // Internal Medialog client certificates are checked against the SQLite registry in
+        // OnCertificateValidated. CRL/OCSP distribution is a separate, not-yet-implemented gate.
+        options.RevocationMode = X509RevocationMode.NoCheck;
+        options.ValidateCertificateUse = true;
+        options.ValidateValidityPeriod = true;
+        options.Events = new CertificateAuthenticationEvents
+        {
+            OnCertificateValidated = async context =>
+            {
+                var thumbprint = CertificateStore.NormalizeThumbprint(
+                    context.ClientCertificate?.Thumbprint);
+
+                if (thumbprint.Length == 0)
+                {
+                    context.Fail("Client certificate thumbprint is missing.");
+                    return;
+                }
+
+                var registry = context.HttpContext.RequestServices
+                    .GetRequiredService<ClientRegistryStore>();
+                var registered = await registry.FindCertificateAsync(
+                    thumbprint, context.HttpContext.RequestAborted);
+
+                var claims = new List<Claim>
+                {
+                    new Claim("client_thumbprint", thumbprint)
+                };
+
+                if (registered is not null)
+                {
+                    if (!registered.IsActive)
+                    {
+                        context.Fail("Client certificate or client account is inactive.");
+                        return;
+                    }
+
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, registered.ClientId));
+                    claims.Add(new Claim("client_id", registered.ClientId));
+                    claims.Add(new Claim("client_name", registered.DisplayName));
+                    foreach (var role in registered.Roles)
+                        claims.Add(new Claim(ClaimTypes.Role, role));
+                }
+                else if (trustedClients.Contains(thumbprint))
+                {
+                    // Temporary bootstrap path retained for initial administrator enrollment.
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, thumbprint));
+                    claims.Add(new Claim(ClaimTypes.Role, "Client"));
+                    if (adminClients.Contains(thumbprint))
+                        claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+                }
+                else
+                {
+                    context.Fail("Client certificate is not registered with this Signing Service.");
+                    return;
+                }
+
+                context.Principal = new ClaimsPrincipal(
+                    new ClaimsIdentity(claims, context.Scheme.Name));
+                context.Success();
+            }
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("SigningOperator", policy => policy.RequireRole("SigningOperator", "Admin"));
+});
+
+var app = builder.Build();
+var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
+var registryStore = app.Services.GetRequiredService<ClientRegistryStore>();
+await registryStore.InitializeAsync();
+var bridge = app.Services.GetRequiredService<BridgeProcessClient>();
+var logger = app.Services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("SigningService");
+
+app.Use(async (context, next) =>
+{
+    var timer = Stopwatch.StartNew();
+    var exceptionLogged = false;
+    try
+    {
+        await next();
+    }
+    catch (Exception exception)
+    {
+        var clientId = context.User.FindFirstValue("client_thumbprint");
+        await dailyLog.ErrorAsync(
+            "UNHANDLED_REQUEST_EXCEPTION",
+            exception.GetType().FullName ?? "Exception",
+            context.TraceIdentifier,
+            clientId,
+            CancellationToken.None);
+        exceptionLogged = true;
+
+        logger.LogError(exception, "Unhandled request exception. TraceId={TraceId}",
+            context.TraceIdentifier);
+
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                error = new
+                {
+                    code = "INTERNAL_ERROR",
+                    message = "The Signing Service could not complete the request.",
+                    correlationId = context.TraceIdentifier
+                }
+            });
+        }
+    }
+    finally
+    {
+        timer.Stop();
+        var clientId = context.User.FindFirstValue("client_thumbprint");
+        if (!exceptionLogged && context.Response.StatusCode >= 400)
+        {
+            await dailyLog.ErrorAsync(
+                "HTTP_REQUEST_FAILED",
+                $"HTTP {context.Response.StatusCode}",
+                context.TraceIdentifier,
+                clientId,
+                CancellationToken.None);
+        }
+        await dailyLog.InteractionAsync(
+            context.Request.Method,
+            context.Request.Path.Value ?? "/",
+            context.Response.StatusCode,
+            timer.ElapsedMilliseconds,
+            clientId,
+            CancellationToken.None);
+    }
+});
+
+app.UseRateLimiter();
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapSigningApi();
+
+app.MapGet("/api/v1/health", () => Results.Ok(new
+{
+    status = "ok",
+    service = "Medialog CryptoPro Signing Service",
+    version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
+    pki = new
+    {
+        initialized = true,
+        rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+        issuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+        serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint
+    }
+})).AllowAnonymous();
+
+app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
+    string clientId,
+    CreateEnrollmentInvitationRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+    try
+    {
+        var invitation = await registryStore.CreateEnrollmentInvitationAsync(
+            clientId, actor, request.LifetimeMinutes, cancellationToken);
+        if (invitation is null)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_ENROLLMENT_INVITATION_CREATED", new
+        {
+            invitation.ClientId,
+            invitation.ExpiresUtc,
+            actor
+        }, cancellationToken);
+
+        // The raw token is returned once. Only its SHA-256 hash is stored in SQLite.
+        return Results.Ok(new
+        {
+            invitation.ClientId,
+            invitation.Token,
+            invitation.ExpiresUtc,
+            note = "Deliver this token to the intended client through a trusted channel. It will not be shown again."
+        });
+    }
+    catch (ArgumentOutOfRangeException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/enrollment/complete", async (
+    CompleteEnrollmentRequest request,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(request.InvitationToken) ||
+        request.InvitationToken.Length > 128 ||
+        string.IsNullOrWhiteSpace(request.CsrPem) ||
+        request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "Invalid enrollment request." });
+
+    var clientId = await registryStore.FindEnrollmentClientIdAsync(
+        request.InvitationToken, cancellationToken);
+    if (clientId is null)
+        return Results.BadRequest(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+    X509Certificate2 issuedCertificate;
+    try
+    {
+        issuedCertificate = clientCertificateIssuer.IssueClientCertificate(clientId, request.CsrPem);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+    }
+    catch (InvalidOperationException exception)
+    {
+        logger.LogError(exception, "Client certificate issuance is unavailable.");
+        return Results.Problem(
+            title: "Client certificate issuance is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    using (issuedCertificate)
+    {
+        var registered = await registryStore.CompleteEnrollmentAsync(
+            request.InvitationToken,
+            issuedCertificate.Thumbprint ?? string.Empty,
+            issuedCertificate.SerialNumber,
+            issuedCertificate.Subject,
+            issuedCertificate.Issuer,
+            new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+            cancellationToken);
+
+        if (!registered)
+            return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+        await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_ISSUED", new
+        {
+            clientId,
+            thumbprint = issuedCertificate.Thumbprint,
+            serialNumber = issuedCertificate.SerialNumber
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            clientId,
+            certificatePem = issuedCertificate.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            thumbprint = issuedCertificate.Thumbprint,
+            notBeforeUtc = issuedCertificate.NotBefore.ToUniversalTime(),
+            notAfterUtc = issuedCertificate.NotAfter.ToUniversalTime(),
+            trustNote = "Receiving the root certificate here does not establish trust. Verify rootCaThumbprint through an independent trusted channel before trusting this CA."
+        });
+    }
+}).AllowAnonymous().RequireRateLimiting("Enrollment");
+
+app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
+{
+    var clients = await registryStore.ListClientsAsync(cancellationToken);
+    return Results.Ok(clients);
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/clients", async (
+    CreateClientRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var client = await registryStore.CreateClientAsync(
+            request.DisplayName, request.Roles, actor, cancellationToken);
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_CLIENT_CREATED", new
+        {
+            clientId = client.ClientId,
+            actor,
+            client.DisplayName,
+            client.Roles
+        }, cancellationToken);
+        return Results.Created("/api/v1/admin/clients", client);
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/clients/{clientId}/status", async (
+    string clientId,
+    UpdateClientStatusRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var updated = await registryStore.UpdateClientStatusAsync(
+            clientId, request.Status, actor, cancellationToken);
+        if (!updated)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_STATUS_CHANGED", new
+        {
+            clientId,
+            actor,
+            status = request.Status
+        }, cancellationToken);
+        return Results.NoContent();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
+    string clientId,
+    UpdateClientRolesRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+        var updated = await registryStore.UpdateClientRolesAsync(
+            clientId, request.Roles, actor, cancellationToken);
+        if (!updated)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_REGISTRY_ROLES_CHANGED", new
+        {
+            clientId,
+            actor,
+            roles = request.Roles
+        }, cancellationToken);
+        return Results.NoContent();
+    }
+    catch (ArgumentException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/clients/{clientId}/certificates", async (
+    string clientId,
+    CancellationToken cancellationToken) =>
+{
+    var certificates = await registryStore.ListCertificatesAsync(clientId, cancellationToken);
+    return Results.Ok(certificates);
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/registry/audit", async (
+    int? limit,
+    CancellationToken cancellationToken) =>
+{
+    var audit = await registryStore.ListAuditAsync(limit ?? 100, cancellationToken);
+    return Results.Ok(audit);
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var bridgeStatus = await bridge.InvokeAsync(
+            new JsonObject { ["action"] = "status" }, cancellationToken);
+
+        var windowsIdentity = WindowsIdentity.GetCurrent();
+        var result = new
+        {
+            service = "running",
+            processIdentity = windowsIdentity.Name,
+            userName = Environment.UserName,
+            machineName = Environment.MachineName,
+            sessionId = Process.GetCurrentProcess().SessionId,
+            httpsPort = serviceOptions.Https.Port,
+            clientCertificateAuthentication = "mTLS",
+            bridge = bridgeStatus
+        };
+
+        await dailyLog.ServiceAsync("ADMIN_STATUS_CHECKED", new
+        {
+            result.service,
+            result.processIdentity,
+            result.httpsPort
+        }, cancellationToken);
+
+        return Results.Ok(result);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "BRIDGE_STATUS_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: cancellationToken);
+
+        return Results.Problem(
+            title: "CryptoPro Bridge is unavailable.",
+            detail: "Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/certificates", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var data = await bridge.InvokeAsync(
+            new JsonObject { ["action"] = "list-certificates" }, cancellationToken);
+        return Results.Ok(data);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "CERTIFICATE_ENUMERATION_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "CryptoPro certificate enumeration failed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/logging", () => Results.Ok(new
+{
+    errorLoggingEnabled = true,
+    interactionLoggingEnabled = dailyLog.InteractionEnabled,
+    logRoot = builder.Configuration[$"{SigningServiceOptions.SectionName}:Logging:RootPath"]
+})).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/logging", async (
+    LoggingUpdateRequest request,
+    CancellationToken cancellationToken) =>
+{
+    dailyLog.SetInteractionEnabled(request.InteractionLoggingEnabled);
+    await dailyLog.ServiceAsync("LOGGING_CONFIGURATION_CHANGED", new
+    {
+        errorLoggingEnabled = true,
+        interactionLoggingEnabled = request.InteractionLoggingEnabled
+    }, cancellationToken);
+
+    return Results.Ok(new
+    {
+        errorLoggingEnabled = true,
+        interactionLoggingEnabled = dailyLog.InteractionEnabled,
+        note = "The interaction logging switch is currently runtime-only and resets to appsettings on service restart."
+    });
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/logs/{category}/{date}", async (
+    string category,
+    string date,
+    CancellationToken cancellationToken) =>
+{
+    if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var parsedDate))
+        return Results.BadRequest(new { error = "date must use yyyy-MM-dd." });
+
+    var maxBytes = Math.Clamp(
+        builder.Configuration.GetValue<int?>(
+            $"{SigningServiceOptions.SectionName}:Logging:MaxReadBytes") ?? 2 * 1024 * 1024,
+        1024, 16 * 1024 * 1024);
+
+    try
+    {
+        var content = await dailyLog.ReadAsync(category, parsedDate, maxBytes, cancellationToken);
+        return Results.Text(content, "application/x-ndjson");
+    }
+    catch (ArgumentOutOfRangeException)
+    {
+        return Results.BadRequest(new { error = "Unsupported log category." });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Problem(title: exception.Message, statusCode: StatusCodes.Status413PayloadTooLarge);
+    }
+}).RequireAuthorization("Admin");
+
+await dailyLog.ServiceAsync("SERVICE_STARTED", new
+{
+    processIdentity = WindowsIdentity.GetCurrent().Name,
+    machineName = Environment.MachineName,
+    sessionId = Process.GetCurrentProcess().SessionId,
+    httpsPort = serviceOptions.Https.Port,
+    pkiRootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+    pkiIssuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+    serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint,
+    rootCaCreated = pkiResult.RootCaCreated,
+    issuingCaCreated = pkiResult.IssuingCaCreated,
+    serverCertificateCreated = pkiResult.ServerCertificateCreated
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    _ = dailyLog.ServiceAsync("SERVICE_STOPPING", new { machineName = Environment.MachineName });
+});
+
+await app.RunAsync();
+
+public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
+public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
+public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);

@@ -1,12 +1,13 @@
 # Документация Medialog Sign CryptoPro
 
-Документация Native Bridge и CryptoPro CAdES. Для обзора архитектуры и реализации используйте следующие документы.
+Документация CryptoPro Native Bridge и Signing Service. Для обзора архитектуры и реализации используйте следующие документы.
 
 ## Архитектура и реализация
 
 | Документ | Содержание |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Целевая архитектура Signing Service |
+| [SERVICE_SECURITY_DESIGN.md](SERVICE_SECURITY_DESIGN.md) | PKI, mTLS, прикладная защита сообщений, выпуск сертификатов, логи и admin UI |
 | [BRIDGE_PROTOCOL.md](BRIDGE_PROTOCOL.md) | JSON-протокол Native Bridge |
 | [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md) | Практика: сертификаты, CAdES-BES, проверка и негативный тест |
 | [CADES_API.md](CADES_API.md) | CAdES API и управление памятью |
@@ -21,8 +22,8 @@
 | [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Сборка и установка SDK/Runtime |
 | [TESTING.md](TESTING.md) | План тестирования и подтверждённые результаты |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Диагностика |
-| [SECURITY.md](SECURITY.md) | Безопасность ключей, PIN и хранилищ |
-| [WINDOWS_SERVER.md](WINDOWS_SERVER.md) | Windows Service, Session 0 и security context |
+| [SECURITY.md](SECURITY.md) | Безопасность ключей, PIN, PKI и протокола |
+| [WINDOWS_SERVER.md](WINDOWS_SERVER.md) | Windows Service, Session 0, service identity и администрирование |
 | [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) | Матрица совместимости |
 | [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Контрольный список выпуска |
 | [CHANGELOG.md](CHANGELOG.md) | История изменений |
