@@ -144,10 +144,16 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
     return builder.takeBytes();
   }
 
-  String _response(List<int> bytes,String mime){
+  Future<String> _response(List<int> bytes,String mime) async {
     if(bytes.isEmpty)return '(empty body)';
-    if(mime.contains('json')||mime.startsWith('text/')){final s=utf8.decode(bytes,allowMalformed:true);try{return const JsonEncoder.withIndent('  ').convert(jsonDecode(s));}catch(_){return s;}}
-    return 'Бинарный ответ: ${bytes.length} байт, MIME $mime. Сохранение файла будет подключено в следующем этапе.';
+    if(mime.contains('json')||mime.startsWith('text/')){
+      final text=utf8.decode(bytes,allowMalformed:true);
+      try{return const JsonEncoder.withIndent('  ').convert(jsonDecode(text));}catch(_){return text;}
+    }
+    final extension=mime.contains('pkcs7-signature')?'p7s':mime.contains('pkcs7-mime')?'p7m':'bin';
+    final path='${Directory.systemTemp.path}${Platform.pathSeparator}medialog-response-${DateTime.now().microsecondsSinceEpoch}.$extension';
+    await File(path).writeAsBytes(bytes,flush:true);
+    return 'Бинарный ответ: ${bytes.length} байт, MIME $mime. Файл сохранён: $path';
   }
   Future<void> _run(int i) async{
     final op=_ops[i];if(_busy.contains(i))return;
@@ -196,7 +202,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
 
   @override
   Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('MEDIALOG SIGN  /  API CLIENT'),backgroundColor:Colors.white),
+    appBar:AppBar(title:const Text('MEDIALOG SIGN  /  ADMIN CONSOLE'),backgroundColor:Colors.white),
     body:Column(children:[
       Padding(padding:const EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[const Icon(Icons.dns_outlined,size:20),const SizedBox(width:10),const Text('SERVER',style:TextStyle(fontWeight:FontWeight.w800,fontSize:11)),const SizedBox(width:14),Expanded(child:TextField(controller:_server,decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),hintText:'https://server.example.local:8443'))),const SizedBox(width:10),const Tooltip(message:'HTTPS с системной проверкой TLS.',child:Icon(Icons.verified_user_outlined))])),
       Padding(padding:const EdgeInsets.fromLTRB(18,0,18,10),child:Row(children:[

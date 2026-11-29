@@ -142,7 +142,7 @@ Encodable DoRequest(const Map& args) {
     return Encodable(Map{{Encodable("error"),Encodable("Selected certificate is missing, has no usable private key, or lacks clientAuth EKU")}});
   }
   Handles h;
-  h.session=WinHttpOpen(L"Medialog Signing Client/1.0",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
+  h.session=WinHttpOpen(L"Medialog Signing Client/1.0",WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
   if(!h.session){CertFreeCertificateContext(cert);CertCloseStore(store,0);return Encodable(Map{{Encodable("error"),Encodable("WinHttpOpen failed")}});}
   WinHttpSetTimeouts(h.session,12000,12000,12000,35000);
   h.connection=WinHttpConnect(h.session,host.c_str(),parts.nPort,0);
