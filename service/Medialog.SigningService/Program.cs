@@ -70,7 +70,10 @@ builder.WebHost.ConfigureKestrel(options =>
             https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
             https.SslProtocols = System.Security.Authentication.SslProtocols.Tls12 |
                                  System.Security.Authentication.SslProtocols.Tls13;
-            https.CheckCertificateRevocation = true;
+            // Client certificate revocation is enforced against the authoritative SQLite registry below.
+            // CRL/OCSP publication is not implemented yet, so online chain revocation would reject
+            // our internally-issued certificates that do not carry revocation endpoints.
+            https.CheckCertificateRevocation = false;
         });
     });
 });
@@ -90,7 +93,9 @@ builder.Services
     .AddCertificate(options =>
     {
         options.AllowedCertificateTypes = CertificateTypes.Chained;
-        options.RevocationMode = X509RevocationMode.Online;
+        // Internal Medialog client certificates are checked against the SQLite registry in
+        // OnCertificateValidated. CRL/OCSP distribution is a separate, not-yet-implemented gate.
+        options.RevocationMode = X509RevocationMode.NoCheck;
         options.ValidateCertificateUse = true;
         options.ValidateValidityPeriod = true;
         options.Events = new CertificateAuthenticationEvents
