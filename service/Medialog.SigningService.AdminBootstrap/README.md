@@ -17,7 +17,7 @@ This utility creates the first Medialog Signing Service administrator from a PKC
 On the Windows machine and user account that will hold the administrator client certificate:
 
 ```powershell
-.\\scripts\\create-admin-csr.ps1 -OutputDirectory C:\\MedialogAdminEnrollment -DisplayName "Medialog Signing Administrator"
+.\\scripts\\create-admin-csr.ps1 -OutputDirectory C:\\MedialogAdminEnrollment
 ```
 
 The script uses `certreq.exe` to create a non-exportable RSA 3072 CNG key in the current user's key store and writes:
