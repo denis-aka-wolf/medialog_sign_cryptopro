@@ -15,15 +15,15 @@ Windows Flutter-клиент для Medialog Signing Service. Включает A
 
 Первый администратор регистрируется только доверенной локальной процедурой на компьютере Signing Service. Она не является открытым API и не может быть вызвана удалённым клиентом.
 
-На компьютере сервера, из корня репозитория:
+Процедура состоит из двух доверенных машинных шагов. CSR создаётся на рабочей станции администратора, где будет использоваться Flutter-клиент. Сам выпуск и запись первой Admin-записи выполняются локально на компьютере Signing Service.
 
-1. Создать CSR и неэкспортируемый ключ в Windows CNG текущего пользователя:
+1. На рабочей станции администратора, из корня репозитория, создать CSR и неэкспортируемый ключ в Windows CNG текущего пользователя:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\\scripts\\create-admin-csr.ps1 -OutputDirectory .\\admin-bootstrap
 ```
 
-2. Выпустить сертификат и зарегистрировать первую запись Admin в локальном реестре. Указать фактический путь к конфигурации сервиса:
+2. Передать только файл `medialog-admin.csr` на компьютер Signing Service по доверенному каналу. На сервере, из корня репозитория, выпустить сертификат и зарегистрировать первую запись Admin в локальном реестре. Указать фактический путь к конфигурации сервиса:
 
 ```powershell
 dotnet run --project .\\service\\Medialog.SigningService.AdminBootstrap\\Medialog.SigningService.AdminBootstrap.csproj -- --config .\\service\\Medialog.SigningService\\appsettings.json --csr .\\admin-bootstrap\\medialog-admin.csr --display-name "Medialog Administrator" --certificate-out .\\admin-bootstrap\\medialog-admin.cer --issuing-ca-out .\\admin-bootstrap\\medialog-issuing-ca.cer --root-ca-out .\\admin-bootstrap\\medialog-root-ca.cer
@@ -31,7 +31,7 @@ dotnet run --project .\\service\\Medialog.SigningService.AdminBootstrap\\Medialo
 
 Утилита откажется регистрировать первого администратора, если bootstrap уже выполнен/в реестре уже есть администратор. Сервер возвращает только публичные сертификаты. Закрытый ключ остаётся в CNG на машине, где был создан CSR.
 
-3. На той же машине, где создан CSR, установить выданный публичный сертификат, чтобы Windows связала его с ранее созданным CNG-ключом:
+3. Передать публичный файл `medialog-admin.cer` обратно на рабочую станцию администратора. Там установить сертификат, чтобы Windows связала его с ранее созданным CNG-ключом:
 
 ```powershell
 certreq.exe -accept -user .\\admin-bootstrap\\medialog-admin.cer
