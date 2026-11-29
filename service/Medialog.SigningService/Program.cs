@@ -42,7 +42,7 @@ builder.WebHost.ConfigureKestrel(options =>
         listen.UseHttps(https =>
         {
             https.ServerCertificate = serverCertificate;
-            https.ClientCertificateMode = ClientCertificateMode.RequireCertificate;
+            https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
             https.SslProtocols = System.Security.Authentication.SslProtocols.Tls12 |
                                  System.Security.Authentication.SslProtocols.Tls13;
             https.CheckCertificateRevocation = true;
