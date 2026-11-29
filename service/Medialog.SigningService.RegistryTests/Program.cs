@@ -1,4 +1,7 @@
 using Medialog.SigningService;
+using Medialog.SigningService.Pki;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Options;
 
@@ -38,6 +41,64 @@ async Task CheckThrows<TException>(string name, Func<Task> action) where TExcept
 
 try
 {
+    using (var caKey = RSA.Create(3072))
+    {
+        var caRequest = new CertificateRequest(
+            "CN=Medialog CSR Test CA", caKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        caRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        caRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var testCa = caRequest.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
+        var issuer = new ClientCertificateIssuer(testCa, testCa);
+
+        using var clientKey = RSA.Create(3072);
+        var clientRequest = new CertificateRequest(
+            "CN=Untrusted CSR Subject", clientKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        clientRequest.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        clientRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        var csrPem = clientRequest.CreateSigningRequestPem();
+        var csrClientId = Guid.NewGuid().ToString("N");
+        using var issuedClientCertificate = issuer.IssueClientCertificate(csrClientId, csrPem);
+        var issuedConstraints = issuedClientCertificate.Extensions
+            .OfType<X509BasicConstraintsExtension>().SingleOrDefault();
+        var issuedUsage = issuedClientCertificate.Extensions
+            .OfType<X509KeyUsageExtension>().SingleOrDefault();
+        var issuedEku = issuedClientCertificate.Extensions
+            .OfType<X509EnhancedKeyUsageExtension>().SingleOrDefault();
+        Check("CSR issuance replaces caller subject with registry identity",
+            issuedClientCertificate.Subject == $"CN=Medialog Client {csrClientId}");
+        Check("CSR-supplied CA extensions are not copied",
+            issuedConstraints?.CertificateAuthority == false &&
+            issuedUsage?.KeyUsages == X509KeyUsageFlags.DigitalSignature);
+        Check("issued client certificate has clientAuth EKU",
+            issuedEku?.EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2") == true);
+        using var issuedPublicKey = issuedClientCertificate.GetRSAPublicKey();
+        Check("issued client certificate contains no private key",
+            !issuedClientCertificate.HasPrivateKey && issuedPublicKey?.KeySize == 3072);
+
+        using var weakKey = RSA.Create(2048);
+        var weakRequest = new CertificateRequest(
+            "CN=Weak", weakKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        await CheckThrows<ArgumentException>(
+            "CSR with undersized RSA key is rejected",
+            () => Task.Run(() =>
+            {
+                using var ignored = issuer.IssueClientCertificate(
+                    Guid.NewGuid().ToString("N"), weakRequest.CreateSigningRequestPem());
+            }));
+
+        var tamperedCsr = csrPem.Replace("A", "B", StringComparison.Ordinal);
+        await CheckThrows<ArgumentException>(
+            "CSR with invalid proof-of-possession is rejected",
+            () => Task.Run(() =>
+            {
+                using var ignored = issuer.IssueClientCertificate(
+                    Guid.NewGuid().ToString("N"), tamperedCsr);
+            }));
+    }
+
     var options = Options.Create(new SigningServiceOptions
     {
         Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = databasePath }
