@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'package:flutter/services.dart';
 
 class NativeClientCertificate {
@@ -25,7 +24,7 @@ class NativeMtlsClient {
   }) async {
     final result = await _channel.invokeMapMethod<dynamic, dynamic>('request', {
       'method': method, 'url': url, 'clientCertificateThumbprint': thumbprint,
-      'headers': headers, if (body != null) 'body': body,
+      'headers': headers, 'body': ?body,
     });
     if (result == null) throw StateError('Windows mTLS transport returned an empty response.');
     return result;

@@ -4,7 +4,7 @@ import 'package:medialog_signing_client/main.dart';
 void main() {
   testWidgets('API console opens with health request and server address', (tester) async {
     await tester.pumpWidget(const MedialogSigningClientApp());
-    expect(find.text('MEDIALOG SIGN  /  API CLIENT'), findsOneWidget);
+    expect(find.text('MEDIALOG SIGN  /  ADMIN CONSOLE'), findsOneWidget);
     expect(find.text('Health'), findsOneWidget);
     expect(find.text('/api/v1/health'), findsOneWidget);
     expect(find.text('SERVER'), findsOneWidget);
