@@ -41,7 +41,7 @@
 7. Реализовать mTLS и прикладную подпись/шифрование сообщений.
 8. Реализовать дневное логирование и аудит.
 9. Реализовать административную Flutter-панель.
-10. Реализовать installer, CI, security review и release acceptance.
+10. Реализовать installer, security review и release acceptance.
 
 ## Этап 1. Завершить CAdES engine
 
@@ -125,21 +125,26 @@
 
 **Выход этапа:** служба запускается после reboot под заданной identity и подписывает реальным целевым ключом в поддерживаемом non-interactive сценарии.
 
-## Этап 6. PKI и управление клиентами
+## Этап 6. Собственная PKI Medialog и управление клиентами
 
-- [ ] Offline Root CA и защищённый Issuing CA design.
-- [ ] Серверная генерация собственной ключевой пары и CSR.
-- [ ] Клиентская генерация собственной ключевой пары и CSR.
-- [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом.
+- [ ] Первичная инициализация Medialog Root CA на сервере.
+- [ ] Защищённое хранение CA private keys, отдельная Windows identity/ACL, backup и recovery.
+- [ ] Отдельный Issuing CA для повседневного выпуска сертификатов.
+- [ ] Серверная генерация собственной ключевой пары и CSR; выпуск серверного TLS-сертификата Medialog CA.
+- [ ] Клиентская генерация собственной ключевой пары средствами Windows CNG/CryptoAPI без CryptoPro; закрытый ключ неэкспортируемый.
+- [ ] Прототип и проверка клиентского CNG provider, CSR/X.509, алгоритмов и совместимости с Flutter/Dart TLS-стеком. GOST не заявлять до успешного interoperability test.
+- [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом и административным подтверждением согласно политике.
+- [ ] Сервер проверяет CSR, идентичность, шаблон и полномочия; клиентские сертификаты выпускаются только Medialog CA.
+- [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
-- [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и ГОСТ алгоритмы.
-- [ ] Выпуск, установка публичного сертификата и chain distribution.
-- [ ] Реестр clientId, сертификатов, ролей и статусов.
-- [ ] Renewal с новым CSR/keypair.
-- [ ] Disable/revoke, CRL/OCSP publication и key rotation.
+- [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
+- [ ] Реестр clientId, серийных номеров, thumbprints, ролей, статусов и истории выпуска.
+- [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
+- [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
 - [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
+- [ ] Тесты поддельного CA, чужого сертификата, отозванного сертификата, истечения срока и повторной регистрации.
 
-**Выход этапа:** управляемый жизненный цикл сертификатов сервера и каждого клиента без передачи private keys.
+**Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Клиент генерирует собственный закрытый ключ локально, CryptoPro на клиенте не требуется, private keys никогда не передаются по сети.
 
 ## Этап 7. Защита соединения и сообщений
 
@@ -188,10 +193,8 @@
 
 **Выход этапа:** администратор управляет жизненным циклом службы и клиентских сертификатов без ручного редактирования конфигурации.
 
-## Этап 10. Installer, CI и production acceptance
+## Этап 10. Installer и production acceptance
 
-- [ ] Native build и unit tests в CI.
-- [ ] Flutter analyze/test/build в CI.
 - [ ] Windows Service install/upgrade/uninstall tests.
 - [ ] Integration runner с установленными CryptoPro CSP и CAdES Runtime.
 - [ ] Совместимость Windows 10/11 и Windows Server отдельно.
