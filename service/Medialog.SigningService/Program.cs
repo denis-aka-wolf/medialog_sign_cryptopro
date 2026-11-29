@@ -1,0 +1,294 @@
+using System.Diagnostics;
+using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography.X509Certificates;
+using System.Security.Principal;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Authentication.Certificate;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.Extensions.Options;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Host.UseWindowsService(options =>
+{
+    options.ServiceName = "Medialog CryptoPro Signing Service";
+});
+
+builder.Services.Configure<SigningServiceOptions>(
+    builder.Configuration.GetSection(SigningServiceOptions.SectionName));
+builder.Services.AddSingleton<DailyJsonLog>();
+builder.Services.AddSingleton<BridgeProcessClient>();
+
+var serviceOptions = builder.Configuration
+    .GetSection(SigningServiceOptions.SectionName)
+    .Get<SigningServiceOptions>() ?? new SigningServiceOptions();
+
+if (serviceOptions.Https.Port is < 1 or > 65535)
+    throw new InvalidOperationException("SigningService:Https:Port must be between 1 and 65535.");
+
+var serverCertificate = CertificateStore.LoadServerCertificate(
+    serviceOptions.Https.ServerCertificateThumbprint);
+
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.ListenAnyIP(serviceOptions.Https.Port, listen =>
+    {
+        listen.UseHttps(https =>
+        {
+            https.ServerCertificate = serverCertificate;
+            https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
+            https.CheckCertificateRevocation = true;
+        });
+    });
+});
+
+var trustedClients = serviceOptions.Https.TrustedClientThumbprints
+    .Select(CertificateStore.NormalizeThumbprint)
+    .Where(value => value.Length > 0)
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+var adminClients = serviceOptions.Https.AdminClientThumbprints
+    .Select(CertificateStore.NormalizeThumbprint)
+    .Where(value => value.Length > 0)
+    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+builder.Services
+    .AddAuthentication(CertificateAuthenticationDefaults.AuthenticationScheme)
+    .AddCertificate(options =>
+    {
+        options.AllowedCertificateTypes = CertificateTypes.Chained;
+        options.RevocationMode = X509RevocationMode.Online;
+        options.RevocationFlag = X509RevocationFlag.ExcludeRoot;
+        options.ValidateCertificateUse = true;
+        options.ValidateValidityPeriod = true;
+        options.Events.OnCertificateValidated = context =>
+        {
+            var thumbprint = CertificateStore.NormalizeThumbprint(
+                context.ClientCertificate?.Thumbprint);
+
+            if (thumbprint.Length == 0 || !trustedClients.Contains(thumbprint))
+            {
+                context.Fail("Client certificate is not registered with this Signing Service.");
+                return Task.CompletedTask;
+            }
+
+            var claims = new List<Claim>
+            {
+                new(ClaimTypes.NameIdentifier, thumbprint),
+                new("client_thumbprint", thumbprint)
+            };
+
+            if (adminClients.Contains(thumbprint))
+                claims.Add(new Claim(ClaimTypes.Role, "Admin"));
+
+            context.Principal = new ClaimsPrincipal(
+                new ClaimsIdentity(claims, context.Scheme.Name));
+            context.Success();
+            return Task.CompletedTask;
+        };
+    });
+
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+});
+
+var app = builder.Build();
+var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
+var bridge = app.Services.GetRequiredService<BridgeProcessClient>();
+var logger = app.Services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("SigningService");
+
+app.Use(async (context, next) =>
+{
+    var timer = Stopwatch.StartNew();
+    try
+    {
+        await next();
+    }
+    catch (Exception exception)
+    {
+        var clientId = context.User.FindFirstValue("client_thumbprint");
+        await dailyLog.ErrorAsync(
+            "UNHANDLED_REQUEST_EXCEPTION",
+            exception.GetType().FullName ?? "Exception",
+            context.TraceIdentifier,
+            clientId,
+            CancellationToken.None);
+
+        logger.LogError(exception, "Unhandled request exception. TraceId={TraceId}",
+            context.TraceIdentifier);
+
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                error = new
+                {
+                    code = "INTERNAL_ERROR",
+                    message = "The Signing Service could not complete the request.",
+                    correlationId = context.TraceIdentifier
+                }
+            });
+        }
+    }
+    finally
+    {
+        timer.Stop();
+        var clientId = context.User.FindFirstValue("client_thumbprint");
+        await dailyLog.InteractionAsync(
+            context.Request.Method,
+            context.Request.Path.Value ?? "/",
+            context.Response.StatusCode,
+            timer.ElapsedMilliseconds,
+            clientId,
+            CancellationToken.None);
+    }
+});
+
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/api/v1/health", () => Results.Ok(new
+{
+    status = "ok",
+    service = "Medialog CryptoPro Signing Service",
+    version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString()
+})).AllowAnonymous();
+
+app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var bridgeStatus = await bridge.InvokeAsync(
+            new JsonObject { ["action"] = "status" }, cancellationToken);
+
+        var windowsIdentity = WindowsIdentity.GetCurrent();
+        var result = new
+        {
+            service = "running",
+            processIdentity = windowsIdentity.Name,
+            userName = Environment.UserName,
+            machineName = Environment.MachineName,
+            sessionId = Process.GetCurrentProcess().SessionId,
+            httpsPort = serviceOptions.Https.Port,
+            clientCertificateAuthentication = "mTLS",
+            bridge = bridgeStatus
+        };
+
+        await dailyLog.ServiceAsync("ADMIN_STATUS_CHECKED", new
+        {
+            result.service,
+            result.processIdentity,
+            result.httpsPort
+        }, cancellationToken);
+
+        return Results.Ok(result);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "BRIDGE_STATUS_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: cancellationToken);
+
+        return Results.Problem(
+            title: "CryptoPro Bridge is unavailable.",
+            detail: "Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/certificates", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var data = await bridge.InvokeAsync(
+            new JsonObject { ["action"] = "list-certificates" }, cancellationToken);
+        return Results.Ok(data);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "CERTIFICATE_ENUMERATION_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "CryptoPro certificate enumeration failed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/logging", () => Results.Ok(new
+{
+    errorLoggingEnabled = true,
+    interactionLoggingEnabled = dailyLog.InteractionEnabled,
+    logRoot = builder.Configuration[$"{SigningServiceOptions.SectionName}:Logging:RootPath"]
+})).RequireAuthorization("Admin");
+
+app.MapPut("/api/v1/admin/logging", async (
+    LoggingUpdateRequest request,
+    CancellationToken cancellationToken) =>
+{
+    dailyLog.SetInteractionEnabled(request.InteractionLoggingEnabled);
+    await dailyLog.ServiceAsync("LOGGING_CONFIGURATION_CHANGED", new
+    {
+        errorLoggingEnabled = true,
+        interactionLoggingEnabled = request.InteractionLoggingEnabled
+    }, cancellationToken);
+
+    return Results.Ok(new
+    {
+        errorLoggingEnabled = true,
+        interactionLoggingEnabled = dailyLog.InteractionEnabled,
+        note = "The interaction logging switch is currently runtime-only and resets to appsettings on service restart."
+    });
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/logs/{category}/{date}", async (
+    string category,
+    string date,
+    CancellationToken cancellationToken) =>
+{
+    if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var parsedDate))
+        return Results.BadRequest(new { error = "date must use yyyy-MM-dd." });
+
+    var maxBytes = Math.Clamp(
+        builder.Configuration.GetValue<int?>(
+            $"{SigningServiceOptions.SectionName}:Logging:MaxReadBytes") ?? 2 * 1024 * 1024,
+        1024, 16 * 1024 * 1024);
+
+    try
+    {
+        var content = await dailyLog.ReadAsync(category, parsedDate, maxBytes, cancellationToken);
+        return Results.Text(content, "application/x-ndjson");
+    }
+    catch (ArgumentOutOfRangeException)
+    {
+        return Results.BadRequest(new { error = "Unsupported log category." });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Problem(title: exception.Message, statusCode: StatusCodes.Status413PayloadTooLarge);
+    }
+}).RequireAuthorization("Admin");
+
+await dailyLog.ServiceAsync("SERVICE_STARTED", new
+{
+    processIdentity = WindowsIdentity.GetCurrent().Name,
+    machineName = Environment.MachineName,
+    sessionId = Process.GetCurrentProcess().SessionId,
+    httpsPort = serviceOptions.Https.Port
+});
+
+app.Lifetime.ApplicationStopping.Register(() =>
+{
+    _ = dailyLog.ServiceAsync("SERVICE_STOPPING", new { machineName = Environment.MachineName });
+});
+
+await app.RunAsync();
+
+public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
