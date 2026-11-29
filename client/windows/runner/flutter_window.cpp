@@ -47,8 +47,8 @@ const Encodable* Get(const Map& map, const char* key) {
 }
 std::string StringArg(const Map& map, const char* key) {
   const auto* value = Get(map, key);
-  if (!value || !std::holds_alternative<std::string>(value->value())) return {};
-  return std::get<std::string>(value->value());
+  if (!value || !std::holds_alternative<std::string>(*value)) return {};
+  return std::get<std::string>(*value);
 }
 std::string Thumbprint(PCCERT_CONTEXT cert) {
   BYTE hash[20]{}; DWORD size = sizeof(hash);
@@ -151,20 +151,20 @@ Encodable DoRequest(const Map& args) {
   }
   std::wstring headers;
   const auto* header_value=Get(args,"headers");
-  if(header_value && std::holds_alternative<Map>(header_value->value())){
-    for(const auto& pair:std::get<Map>(header_value->value())){
-      if(std::holds_alternative<std::string>(pair.first.value()) && std::holds_alternative<std::string>(pair.second.value())){
-        headers+=Utf8ToWide(std::get<std::string>(pair.first.value()));headers+=L": ";
-        headers+=Utf8ToWide(std::get<std::string>(pair.second.value()));headers+=L"\r\n";
+  if(header_value && std::holds_alternative<Map>(*header_value)){
+    for(const auto& pair:std::get<Map>(*header_value)){
+      if(std::holds_alternative<std::string>(pair.first) && std::holds_alternative<std::string>(pair.second)){
+        headers+=Utf8ToWide(std::get<std::string>(pair.first));headers+=L": ";
+        headers+=Utf8ToWide(std::get<std::string>(pair.second));headers+=L"\r\n";
       }
     }
   }
   std::vector<uint8_t> body;
   const auto* body_arg=Get(args,"body");
   if(body_arg){
-    if(std::holds_alternative<std::vector<uint8_t>>(body_arg->value())) body=std::get<std::vector<uint8_t>>(body_arg->value());
-    else if(std::holds_alternative<std::string>(body_arg->value())){
-      const auto& s=std::get<std::string>(body_arg->value());body.assign(s.begin(),s.end());
+    if(std::holds_alternative<std::vector<uint8_t>>(*body_arg)) body=std::get<std::vector<uint8_t>>(*body_arg);
+    else if(std::holds_alternative<std::string>(*body_arg)){
+      const auto& s=std::get<std::string>(*body_arg);body.assign(s.begin(),s.end());
     }
   }
   BOOL sent=WinHttpSendRequest(h.request,headers.empty()?WINHTTP_NO_ADDITIONAL_HEADERS:headers.c_str(),
@@ -216,9 +216,9 @@ bool FlutterWindow::OnCreate() {
           const auto* args=std::get_if<Map>(call.arguments());
           if(!args){result->Error("BAD_ARGUMENTS","Expected a map of request arguments");return;}
           auto response=DoRequest(*args);
-          if(std::holds_alternative<Map>(response.value()) &&
-             Get(std::get<Map>(response.value()),"error")){
-            result->Error("NATIVE_MTLS_ERROR",StringArg(std::get<Map>(response.value()),"error"));
+          if(std::holds_alternative<Map>(response) &&
+             Get(std::get<Map>(response),"error")){
+            result->Error("NATIVE_MTLS_ERROR",StringArg(std::get<Map>(response),"error"));
           } else result->Success(response);
         } else result->NotImplemented();
       });
