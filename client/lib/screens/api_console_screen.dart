@@ -85,169 +85,28 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
   void dispose(){_tabs.dispose();_server.dispose();_http.close(force:true);for(final c in _fields.values){c.dispose();}super.dispose();}
 
   Uri _uri(String path){
-    final b=Uri.tryParse(_server.text.trim());
-    if(b==null||b.scheme!='https'||!b.hasAuthority||b.host.isEmpty||b.userInfo.isNotEmpty||b.query.isNotEmpty||b.fragment.isNotEmpty){throw const FormatException('Введите корректный HTTPS URL Signing Service.');}
-    final relative=Uri.parse(path);
-    final basePath=b.path.replaceFirst(RegExp(r'/+
-  String _path(int i){
-    var p=_ops[i].path;
-    for(final f in _ops[i].fields){if(p.contains('{${f.name}}')){final v=_field(i,f.name).text.trim();if(v.isEmpty)throw FormatException('Заполните ${f.label}.');p=p.replaceAll('{${f.name}}',Uri.encodeComponent(v));}}
-    if(_ops[i].title=='Registry audit'&&_field(i,'limit').text.trim().isNotEmpty){p+='?limit=${Uri.encodeQueryComponent(_field(i,'limit').text.trim())}';}
-    return p;
-  }
-  Map<String,dynamic> _body(int i,_Op op){
-    final out=<String,dynamic>{};
-    for(final f in op.fields){
-      final v=_field(i,f.name).text.trim();
-      if(v.isEmpty||['clientId','limit','category','date'].contains(f.name))continue;
-      if(f.name=='lifetimeMinutes'){out[f.name]=int.tryParse(v)??15;}
-      else if(f.name=='roles'){final x=jsonDecode(v);if(x is! List)throw const FormatException('Roles должны быть JSON-массивом.');out[f.name]=x;}
-      else if(f.name=='interactionLoggingEnabled'){if(v!='true'&&v!='false')throw const FormatException('Допустимы true или false.');out[f.name]=v=='true';}
-      else{out[f.name]=v;}
+    final base = Uri.tryParse(_server.text.trim());
+    if (base == null ||
+        base.scheme != 'https' ||
+        !base.hasAuthority ||
+        base.host.isEmpty ||
+        base.userInfo.isNotEmpty ||
+        base.query.isNotEmpty ||
+        base.fragment.isNotEmpty) {
+      throw const FormatException(
+        'Введите корректный HTTPS URL Signing Service.',
+      );
     }
-    return out;
-  }
-  Future<void> _multipart(HttpClientRequest req,int i,_Op op) async{
-    final boundary='medialog-${Random.secure().nextInt(1<<32)}-${DateTime.now().microsecondsSinceEpoch}';
-    req.headers.set(HttpHeaders.contentTypeHeader,'multipart/form-data; boundary=$boundary');
-    for(final f in op.fields){
-      final v=_field(i,f.name).text.trim();
-      if(v.isEmpty&&f.name=='tspUrl')continue;
-      if(v.isEmpty)throw FormatException('Заполните ${f.label}.');
-      if(f.file){
-        final file=File(v);if(!await file.exists())throw FormatException('Файл не найден: $v');
-        final name=v.split(RegExp(r'[\\/]')).last.replaceAll('"','');
-        req.write('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n');
-        req.add(await file.readAsBytes());req.write('\r\n');
-      }else{req.write('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"\r\n\r\n$v\r\n');}
-    }
-    req.write('--$boundary--\r\n');
-  }
-  Future<Uint8List> _multipartBytes(int i,_Op op) async {
-    final boundary='medialog-${Random.secure().nextInt(1<<32)}-${DateTime.now().microsecondsSinceEpoch}';
-    final builder=BytesBuilder(copy:false);
-    for(final f in op.fields){
-      final v=_field(i,f.name).text.trim();
-      if(v.isEmpty&&f.name=='tspUrl')continue;
-      if(v.isEmpty)throw FormatException('Заполните ${f.label}.');
-      if(f.file){
-        final file=File(v);if(!await file.exists())throw FormatException('Файл не найден: $v');
-        final name=v.split(RegExp(r'[\\/]')).last.replaceAll('"','');
-        builder.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n'));
-        builder.add(await file.readAsBytes());
-        builder.add(utf8.encode('\r\n'));
-      }else{
-        builder.add(utf8.encode('--$boundary\r\nContent-Disposition: form-data; name="${f.name}"\r\n\r\n$v\r\n'));
-      }
-    }
-    builder.add(utf8.encode('--$boundary--\r\n'));
-    return builder.takeBytes();
-  }
 
-  Future<String> _response(List<int> bytes,String mime) async {
-    if(bytes.isEmpty)return '(empty body)';
-    if(mime.contains('json')||mime.startsWith('text/')){
-      final text=utf8.decode(bytes,allowMalformed:true);
-      try{return const JsonEncoder.withIndent('  ').convert(jsonDecode(text));}catch(_){return text;}
-    }
-    final extension=mime.contains('pkcs7-signature')?'p7s':mime.contains('pkcs7-mime')?'p7m':'bin';
-    final path='${Directory.systemTemp.path}${Platform.pathSeparator}medialog-response-${DateTime.now().microsecondsSinceEpoch}.$extension';
-    await File(path).writeAsBytes(bytes,flush:true);
-    return 'Бинарный ответ: ${bytes.length} байт, MIME $mime. Файл сохранён: $path';
-  }
-  Future<void> _run(int i) async{
-    final op=_ops[i];if(_busy.contains(i))return;
-    setState(()=>_busy.add(i));
-    try{
-      final path=_path(i);final uri=_uri(path);
-      if(op.mtls){
-        final thumbprint=_selectedThumbprint;
-        if(thumbprint==null) throw const FormatException('Нет сертификата с private key и clientAuth в CurrentUser\\\\MY. Для первого администратора сначала выполните AdminBootstrap.');
-        final headers=<String,String>{'Accept':'*/*'};
-        Uint8List? body;
-        if(op.multipart){
-          body=await _multipartBytes(i,op);
-          final first=utf8.decode(body.take(100).toList(),allowMalformed:true);
-          final match=RegExp(r'^--(medialog-[^\r\n]+)').firstMatch(first);
-          if(match==null) throw const FormatException('Не удалось определить multipart boundary.');
-          headers['Content-Type']='multipart/form-data; boundary=${match.group(1)}';
-        }else if(op.method!='GET'){
-          headers['Content-Type']='application/json; charset=utf-8';
-          body=Uint8List.fromList(utf8.encode(jsonEncode(_body(i,op))));
-        }
-        final native=await NativeMtlsClient.request(method:op.method,url:uri.toString(),thumbprint:thumbprint,headers:headers,body:body);
-        final status=native['statusCode'] as int? ?? 0;
-        final rawHeaders=native['headers'] as String? ?? '';
-        final bytes=(native['body'] as Uint8List?) ?? Uint8List(0);
-        final mime=RegExp(r'^Content-Type:\s*([^;\r\n]+)', caseSensitive: false, multiLine: true).firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
-        final responseText=await _response(bytes,mime);
-        setState(()=>_results[i]='HTTP $status\n$uri\nContent-Type: $mime\n\nHEADERS\n$rawHeaders\nBODY\n$responseText');
-        return;
-      }
-      final req=await _http.openUrl(op.method,uri).timeout(const Duration(seconds:12));
-      req.headers.set(HttpHeaders.acceptHeader,'*/*');
-      if(op.multipart){await _multipart(req,i,op);}else if(op.method!='GET'){req.headers.contentType=ContentType.json;req.write(jsonEncode(_body(i,op)));}
-      final res=await req.close().timeout(const Duration(seconds:35));
-      final bytes=await res.fold<List<int>>(<int>[],(a,b)=>a..addAll(b));
-      final mime=res.headers.contentType?.mimeType??'unknown';
-      final headerLines=<String>[];
-      res.headers.forEach((name,values){headerLines.add('$name: ${values.join(', ')}');});
-      final headers=headerLines.join('\n');
-      final responseText=await _response(bytes,mime);
-      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n$responseText');
-    }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n${e.message}');}
-    on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n${e.message}\nПроверьте доверие к CA и SAN сертификата сервера.');}
-    on FormatException catch(e){setState(()=>_results[i]='INPUT ERROR\n${e.message}');}
-    catch(e){setState(()=>_results[i]='ERROR\n$e');}
-    finally{if(mounted)setState(()=>_busy.remove(i));}
-  }
-
-  @override
-  Widget build(BuildContext context)=>Scaffold(
-    appBar:AppBar(title:const Text('MEDIALOG SIGN  /  ADMIN CONSOLE'),backgroundColor:Colors.white),
-    body:Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[const Icon(Icons.dns_outlined,size:20),const SizedBox(width:10),const Text('SERVER',style:TextStyle(fontWeight:FontWeight.w800,fontSize:11)),const SizedBox(width:14),Expanded(child:TextField(controller:_server,decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),hintText:'https://server.example.local:8443'))),const SizedBox(width:10),const Tooltip(message:'HTTPS с системной проверкой TLS.',child:Icon(Icons.verified_user_outlined))])),
-      Padding(padding:const EdgeInsets.fromLTRB(18,0,18,10),child:Row(children:[
-        const Icon(Icons.badge_outlined,size:18),const SizedBox(width:8),const Text('mTLS CERT',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800)),
-        const SizedBox(width:12),Expanded(child:DropdownButton<String>(isExpanded:true,value:_selectedThumbprint,hint:Text(_certificateLoadError==null?'Нет сертификата clientAuth':'Ошибка чтения хранилища'),items:_certificates.map((c)=>DropdownMenuItem(value:c.thumbprint,child:Text('${c.subject} · ${c.thumbprint}',overflow:TextOverflow.ellipsis))).toList(),onChanged:(v)=>setState(()=>_selectedThumbprint=v))),
-        IconButton(tooltip:'Обновить сертификаты',onPressed:_loadClientCertificates,icon:const Icon(Icons.refresh,size:19)),
-      ])),
-      const Divider(height:1),
-      _navigation(),
-      const Divider(height:1),
-      Expanded(child:TabBarView(controller:_tabs,children:List.generate(_ops.length,_operationView))),
-    ]),
-  );
-  Widget _navigation()=>Padding(padding:const EdgeInsets.fromLTRB(12,10,12,10),child:LayoutBuilder(builder:(context,constraints){
-    final columns=(constraints.maxWidth/190).floor().clamp(2,6);
-    final itemWidth=(constraints.maxWidth-(columns-1)*8)/columns;
-    return ConstrainedBox(constraints:const BoxConstraints(maxHeight:132),child:SingleChildScrollView(child:Wrap(spacing:8,runSpacing:6,children:List.generate(_ops.length,(i){
-      final selected=_tabs.index==i;
-      return SizedBox(width:itemWidth,height:36,child:Material(color:selected?Theme.of(context).colorScheme.primaryContainer:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(7),child:InkWell(borderRadius:BorderRadius.circular(7),onTap:()=>_tabs.animateTo(i),child:Center(child:Padding(padding:const EdgeInsets.symmetric(horizontal:6),child:Text(_ops[i].title,maxLines:1,overflow:TextOverflow.ellipsis,textAlign:TextAlign.center,style:TextStyle(fontSize:12,fontWeight:selected?FontWeight.w800:FontWeight.w500,color:selected?Theme.of(context).colorScheme.onPrimaryContainer:Theme.of(context).colorScheme.onSurfaceVariant)))))));
-    }))));
-  }));
-
-  Widget _operationView(int i){
-    final op=_ops[i];final result=_results[i];final running=_busy.contains(i);
-    return SingleChildScrollView(padding:const EdgeInsets.all(22),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1050),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-      Row(children:[Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:op.mtls?Colors.orange.shade50:Colors.green.shade50,borderRadius:BorderRadius.circular(6)),child:Text(op.method,style:TextStyle(fontWeight:FontWeight.w800,color:op.mtls?Colors.deepOrange.shade800:Colors.green.shade800))),const SizedBox(width:12),Expanded(child:SelectableText(op.path,style:const TextStyle(fontFamily:'Consolas',fontWeight:FontWeight.w600))),if(op.mtls)const Chip(avatar:Icon(Icons.lock,size:15),label:Text('mTLS'))]),
-      Padding(padding:const EdgeInsets.only(top:12),child:Container(width:double.infinity,padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(8)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('НАЗНАЧЕНИЕ ENDPOINT',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,letterSpacing:1)),const SizedBox(height:6),Text(op.description,style:const TextStyle(height:1.45)),if(op.note.isNotEmpty)...[const SizedBox(height:8),Text(op.note,style:TextStyle(fontSize:12,color:Theme.of(context).colorScheme.onSurfaceVariant))]]))),
-      if(op.mtls)Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.amber.shade50,border:Border.all(color:Colors.amber.shade200),borderRadius:BorderRadius.circular(8)),child:const Text('Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.')),
-      if(op.fields.isNotEmpty)...[const SizedBox(height:22),const Text('ПАРАМЕТРЫ ЗАПРОСА',style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,letterSpacing:1)),const SizedBox(height:12),...op.fields.map((f)=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:_field(i,f.name),minLines:f.multiline?3:1,maxLines:f.multiline?8:1,decoration:InputDecoration(labelText:f.label,border:const OutlineInputBorder(),suffixIcon:f.file?const Icon(Icons.insert_drive_file_outlined):null))))],
-      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:running?null:()=>_run(i),icon:running?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.play_arrow),label:Text(running?'Выполняется…':op.mtls?'Отправить mTLS-запрос':'Отправить запрос'))),
-      const SizedBox(height:24),const Divider(),
-      Row(children:[const Expanded(child:Text('ОТВЕТ СЕРВЕРА',style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,letterSpacing:1)),),IconButton(tooltip:'Копировать ответ',onPressed:result==null?null:()=>Clipboard.setData(ClipboardData(text:result)),icon:const Icon(Icons.copy,size:18)),IconButton(tooltip:'Очистить ответ',onPressed:result==null?null:()=>setState(()=>_results.remove(i)),icon:const Icon(Icons.delete_outline,size:18))]),
-      Container(width:double.infinity,constraints:const BoxConstraints(minHeight:150),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFF101820),borderRadius:BorderRadius.circular(8)),child:SelectableText(result??'Запрос ещё не выполнялся.',style:const TextStyle(color:Color(0xFFE5EDF4),fontFamily:'Consolas',fontSize:12,height:1.45))),
-    ]))));
-  }
-}
-
-),'');
-    return b.replace(
-      path:basePath+relative.path,
-      query:relative.hasQuery?relative.query:null,
+    final relative = Uri.parse(path);
+    final basePath = base.path.replaceFirst(RegExp(r'/+$'), '');
+    return base.replace(
+      path: '$basePath${relative.path}',
+      query: relative.hasQuery ? relative.query : null,
+      fragment: relative.hasFragment ? relative.fragment : null,
     );
   }
+
   String _path(int i){
     var p=_ops[i].path;
     for(final f in _ops[i].fields){if(p.contains('{${f.name}}')){final v=_field(i,f.name).text.trim();if(v.isEmpty)throw FormatException('Заполните ${f.label}.');p=p.replaceAll('{${f.name}}',Uri.encodeComponent(v));}}
@@ -400,4 +259,3 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
     ]))));
   }
 }
-
