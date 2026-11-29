@@ -10,4 +10,14 @@ public sealed class PkiOptions
     public string[] ServerDnsNames { get; set; } = ["localhost"];
     public int RsaKeySize { get; set; } = 3072;
     public int ServerCertificateValidityDays { get; set; } = 730;
+    public PkiLifecycleOptions Lifecycle { get; set; } = new();
+
+    public sealed class PkiLifecycleOptions
+    {
+        public bool Enabled { get; set; } = true;
+        public int RenewalLeadTimeDays { get; set; } = 30;
+        public int CheckIntervalHours { get; set; } = 6;
+        public string StatePath { get; set; } =
+            "%ProgramData%/Medialog/SigningService/data/pki-lifecycle.json";
+    }
 }

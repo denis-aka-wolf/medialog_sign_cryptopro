@@ -61,6 +61,65 @@ public sealed class PkiBootstrapService
             root.Created, issuing.Created, server.Created);
     }
 
+    /// <summary>Issues a replacement Server TLS certificate using the existing non-exportable CNG key.</summary>
+    public X509Certificate2 IssueReplacementServerCertificate(
+        X509Certificate2 issuingCa, X509Certificate2 rootCa)
+    {
+        ArgumentNullException.ThrowIfNull(issuingCa);
+        ArgumentNullException.ThrowIfNull(rootCa);
+        ValidateOptions();
+        if (!issuingCa.HasPrivateKey)
+            throw new InvalidOperationException("Medialog Issuing CA private key is unavailable.");
+
+        using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
+        store.Open(OpenFlags.ReadWrite);
+        using var key = OpenOrCreateKey(ServerKeyName);
+        using var rsa = new RSACng(key);
+        var request = new CertificateRequest(
+            _options.ServerCertificateSubject, rsa,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(request.PublicKey, false));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new Oid(ServerAuthOid) }, false));
+
+        var san = new SubjectAlternativeNameBuilder();
+        foreach (var name in _options.ServerDnsNames.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (IPAddress.TryParse(name, out var address)) san.AddIpAddress(address);
+            else san.AddDnsName(name);
+        }
+        request.CertificateExtensions.Add(san.Build(false));
+
+        var notBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var requestedNotAfter = notBefore.AddDays(_options.ServerCertificateValidityDays);
+        var issuerNotAfter = new DateTimeOffset(issuingCa.NotAfter.ToUniversalTime());
+        var notAfter = requestedNotAfter < issuerNotAfter ? requestedNotAfter : issuerNotAfter;
+        if (notAfter <= DateTimeOffset.UtcNow.AddDays(30))
+            throw new InvalidOperationException("Issuing CA expires too soon to issue a Server TLS certificate with at least 30 days of validity.");
+
+        using var issuerKey = issuingCa.GetRSAPrivateKey()
+            ?? throw new InvalidOperationException("Medialog Issuing CA has no accessible RSA private key.");
+        var generator = X509SignatureGenerator.CreateForRSA(issuerKey, RSASignaturePadding.Pkcs1);
+        using var publicCertificate = request.Create(
+            issuingCa.SubjectName, generator, notBefore, notAfter, CreateSerialNumber());
+        using var withKey = publicCertificate.CopyWithPrivateKey(rsa);
+        store.Add(withKey);
+
+        var stored = store.Certificates.OfType<X509Certificate2>().FirstOrDefault(c =>
+            string.Equals(c.Thumbprint, withKey.Thumbprint, StringComparison.OrdinalIgnoreCase) &&
+            c.HasPrivateKey);
+        if (stored is null)
+            throw new InvalidOperationException("Replacement Server TLS certificate could not be reopened from CurrentUser\\My.");
+
+        ValidateCertificate(stored, _options.ServerCertificateSubject, ServerKeyName,
+            false, issuingCa, rootCa, _options.ServerDnsNames);
+        return stored;
+    }
+
     private (X509Certificate2 Certificate, bool Created) GetOrCreateCertificate(
         X509Store store,
         string subject,
@@ -74,15 +133,21 @@ public sealed class PkiBootstrapService
         var matches = store.Certificates
             .OfType<X509Certificate2>()
             .Where(c => string.Equals(c.Subject, subject, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(c => c.NotAfter)
             .ToArray();
 
-        if (matches.Length > 1)
+        if (matches.Length > 1 && isCertificateAuthority)
             throw new InvalidOperationException(
-                $"More than one certificate with subject '{subject}' exists in CurrentUser\\My. Resolve the ambiguity manually.");
+                $"More than one CA certificate with subject '{subject}' exists in CurrentUser\\My. Resolve the ambiguity manually.");
 
-        if (matches.Length == 1)
+        foreach (var existing in matches)
         {
-            var existing = matches[0];
+            // Retain overlapping Server TLS leaf certificates and select the newest valid one.
+            // If all matching leaf certificates expired, bootstrap issues a replacement.
+            if (!isCertificateAuthority &&
+                DateTime.UtcNow > existing.NotAfter.ToUniversalTime())
+                continue;
+
             ValidateCertificate(
                 existing, subject, keyName, isCertificateAuthority,
                 issuer, rootCertificate, dnsNames);

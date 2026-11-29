@@ -53,6 +53,13 @@ var serverCertificate = pkiResult.ServerCertificate;
 var clientCertificateIssuer = new ClientCertificateIssuer(
     pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
 
+builder.Services.AddSingleton(sp => new PkiLifecycleManager(
+    pkiOptions, pkiResult, new PkiBootstrapService(pkiOptions),
+    sp.GetRequiredService<ILogger<PkiLifecycleManager>>()));
+builder.Services.AddHostedService(sp => sp.GetRequiredService<PkiLifecycleManager>());
+
+PkiLifecycleManager pkiLifecycleManager = null!;
+
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.Limits.MaxRequestBodySize = 128 * 1024;
@@ -62,8 +69,11 @@ builder.WebHost.ConfigureKestrel(options =>
         {
             https.OnAuthenticate = (_, sslOptions) =>
             {
+                var activeServerCertificate = pkiLifecycleManager is null
+                    ? serverCertificate
+                    : pkiLifecycleManager.CurrentServerCertificate;
                 sslOptions.ServerCertificateContext = SslStreamCertificateContext.Create(
-                    serverCertificate,
+                    activeServerCertificate,
                     new X509Certificate2Collection { pkiResult.IssuingCaCertificate },
                     offline: true);
             };
@@ -163,6 +173,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 var app = builder.Build();
+pkiLifecycleManager = app.Services.GetRequiredService<PkiLifecycleManager>();
 var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
 var registryStore = app.Services.GetRequiredService<ClientRegistryStore>();
 await registryStore.InitializeAsync();
@@ -246,7 +257,9 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
         initialized = true,
         rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
         issuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
-        serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint
+        serverCertificateThumbprint = pkiLifecycleManager.CurrentServerCertificate.Thumbprint,
+        serverCertificateNotAfterUtc = pkiLifecycleManager.CurrentServerCertificate.NotAfter.ToUniversalTime(),
+        automaticRenewalEnabled = pkiOptions.Lifecycle.Enabled
     }
 })).AllowAnonymous();
 
@@ -462,6 +475,32 @@ app.MapGet("/api/v1/admin/registry/audit", async (
     return Results.Ok(audit);
 }).RequireAuthorization("Admin");
 
+app.MapGet("/api/v1/admin/pki/lifecycle", () =>
+    Results.Ok(pkiLifecycleManager.GetStatus()))
+    .RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/pki/server-certificate/rotate", async (
+    HttpContext httpContext, CancellationToken cancellationToken) =>
+{
+    var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+    try
+    {
+        var result = await pkiLifecycleManager.RotateServerCertificateAsync(actor, true, cancellationToken);
+        await dailyLog.ServiceAsync("PKI_SERVER_TLS_ROTATED", new
+        {
+            actor, result.Code, result.Thumbprint, result.NotAfterUtc
+        }, cancellationToken);
+        return Results.Ok(result);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("PKI_SERVER_TLS_ROTATION_FAILED",
+            exception.GetType().FullName ?? "Exception", cancellationToken: cancellationToken);
+        return Results.Problem(title: "Server TLS certificate rotation failed.",
+            detail: exception.Message, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
 app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
 {
     try
@@ -587,7 +626,7 @@ await dailyLog.ServiceAsync("SERVICE_STARTED", new
     httpsPort = serviceOptions.Https.Port,
     pkiRootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
     pkiIssuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
-    serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint,
+    serverCertificateThumbprint = pkiLifecycleManager.CurrentServerCertificate.Thumbprint,
     rootCaCreated = pkiResult.RootCaCreated,
     issuingCaCreated = pkiResult.IssuingCaCreated,
     serverCertificateCreated = pkiResult.ServerCertificateCreated
