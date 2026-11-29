@@ -34,6 +34,14 @@ Signing Service управляет собственной PKI и выпуска�
 
 CA private keys защищаются отдельно от обычной учётной записи службы и недоступны Flutter Admin UI. Конкретная схема Windows identity, CNG/CSP provider, ACL, резервного копирования и восстановления должна быть реализована и проверена до production. Клиентские алгоритмы и CSR/TLS совместимость подтверждаются прототипом; поддержку GOST на клиенте не заявлять без фактических тестов.
 
+## SQLite client registry
+
+Signing Service использует встроенную SQLite-базу для локального реестра клиентов, сертификатных metadata и административного аудита. Отдельный SQLite Server, Python или SQLite CLI на Windows Server не требуются. Пакет `Microsoft.Data.Sqlite` поставляется как зависимость приложения.
+
+По умолчанию база располагается в `%ProgramData%\Medialog\SigningService\data\client-registry.db`; путь можно изменить через `SigningService:Registry:DatabasePath`. Учётная запись службы должна иметь Modify на каталог данных: при включённом WAL рядом с базой создаются файлы `-wal` и `-shm`.
+
+До ввода в эксплуатацию необходимо задать NTFS ACL, проверить backup/restore WAL-базы, контролировать свободное место и не размещать файл на SMB/network share. SQLite-файл не зашифрован на диске, а таблица RegistryAudit не является tamper-proof. Подробности и ограничения приведены в [SERVICE_SECURITY_DESIGN.md](SERVICE_SECURITY_DESIGN.md) и [SECURITY.md](SECURITY.md).
+
 ## Session 0 и PIN
 
 Windows Service работает в Session 0 и не должна рассчитывать на интерактивные диалоги. Запуск под той же учётной записью, где установлены сертификаты, обеспечивает правильный security context только при корректно загруженном профиле, но не делает PIN UI интерактивным.
