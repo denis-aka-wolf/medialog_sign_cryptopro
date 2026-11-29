@@ -5,7 +5,8 @@
 ## Текущие функции
 
 - Windows Service hosting через .NET Worker/ASP.NET Core host.
-- HTTPS listener с обязательным клиентским сертификатом на TLS handshake.
+- HTTPS listener с TLS-сертификатом, автоматически выпускаемым первичной Medialog PKI.
+- Клиентский сертификат запрашивается на TLS handshake; health endpoint допускает подключение без него, административные endpoint требуют mTLS.
 - Certificate Authentication с проверкой цепочки и allowlist thumbprints.
 - Разделение обычного доверенного клиента и администратора по thumbprint allowlists.
 - Проверка состояния Native Bridge и перечисление сертификатов через существующий Native Bridge EXE.
@@ -13,7 +14,7 @@
 - Ошибки логируются всегда. Interaction logging имеет отдельный runtime switch.
 - Чтение дневных логов доступно только клиентам с ролью Admin.
 
-Signing, verification, CSR enrollment, CA issuance, client registry persistence, message-level CMS signing/encryption, installer и полноценная административная Flutter-панель ещё не реализованы.
+Подписывание документов через HTTP, проверка документов, CSR enrollment клиентов, client registry, отзыв сертификатов, message-level CMS signing/encryption, installer и полноценная административная Flutter-панель ещё не реализованы. Первичный выпуск Root/Issuing CA и TLS-сертификата сервера реализован как bootstrap-прототип.
 
 ## Требования
 
@@ -27,16 +28,16 @@ Signing, verification, CSR enrollment, CA issuance, client registry persistence,
 
 ## Конфигурация
 
-Файл appsettings.json содержит только шаблон. Перед запуском задать:
+Файл appsettings.json содержит настройки:
 
 - SigningService:Https:Port — HTTPS порт.
-- SigningService:Https:ServerCertificateThumbprint — thumbprint серверного TLS сертификата в CurrentUser\MY.
-- SigningService:Https:TrustedClientThumbprints — allowlist сертификатов клиентов.
+- SigningService:Https:TrustedClientThumbprints — allowlist зарегистрированных клиентов (временный механизм до внедрения persistent registry).
 - SigningService:Https:AdminClientThumbprints — allowlist администраторов; эти thumbprints должны также присутствовать в TrustedClientThumbprints.
+- SigningService:Pki — параметры первичной генерации Root CA, Issuing CA и серверного TLS-сертификата.
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
 - SigningService:Logging:RootPath — каталог логов.
 
-При первом запуске PKI bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My. Пустой allowlist не разрешает административный доступ. Kestrel запрашивает клиентский сертификат, но допускает TLS health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
+При первом запуске bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My, а публичные Root/Issuing сертификаты устанавливает в соответствующие хранилища CurrentUser. Пустой allowlist не разрешает административный доступ. Kestrel запрашивает клиентский сертификат, но допускает health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
 
 ## Сборка
 
@@ -53,11 +54,11 @@ Signing, verification, CSR enrollment, CA issuance, client registry persistence,
 
 Для локальной отладки можно запустить опубликованный EXE из интерактивной консоли Windows. Для установки как службы нужен отдельный installer/скрипт, который задаёт Log On As, права ACL, профиль пользователя, recovery actions и firewall rules. Не передавать пароль учётной записи через открытый скрипт или командную строку.
 
-Служба слушает AnyIP на настроенном порту и требует клиентский TLS сертификат. До production следует ограничить входящий порт Windows Firewall только доверенными подсетями.
+Служба слушает AnyIP на настроенном порту. TLS health endpoint доступен без клиентского сертификата, все административные endpoint требуют mTLS. До production следует ограничить входящий порт Windows Firewall только доверенными подсетями.
 
 ## API первого каркаса
 
-- GET /api/v1/health — минимальный health status.
+- GET /api/v1/health — health status и публичные отпечатки Medialog Root CA, Issuing CA и TLS-сертификата сервера.
 - GET /api/v1/admin/status — identity процесса, HTTPS port и Native Bridge status.
 - GET /api/v1/admin/certificates — сертификаты CurrentUser\MY service identity.
 - GET /api/v1/admin/logging — текущее состояние logging switches.
@@ -79,7 +80,7 @@ Signing, verification, CSR enrollment, CA issuance, client registry persistence,
 - Список trusted/admin thumbprints пока задаётся конфигурацией, а не persistent PKI client registry.
 - Switch interaction logging пока runtime-only и сбрасывается при перезапуске.
 - Enrollment listener и CSR issuance ещё не реализованы.
-- Health endpoint доступен после mTLS handshake, но не требует Admin role.
+- TLS допускает соединение без клиентского сертификата только для публичного health endpoint; административные endpoint требуют сертификат, allowlist и роль Admin.
 - Application-level CMS/CAdES sign-then-encrypt envelope ещё не реализован.
 - API пока не принимает документы и не выполняет операции подписания через HTTP.
 - TLS server certificate должен быть предварительно установлен вручную в CurrentUser\MY service identity.
