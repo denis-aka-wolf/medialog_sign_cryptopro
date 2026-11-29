@@ -21,6 +21,7 @@
 namespace {
 using Encodable = flutter::EncodableValue;
 using Map = flutter::EncodableMap;
+using List = flutter::EncodableList;
 
 std::wstring Utf8ToWide(const std::string& value) {
   if (value.empty()) return {};
@@ -87,7 +88,7 @@ bool HasClientAuthEku(PCCERT_CONTEXT cert) {
   return found;
 }
 Encodable ListCertificates() {
-  EncodableList items;
+  List items;
   HCERTSTORE store = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
       CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
   if (!store) return Encodable(items);
