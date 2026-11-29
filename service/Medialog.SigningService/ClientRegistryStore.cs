@@ -37,6 +37,8 @@ public sealed class ClientRegistryStore
         await using var connection = await OpenConnectionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
+            PRAGMA journal_mode = WAL;
+
             CREATE TABLE IF NOT EXISTS Clients (
                 ClientId TEXT NOT NULL PRIMARY KEY,
                 DisplayName TEXT NOT NULL,
@@ -236,7 +238,7 @@ public sealed class ClientRegistryStore
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
             UPDATE Clients SET Status = $status, UpdatedUtc = $now
-            WHERE ClientId = $clientId;
+            WHERE ClientId = $clientId AND Status <> 'Revoked';
             """;
         command.Parameters.AddWithValue("$status", status);
         command.Parameters.AddWithValue("$now", FormatTimestamp(now));
@@ -268,7 +270,7 @@ public sealed class ClientRegistryStore
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
             UPDATE Clients SET RolesJson = $roles, UpdatedUtc = $now
-            WHERE ClientId = $clientId;
+            WHERE ClientId = $clientId AND Status <> 'Revoked';
             """;
         command.Parameters.AddWithValue("$roles", JsonSerializer.Serialize(normalizedRoles));
         command.Parameters.AddWithValue("$now", FormatTimestamp(now));
@@ -318,7 +320,7 @@ public sealed class ClientRegistryStore
         var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var pragma = connection.CreateCommand();
-        pragma.CommandText = "PRAGMA foreign_keys = ON;";
+        pragma.CommandText = "PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL;";
         await pragma.ExecuteNonQueryAsync(cancellationToken);
         return connection;
     }
