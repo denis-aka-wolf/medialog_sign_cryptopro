@@ -1,3 +1,12 @@
+## Unreleased - HTTPS client CSR enrollment workflow
+
+- Added one-time 256-bit enrollment invitations with 5..60 minute lifetime, SHA-256-only token storage, previous-token invalidation and audit.
+- Added Admin API to create invitations and public HTTPS enrollment endpoint to submit PKCS#10 CSR.
+- Connected ClientCertificateIssuer to SQLite certificate registration and atomic invitation consumption.
+- Added per-IP rate limit (5 requests/minute) and 128 KiB request body limit for the enrollment API.
+- Enrollment response returns only public client/CA certificates and warns that the Medialog Root fingerprint must be verified independently.
+- Expanded isolated tests for invitation rotation, one-time consumption, client revocation, token secrecy and audit attribution. Local verification pending.
+
 ## Unreleased - client CSR issuer foundation
 
 - Added a constrained RSA PKCS#10 client TLS certificate issuer.
