@@ -1,10 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]
-    [string]$OutputDirectory,
-
-    [Parameter(Mandatory = $true)]
-    [string]$DisplayName
+    [string]$OutputDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,14 +9,6 @@ $ErrorActionPreference = "Stop"
 $certreq = Join-Path $env:WINDIR "System32\\certreq.exe"
 if (-not (Test-Path -LiteralPath $certreq)) {
     throw "certreq.exe was not found."
-}
-
-$safeName = ($DisplayName -replace '[^A-Za-z0-9 ._-]', '').Trim()
-if ([string]::IsNullOrWhiteSpace($safeName)) {
-    throw "DisplayName must contain at least one basic Latin letter or digit."
-}
-if ($safeName.Length -gt 100) {
-    $safeName = $safeName.Substring(0, 100)
 }
 
 $directory = [System.IO.Path]::GetFullPath($OutputDirectory)
@@ -38,7 +27,7 @@ $inf = @"
 Signature="`$Windows NT`$"
 
 [NewRequest]
-Subject = "CN=$safeName"
+Subject = "CN=Medialog Administrator Enrollment"
 KeyAlgorithm = RSA
 KeyLength = 3072
 HashAlgorithm = sha256
