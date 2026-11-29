@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Net.Security;
 using System.Security.Claims;
+using System.Threading.RateLimiting;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Medialog.SigningService;
 using Medialog.SigningService.Pki;
 using Microsoft.AspNetCore.Authentication.Certificate;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -21,6 +23,19 @@ builder.Services.Configure<SigningServiceOptions>(
 builder.Services.AddSingleton<DailyJsonLog>();
 builder.Services.AddSingleton<BridgeProcessClient>();
 builder.Services.AddSingleton<ClientRegistryStore>();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("Enrollment", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = 5,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+            AutoReplenishment = true
+        }));
+});
 
 var serviceOptions = builder.Configuration
     .GetSection(SigningServiceOptions.SectionName)
@@ -35,6 +50,8 @@ var pkiOptions = builder.Configuration
 
 var pkiResult = new PkiBootstrapService(pkiOptions).EnsureInitialized();
 var serverCertificate = pkiResult.ServerCertificate;
+var clientCertificateIssuer = new ClientCertificateIssuer(
+    pkiResult.IssuingCaCertificate, pkiResult.RootCaCertificate);
 
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -222,6 +239,115 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
         serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint
     }
 })).AllowAnonymous();
+
+app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
+    string clientId,
+    CreateEnrollmentInvitationRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+    try
+    {
+        var invitation = await registryStore.CreateEnrollmentInvitationAsync(
+            clientId, actor, request.LifetimeMinutes, cancellationToken);
+        if (invitation is null)
+            return Results.NotFound(new { error = "Client was not found." });
+
+        await dailyLog.ServiceAsync("CLIENT_ENROLLMENT_INVITATION_CREATED", new
+        {
+            invitation.ClientId,
+            invitation.ExpiresUtc,
+            actor
+        }, cancellationToken);
+
+        // The raw token is returned once. Only its SHA-256 hash is stored in SQLite.
+        return Results.Ok(new
+        {
+            invitation.ClientId,
+            invitation.Token,
+            invitation.ExpiresUtc,
+            note = "Deliver this token to the intended client through a trusted channel. It will not be shown again."
+        });
+    }
+    catch (ArgumentOutOfRangeException exception)
+    {
+        return Results.BadRequest(new { error = exception.Message });
+    }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/enrollment/complete", async (
+    CompleteEnrollmentRequest request,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(request.InvitationToken) ||
+        request.InvitationToken.Length > 128 ||
+        string.IsNullOrWhiteSpace(request.CsrPem) ||
+        request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "Invalid enrollment request." });
+
+    var clientId = await registryStore.FindEnrollmentClientIdAsync(
+        request.InvitationToken, cancellationToken);
+    if (clientId is null)
+        return Results.BadRequest(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+    X509Certificate2 issuedCertificate;
+    try
+    {
+        issuedCertificate = clientCertificateIssuer.IssueClientCertificate(clientId, request.CsrPem);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+    }
+    catch (InvalidOperationException exception)
+    {
+        logger.LogError(exception, "Client certificate issuance is unavailable.");
+        return Results.Problem(
+            title: "Client certificate issuance is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    using (issuedCertificate)
+    {
+        var registered = await registryStore.CompleteEnrollmentAsync(
+            request.InvitationToken,
+            issuedCertificate.Thumbprint ?? string.Empty,
+            issuedCertificate.SerialNumber,
+            issuedCertificate.Subject,
+            issuedCertificate.Issuer,
+            new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+            cancellationToken);
+
+        if (!registered)
+            return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+        await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_ISSUED", new
+        {
+            clientId,
+            thumbprint = issuedCertificate.Thumbprint,
+            serialNumber = issuedCertificate.SerialNumber
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            clientId,
+            certificatePem = issuedCertificate.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            thumbprint = issuedCertificate.Thumbprint,
+            notBeforeUtc = issuedCertificate.NotBefore.ToUniversalTime(),
+            notAfterUtc = issuedCertificate.NotAfter.ToUniversalTime(),
+            trustNote = "Receiving the root certificate here does not establish trust. Verify rootCaThumbprint through an independent trusted channel before trusting this CA."
+        });
+    }
+}).AllowAnonymous().RequireRateLimiting("Enrollment");
 
 app.MapGet("/api/v1/admin/clients", async (CancellationToken cancellationToken) =>
 {
@@ -465,3 +591,5 @@ app.Lifetime.ApplicationStopping.Register(() =>
 await app.RunAsync();
 
 public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
+public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
+public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
