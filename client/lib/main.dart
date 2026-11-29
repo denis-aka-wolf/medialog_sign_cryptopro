@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'models/health_response.dart';
@@ -151,9 +152,15 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                 ? Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(flex: 6, child: _mainColumn()),
+                      Expanded(
+                        flex: 6,
+                        child: SingleChildScrollView(child: _mainColumn()),
+                      ),
                       const SizedBox(width: 20),
-                      Expanded(flex: 5, child: _diagnosticsCard()),
+                      Expanded(
+                        flex: 5,
+                        child: SingleChildScrollView(child: _diagnosticsCard()),
+                      ),
                     ],
                   )
                 : ListView(
@@ -276,16 +283,31 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    !hasResult
-                        ? 'Ожидание проверки'
-                        : healthy
-                            ? 'Служба доступна'
-                            : 'Не удалось подтвердить доступность',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16,
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          !hasResult
+                              ? 'Ожидание проверки'
+                              : healthy
+                                  ? 'Служба доступна'
+                                  : 'Не удалось подтвердить доступность',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Скопировать состояние сервера',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => _copyToClipboard(
+                          'Состояние сервера',
+                          _serverStatusText(),
+                        ),
+                        icon: const Icon(Icons.copy, size: 18),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 5),
                   Text(
@@ -321,9 +343,24 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'СОСТОЯНИЕ СЕРВЕРА И PKI',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'СОСТОЯНИЕ СЕРВЕРА И PKI',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Скопировать данные сервера и PKI',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _copyToClipboard(
+                    'Состояние сервера и PKI',
+                    _pkiStatusText(health),
+                  ),
+                  icon: const Icon(Icons.copy, size: 18),
+                ),
+              ],
             ),
             const SizedBox(height: 14),
             _infoRow('Версия службы', health.version ?? 'Не указана'),
@@ -386,6 +423,17 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                     'ЖУРНАЛ ДИАГНОСТИКИ',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Скопировать журнал диагностики',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: _entries.isEmpty
+                      ? null
+                      : () => _copyToClipboard(
+                            'Журнал диагностики',
+                            _diagnosticsText(),
+                          ),
+                  icon: const Icon(Icons.copy, size: 18),
                 ),
                 TextButton.icon(
                   onPressed: _entries.isEmpty
@@ -477,6 +525,54 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
               ),
           ],
         ),
+      ),
+    );
+  }
+
+  String _serverStatusText() {
+    final health = _health;
+    return [
+      'Адрес сервера: ${_addressController.text.trim()}',
+      'Состояние: ${health == null ? (_error == null ? 'Ожидание проверки' : 'Ошибка') : health.status}',
+      if (health != null) 'Служба: ${health.service}',
+      if (health?.version != null) 'Версия: ${health!.version}',
+      if (health != null) 'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
+      if (health != null) 'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
+      if (health != null) 'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
+      if (health != null) 'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
+      if (_lastChecked != null) 'Последняя проверка: ${_lastChecked!.toLocal()}',
+      if (_error != null) 'Ошибка: $_error',
+    ].join('\n');
+  }
+
+  String _pkiStatusText(HealthResponse health) => [
+        'Адрес сервера: ${_addressController.text.trim()}',
+        'Служба: ${health.service}',
+        'Статус: ${health.status}',
+        'Версия: ${health.version ?? 'Не указана'}',
+        'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
+        'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
+        'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
+        'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
+        if (_lastChecked != null) 'Последняя проверка: ${_lastChecked!.toLocal()}',
+      ].join('\n');
+
+  String _diagnosticsText() => _entries.map((entry) {
+        final result = entry.success == null
+            ? ''
+            : entry.success!
+                ? ' [OK]'
+                : ' [ERROR]';
+        return '${entry.time.toLocal()}  ${entry.method}$result  ${entry.path}\n${entry.message}';
+      }).join('\n\n');
+
+  Future<void> _copyToClipboard(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$label скопировано'),
+        duration: const Duration(seconds: 2),
       ),
     );
   }
