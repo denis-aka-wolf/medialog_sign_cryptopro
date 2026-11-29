@@ -654,6 +654,10 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         bridgeStatus = await bridge.InvokeAsync(
             new JsonObject { ["action"] = "status" }, cancellationToken);
     }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
     catch (Exception exception)
     {
         bridgeErrorType = exception.GetType().Name;
