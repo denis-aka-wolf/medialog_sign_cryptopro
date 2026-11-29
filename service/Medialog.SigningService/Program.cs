@@ -55,6 +55,7 @@ var clientCertificateIssuer = new ClientCertificateIssuer(
 
 builder.WebHost.ConfigureKestrel(options =>
 {
+    options.Limits.MaxRequestBodySize = 128 * 1024;
     options.ListenAnyIP(serviceOptions.Https.Port, listen =>
     {
         listen.UseHttps(https =>
@@ -223,6 +224,7 @@ app.Use(async (context, next) =>
     }
 });
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
