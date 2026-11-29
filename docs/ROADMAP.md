@@ -35,10 +35,10 @@
 - [x] `PRAGMA integrity_check` вернул `ok`.
 - [x] Подтверждены таблицы Clients, ClientCertificates и RegistryAudit, внешний ключ ClientCertificates.ClientId → Clients.ClientId и ожидаемые индексы.
 - [x] Health endpoint вернул `status=ok`, `pki.initialized=True`.
-- [x] Изолированный C# integration harness: 20 проверок реального ClientRegistryStore пройдены (создание клиента, роли, статусы, terminal revoke, audit).
+- [x] Изолированный C# integration harness: 28 проверок реального ClientRegistryStore и lifecycle сертификатов пройдены (создание клиента, роли, статусы, terminal revoke, audit).
 - [ ] Повторный запуск расширенного integration harness для регистрации/отзыва сертификатов и каскадного отзыва клиента ожидает локального результата.
 
-Эти проверки подтверждают сборку, запуск, инициализацию и структуру базы. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CSR enrollment, выпуск клиентских сертификатов, CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
+Эти проверки подтверждают сборку, запуск, инициализацию и структуру базы. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CSR issuer primitive реализован и покрывается расширенными тестами; enrollment invitations и HTTP workflow ещё не подключены. CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
 
 ### Реализовано в исходниках, но не считается подтверждённым
 
@@ -156,14 +156,14 @@
 - [ ] Клиентская генерация собственной ключевой пары средствами Windows CNG/CryptoAPI без CryptoPro; закрытый ключ неэкспортируемый.
 - [ ] Прототип и проверка клиентского CNG provider, CSR/X.509, алгоритмов и совместимости с Flutter/Dart TLS-стеком. GOST не заявлять до успешного interoperability test.
 - [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом и административным подтверждением согласно политике.
-- [ ] Сервер проверяет CSR, идентичность, шаблон и полномочия; клиентские сертификаты выпускаются только Medialog CA.
+- [ ] Подключить ClientCertificateIssuer к защищённому enrollment workflow: одноразовое приглашение, проверка clientId/CSR, атомарное потребление токена, аудит и регистрация выпущенного сертификата. Issuer primitive уже создан, но endpoint ещё не реализован.
 - [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
 - [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы.
 - [x] Внутренние операции регистрации выданного сертификата и индивидуального отзыва с атомарным аудитом.
 - [x] Отзыв клиентской записи каскадно отзывает все активные сертификаты в одной транзакции.
-- [ ] CSR enrollment пока не подключён к операциям регистрации; произвольная ручная выдача через Admin API отсутствует.
+- [x] ClientCertificateIssuer: PKCS#10 proof-of-possession, RSA 3072..4096, server-controlled subject/extensions, clientAuth-only EKU и проверка цепочки. HTTP enrollment пока не подключён; произвольная ручная выдача через Admin API отсутствует.
 - [ ] Реестр серийных номеров/thumbprints выпущенных сертификатов и история выдачи/renewal.
 - [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
