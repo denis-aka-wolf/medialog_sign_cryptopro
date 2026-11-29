@@ -16,7 +16,7 @@ CryptoPro CSP and CAdES Runtime remain separately licensed prerequisites. The se
 | Setting | Default | User/admin override |
 |---|---|---|
 | Service listen address | `0.0.0.0` | Yes |
-| Windows service identity | `LocalSystem` | Yes: current interactive account or a specified account |
+| Windows service identity | A separately specified user account | Yes: current interactive account or another specified account; `LocalSystem` is prohibited |
 | Client install scope when launched by Server Setup | Current user only | Yes, by rerunning Client Setup in machine-wide mode |
 | HTTPS port | No assumed fixed value | Required selection; suggest the currently documented default only if available, and reject occupied ports |
 
@@ -30,8 +30,8 @@ The listen address and the advertised server identity are different settings. `0
    - bind address (default `0.0.0.0`);
    - advertised DNS name or server IP for TLS SAN and client connection;
    - HTTPS port (mandatory, validate range and availability);
-   - service identity: LocalSystem (default), current user, or another account.
-4. For a custom account, collect credentials only through a secure Windows credential UI/secure buffer; never place the password in command-line arguments, MSI properties that are logged, config files, response files, or logs. Grant/verify Log on as a service and required filesystem/key-container permissions. Do not silently weaken domain policy.
+   - service identity: another user account (default), or current interactive user. `LocalSystem` is not an available or supported option.
+4. Collect credentials only through a secure Windows credential UI/secure buffer; never place the password in command-line arguments, MSI properties that are logged, config files, response files, or logs. Grant/verify Log on as a service and required filesystem/key-container permissions. Do not silently weaken domain policy.
 5. Install service binaries under Program Files. Install mutable data under ProgramData. Configure service recovery, startup, service ACLs, NTFS ACLs, and firewall rule.
 6. Initialize or migrate configuration and PKI without overwriting existing state. The certificate SAN must match the advertised DNS/IP. Do not treat wildcard bind address as SAN.
 7. Validate service startup, health endpoint, bridge availability, CryptoPro provider/runtime, and private-key operation under the actual configured service identity.
@@ -43,9 +43,9 @@ The listen address and the advertised server identity are different settings. `0
 
 LocalSystem is the selected default, not a guarantee of key access. The current service bootstrap uses CurrentUser certificate stores; under LocalSystem this means the LocalSystem profile, not the administrator's personal store. The installer must ensure the profile is available and must run diagnostics and a real test signing operation as the service identity.
 
-The current-user option is appropriate only when the chosen account is a dedicated, stable account with a loaded profile and service logon rights. A custom account must receive only the minimum ACLs needed for ProgramData, logs, database, PKI material, Bridge execution, and the intended CryptoPro key container. Do not copy or export private keys to make deployment easier.
+The current-user option is appropriate only when the chosen account is dedicated, stable, has a loaded profile, and has service logon rights. The default separately specified account must receive only the minimum ACLs needed for ProgramData, logs, database, PKI material, Bridge execution, and the intended CryptoPro key container. Do not copy or export private keys to make deployment easier.
 
-If CryptoPro cannot use the chosen service identity or token non-interactively, stop and explain the limitation. Do not silently fall back to another identity or claim that a certificate visible to an administrator is usable by the service.
+If CryptoPro cannot use the chosen service identity or token non-interactively, stop and explain the limitation. Do not silently fall back to another identity or claim that a certificate visible to an administrator is usable by the service. No installer mode, command-line switch, configuration value, or recovery path may select `LocalSystem`.
 
 ## 5. Client setup flow
 
