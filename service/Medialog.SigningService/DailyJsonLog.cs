@@ -110,9 +110,11 @@ public sealed class DailyJsonLog
         var path = BuildPath(category, fileName, DateOnly.FromDateTime(now));
         var directory = Path.GetDirectoryName(path)!;
 
+        var acquired = false;
         try
         {
             await _gate.WaitAsync(cancellationToken);
+            acquired = true;
             Directory.CreateDirectory(directory);
             var json = JsonSerializer.Serialize(entry) + Environment.NewLine;
             await File.AppendAllTextAsync(path, json, cancellationToken);
@@ -144,7 +146,7 @@ public sealed class DailyJsonLog
         }
         finally
         {
-            if (_gate.CurrentCount == 0) _gate.Release();
+            if (acquired) _gate.Release();
         }
     }
 
