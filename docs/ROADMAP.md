@@ -27,14 +27,16 @@
 - [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
 - [x] Усиленная проверка цепочки, ролей сертификатов, SAN и соответствия CNG private keys.
 
-### Реализовано в исходниках, ожидает локальной проверки
+### Реестр SQLite: локально проверено
 
-- [x] SQLite client registry: клиенты, роли, статусы и административный audit.
-- [x] mTLS authorization lookup по сертификату в реестре.
-- [x] Admin API создания клиента, изменения ролей/статуса и чтения аудита.
-- [x] Временный bootstrap allowlist для первоначального администратора.
+- [x] Release-сборка Signing Service прошла без предупреждений и ошибок после обновления SQLitePCLRaw.
+- [x] Служба запустилась в Production и слушает HTTPS на порту 8443.
+- [x] SQLite-файл создан в `%ProgramData%\\Medialog\\SigningService\\data\\client-registry.db`.
+- [x] `PRAGMA integrity_check` вернул `ok`.
+- [x] Подтверждены таблицы Clients, ClientCertificates и RegistryAudit, внешний ключ ClientCertificates.ClientId → Clients.ClientId и ожидаемые индексы.
+- [x] Health endpoint вернул `status=ok`, `pki.initialized=True`.
 
-PKI всё ещё является bootstrap-прототипом: Root CA private key доступен service identity. CSR enrollment, выпуск клиентских сертификатов, CRL/OCSP и production ACL/backup ещё не реализованы. Реестр и новые API пока не прошли локальную сборку и runtime-проверку. Не использовать в production.
+Эти проверки подтверждают сборку, запуск, инициализацию и структуру базы. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CSR enrollment, выпуск клиентских сертификатов, CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
 
 ### Реализовано в исходниках, но не считается подтверждённым
 
@@ -156,7 +158,7 @@ PKI всё ещё является bootstrap-прототипом: Root CA priva
 - [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
-- [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; таблица сертификатов подготовлена, заполнение появится вместе с CSR enrollment.
+- [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы, таблица сертификатов подготовлена к CSR enrollment.
 - [ ] Реестр серийных номеров/thumbprints выпущенных сертификатов и история выдачи/renewal.
 - [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
