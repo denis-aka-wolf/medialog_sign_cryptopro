@@ -155,20 +155,21 @@
 - [x] Серверная генерация собственной ключевой пары и выпуск server TLS-сертификата Medialog CA.
 - [ ] Клиентская генерация собственной ключевой пары средствами Windows CNG/CryptoAPI без CryptoPro; закрытый ключ неэкспортируемый.
 - [ ] Прототип и проверка клиентского CNG provider, CSR/X.509, алгоритмов и совместимости с Flutter/Dart TLS-стеком. GOST не заявлять до успешного interoperability test.
-- [ ] Enrollment invitations: одноразовые, короткоживущие, с аудитом и административным подтверждением согласно политике.
-- [ ] Подключить ClientCertificateIssuer к защищённому enrollment workflow: одноразовое приглашение, проверка clientId/CSR, атомарное потребление токена, аудит и регистрация выпущенного сертификата. Issuer primitive уже создан, но endpoint ещё не реализован.
-- [ ] Доставка клиенту только публичного сертификата и цепочки; доверие к Root CA устанавливается через независимый проверенный fingerprint/канал.
+- [x] Enrollment invitations: одноразовые 256-bit токены, срок 5..60 минут, хранение только SHA-256 hash, ротация предыдущего приглашения, аудит и административное создание.
+- [x] Подключить ClientCertificateIssuer к HTTPS enrollment API: проверка invitation/clientId/CSR, атомарное потребление токена и регистрация сертификата в SQLite; endpoint ограничен 5 запросами в минуту на IP и 128 KiB body.
+- [x] Enrollment response возвращает только публичный client certificate и Root/Issuing CA certificates; отдельно предупреждает, что Root fingerprint нужно проверить через независимый доверенный канал.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
 - [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы.
 - [x] Внутренние операции регистрации выданного сертификата и индивидуального отзыва с атомарным аудитом.
 - [x] Отзыв клиентской записи каскадно отзывает все активные сертификаты в одной транзакции.
-- [x] ClientCertificateIssuer: PKCS#10 proof-of-possession, RSA 3072..4096, server-controlled subject/extensions, clientAuth-only EKU и проверка цепочки. HTTP enrollment пока не подключён; произвольная ручная выдача через Admin API отсутствует.
+- [x] ClientCertificateIssuer: PKCS#10 proof-of-possession, RSA 3072..4096, server-controlled subject/extensions, clientAuth-only EKU и проверка цепочки. HTTP enrollment endpoint подключён; произвольная ручная выдача через Admin API отсутствует.
 - [ ] Реестр серийных номеров/thumbprints выпущенных сертификатов и история выдачи/renewal.
 - [ ] Renewal с CSR, key rotation, disable/revoke, CRL/OCSP publication.
 - [ ] Проверка происхождения сертификата по цепочке до закреплённого Medialog Root CA и серверному реестру.
 - [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
 - [ ] Тесты поддельного CA, чужого сертификата, отозванного сертификата, истечения срока и повторной регистрации.
+- [ ] Локально прогнать расширенные тесты enrollment invitation lifecycle и собрать Signing Service после подключения HTTP workflow.
 
 **Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Клиент генерирует собственный закрытый ключ локально, CryptoPro на клиенте не требуется, private keys никогда не передаются по сети.
 
