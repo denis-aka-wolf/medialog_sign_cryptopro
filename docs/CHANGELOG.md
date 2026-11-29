@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased - SQLite certificate registry lifecycle
+
+- Добавлена внутренняя регистрация метаданных сертификата после его выпуска и проверки: thumbprint, serial, subject/issuer, validity.
+- Добавлен индивидуальный отзыв сертификата с причиной и audit event в одной транзакции.
+- Отзыв клиента теперь в той же транзакции отзывает все его активные сертификаты.
+- Добавлены проверки формата SHA-1 thumbprint и запрет регистрации сертификата для отсутствующего или неактивного клиента.
+- Расширен изолированный C# integration harness для проверки сертификатного жизненного цикла. Результаты нового прогона ожидаются.
+- CSR enrollment, проверка CSR, криптографический выпуск X.509 и публикация CRL/OCSP ещё не реализованы.
+
+
 ## Unreleased - Signing Service foundation and CAdES test matrix
 
 - Добавлен SERVICE_SECURITY_DESIGN.md: внутренняя PKI, CSR enrollment, server/client certificates, mTLS, прикладная подпись и шифрование сообщений, anti-replay, API, logging и административная Flutter-панель.
