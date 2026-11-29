@@ -6,6 +6,7 @@
 #include <ncrypt.h>
 #include <algorithm>
 #include <cstring>
+#include <cstdint>
 #include <cwchar>
 #include <optional>
 #include <string>
@@ -92,7 +93,7 @@ Encodable ListCertificates() {
   if (!store) return Encodable(items);
   PCCERT_CONTEXT cert = nullptr;
   while ((cert = CertEnumCertificatesInStore(store, cert)) != nullptr) {
-    if (!HasPrivateKey(cert) || !HasClientAuthEku(cert)) continue;
+    if (!HasPrivateKey(cert) || !HasClientAuthEku(cert) || CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0) continue;
     wchar_t subject[1024]{};
     CertGetNameStringW(cert, CERT_NAME_SIMPLE_DISPLAY_TYPE, 0, nullptr, subject, 1024);
     SYSTEMTIME expiry{}; FileTimeToSystemTime(&cert->pCertInfo->NotAfter, &expiry);
@@ -137,7 +138,7 @@ Encodable DoRequest(const Map& args) {
   }
   CRYPT_HASH_BLOB blob{20,hash};
   PCCERT_CONTEXT cert=valid?CertFindCertificateInStore(store,X509_ASN_ENCODING|PKCS_7_ASN_ENCODING,0,CERT_FIND_SHA1_HASH,&blob,nullptr):nullptr;
-  if(!cert || !HasPrivateKey(cert) || !HasClientAuthEku(cert)){
+  if(!cert || !HasPrivateKey(cert) || !HasClientAuthEku(cert) || CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0){
     if(cert)CertFreeCertificateContext(cert); CertCloseStore(store,0);
     return Encodable(Map{{Encodable("error"),Encodable("Selected certificate is missing, has no usable private key, or lacks clientAuth EKU")}});
   }
