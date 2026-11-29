@@ -370,7 +370,19 @@ try
             (await bootstrapStore.FindCertificateAsync(
                 adminCertificate.Thumbprint ?? string.Empty)) is { IsActive: true });
 
-        var protectedAdmin = (await bootstrapStore.ListClientsAsync()).Single();
+        var backupAdmin = await bootstrapStore.CreateClientAsync(
+            "Backup Administrator", ["Admin", "Client"], "registry-test");
+        var backupAdminThumbprint = new string('F', 40);
+        await bootstrapStore.RegisterIssuedCertificateAsync(
+            backupAdmin.ClientId, backupAdminThumbprint, "06FA78BC",
+            $"CN=Medialog Client {backupAdmin.ClientId}", "CN=Medialog Issuing CA",
+            notBefore, notAfter, "registry-test");
+        Check("administrator certificate can be revoked when another active administrator certificate exists",
+            await bootstrapStore.RevokeClientCertificateAsync(
+                adminCertificate.Thumbprint ?? string.Empty, "Replacement administrator ready", "registry-test"));
+
+        var protectedAdmin = (await bootstrapStore.ListClientsAsync())
+            .Single(client => client.ClientId == backupAdmin.ClientId);
         Check("rejected lockout operations leave administrator unchanged",
             protectedAdmin.Status == "Active" && protectedAdmin.Roles.Contains("Admin"));
 

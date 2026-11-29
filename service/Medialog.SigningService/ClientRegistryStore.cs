@@ -898,6 +898,7 @@ public sealed class ClientRegistryStore
         string thumbprint,
         CancellationToken cancellationToken)
     {
+        var now = FormatTimestamp(DateTimeOffset.UtcNow);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
@@ -912,6 +913,7 @@ public sealed class ClientRegistryStore
                   SELECT COUNT(*) FROM ClientCertificates ownCertificate
                   WHERE ownCertificate.ClientId = targetClient.ClientId
                     AND ownCertificate.Status = 'Active'
+                    AND ownCertificate.NotAfterUtc > $now
               ) = 1
               AND NOT EXISTS (
                   SELECT 1
@@ -922,9 +924,11 @@ public sealed class ClientRegistryStore
                     AND otherAdmin.Status = 'Active'
                     AND otherAdmin.RolesJson LIKE '%"Admin"%'
                     AND otherCertificate.Status = 'Active'
+                    AND otherCertificate.NotAfterUtc > $now
               );
             """;
         command.Parameters.AddWithValue("$thumbprint", thumbprint);
+        command.Parameters.AddWithValue("$now", now);
         var wouldLockOut = Convert.ToInt32(
             await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) > 0;
         if (wouldLockOut)
