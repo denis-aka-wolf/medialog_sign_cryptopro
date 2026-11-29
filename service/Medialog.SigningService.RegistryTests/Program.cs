@@ -68,6 +68,25 @@ try
     Check("client creation returns Active client", created.Status == "Active" && created.DisplayName == "Registry integration test");
     Check("new client has generated identifier", Guid.TryParseExact(created.ClientId, "N", out _));
 
+    var certificateThumbprint = new string('A', 40);
+    var notBefore = DateTimeOffset.UtcNow.AddDays(-1);
+    var notAfter = DateTimeOffset.UtcNow.AddDays(30);
+    await store.RegisterIssuedCertificateAsync(
+        created.ClientId, certificateThumbprint, "01AB23CD", "CN=Registry Test Client",
+        "CN=Medialog Issuing CA", notBefore, notAfter, "registry-test");
+    var registeredCertificates = await store.ListCertificatesAsync(created.ClientId);
+    Check("issued certificate metadata is registered", registeredCertificates.Count == 1 &&
+        registeredCertificates[0].Thumbprint == certificateThumbprint &&
+        registeredCertificates[0].Status == "Active");
+    var certificateAuthorization = await store.FindCertificateAsync(certificateThumbprint.ToLowerInvariant());
+    Check("registered certificate authorizes active client", certificateAuthorization?.IsActive == true);
+
+    await CheckThrows<ArgumentException>(
+        "malformed certificate thumbprint is rejected",
+        () => store.RegisterIssuedCertificateAsync(
+            created.ClientId, "NOT-A-THUMBPRINT", "01", "CN=Bad", "CN=CA",
+            notBefore, notAfter, "registry-test"));
+
     var clients = await store.ListClientsAsync();
     Check("client appears in list", clients.Count == 1 && clients[0].ClientId == created.ClientId);
 
@@ -84,6 +103,26 @@ try
 
     var revoked = await store.UpdateClientStatusAsync(created.ClientId, "Revoked", "registry-test");
     Check("client can be revoked", revoked);
+
+    var cascadeCertificate = await store.FindCertificateAsync(certificateThumbprint);
+    var cascadeRows = await store.ListCertificatesAsync(created.ClientId);
+    Check("revoking client also revokes its active certificates",
+        cascadeCertificate is { CertificateStatus: "Revoked", IsActive: false } &&
+        cascadeRows.Single().RevocationReason == "Client account revoked" &&
+        cascadeRows.Single().RevokedUtc is not null);
+
+    var secondClient = await store.CreateClientAsync("Certificate revocation test", ["Client"], "registry-test");
+    var secondThumbprint = new string('B', 40);
+    await store.RegisterIssuedCertificateAsync(
+        secondClient.ClientId, secondThumbprint, "02BC34DE", "CN=Second Test Client",
+        "CN=Medialog Issuing CA", notBefore, notAfter, "registry-test");
+    var directlyRevoked = await store.RevokeClientCertificateAsync(
+        secondThumbprint, "Test revocation", "registry-test");
+    var directRevocation = await store.FindCertificateAsync(secondThumbprint);
+    Check("certificate can be individually revoked", directlyRevoked &&
+        directRevocation is { CertificateStatus: "Revoked", IsActive: false });
+    Check("already revoked certificate cannot be revoked twice",
+        !await store.RevokeClientCertificateAsync(secondThumbprint, "Duplicate", "registry-test"));
 
     var reactivateRevoked = await store.UpdateClientStatusAsync(created.ClientId, "Active", "registry-test");
     var changeRevokedRoles = await store.UpdateClientRolesAsync(created.ClientId, ["Admin"], "registry-test");
@@ -104,6 +143,8 @@ try
     Check("audit records client creation", actions.Contains("CLIENT_CREATED"));
     Check("audit records role changes", actions.Contains("CLIENT_ROLES_CHANGED"));
     Check("audit records status changes", actions.Contains("CLIENT_STATUS_CHANGED"));
+    Check("audit records certificate registration", actions.Contains("CLIENT_CERTIFICATE_REGISTERED"));
+    Check("audit records individual certificate revocation", actions.Contains("CLIENT_CERTIFICATE_REVOKED"));
     Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
 
