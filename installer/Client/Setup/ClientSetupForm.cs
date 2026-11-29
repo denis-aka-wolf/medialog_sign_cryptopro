@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32;
 
@@ -25,19 +26,8 @@ internal sealed class ClientSetupForm : Form
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
 
-        var heading = new Label
-        {
-            Text = "Medialog Sign CryptoPro",
-            Font = new Font("Segoe UI", 18, FontStyle.Bold),
-            AutoSize = true,
-            Location = new Point(24, 20)
-        };
-        var description = new Label
-        {
-            Text = "Установка клиентского приложения для Windows x64.",
-            AutoSize = true,
-            Location = new Point(26, 62)
-        };
+        var heading = new Label { Text = "Medialog Sign CryptoPro", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true, Location = new Point(24, 20) };
+        var description = new Label { Text = "Установка клиентского приложения для Windows x64.", AutoSize = true, Location = new Point(26, 62) };
         _perUser.Location = new Point(28, 110);
         _perMachine.Location = new Point(28, 145);
         var pathLabel = new Label { Text = "Папка приложения:", AutoSize = true, Location = new Point(28, 190) };
@@ -76,20 +66,17 @@ internal sealed class ClientSetupForm : Form
         {
             if (MachineScope && !ClientInstaller.IsAdministrator())
             {
-                var start = new ProcessStartInfo(Application.ExecutablePath)
-                {
-                    UseShellExecute = true,
-                    Verb = "runas",
-                    ArgumentList = { "--install-machine", "--target", _folder.Text }
-                };
+                var start = new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = true, Verb = "runas" };
+                start.ArgumentList.Add("--install-machine");
+                start.ArgumentList.Add("--target");
+                start.ArgumentList.Add(_folder.Text);
                 using var process = Process.Start(start);
                 if (process is null) throw new InvalidOperationException("Не удалось запустить установщик с повышенными правами.");
                 Close();
                 return;
             }
 
-            var target = Path.GetFullPath(_folder.Text);
-            ClientInstaller.Install(target, MachineScope);
+            ClientInstaller.Install(Path.GetFullPath(_folder.Text), MachineScope);
             MessageBox.Show(this, "Клиент установлен. Запустить приложение можно из меню «Пуск». Адрес сервера задаётся в самом клиенте.", "Medialog Sign", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Close();
         }
@@ -105,6 +92,11 @@ internal static class ClientInstaller
     private const string ProductName = "Medialog Sign CryptoPro";
     private const string ExecutableName = "medialog_signing_client.exe";
     private const string ManifestName = ".medialog-installed-files.txt";
+    private const string UninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient";
+    private const int MoveFileDelayUntilReboot = 0x4;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool MoveFileEx(string existingFileName, string? newFileName, int flags);
 
     public static bool IsAdministrator()
     {
@@ -135,26 +127,19 @@ internal static class ClientInstaller
             }
         }
 
-        var setupPath = Application.ExecutablePath;
         var uninstallerPath = Path.Combine(target, "Uninstall-Medialog.exe");
-        File.Copy(setupPath, uninstallerPath, overwrite: true);
-        installed.Add("Uninstall-Medialog.exe");
+        File.Copy(Application.ExecutablePath, uninstallerPath, overwrite: true);
         File.WriteAllLines(Path.Combine(target, ManifestName), installed.OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
 
-        var common = machine;
-        var startMenu = Environment.GetFolderPath(common ? Environment.SpecialFolder.CommonPrograms : Environment.SpecialFolder.Programs);
-        var shortcutDirectory = Path.Combine(startMenu, "Medialog");
+        var programs = Environment.GetFolderPath(machine ? Environment.SpecialFolder.CommonPrograms : Environment.SpecialFolder.Programs);
+        var shortcutDirectory = Path.Combine(programs, "Medialog");
         Directory.CreateDirectory(shortcutDirectory);
-        var shortcutPath = Path.Combine(shortcutDirectory, "Medialog Sign.lnk");
-        CreateShortcut(shortcutPath, Path.Combine(target, ExecutableName), target);
+        CreateShortcut(Path.Combine(shortcutDirectory, "Medialog Sign.lnk"), Path.Combine(target, ExecutableName), target);
 
-        using var key = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-            .CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient");
-        using var userKey = RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default);
-        var uninstallRoot = machine
-            ? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-            : userKey;
-        using var uninstall = uninstallRoot.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient");
+        using var uninstallRoot = RegistryKey.OpenBaseKey(
+            machine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser,
+            machine ? RegistryView.Registry64 : RegistryView.Default);
+        using var uninstall = uninstallRoot.CreateSubKey(UninstallKeyPath);
         uninstall.SetValue("DisplayName", ProductName);
         uninstall.SetValue("DisplayVersion", "1.0.0");
         uninstall.SetValue("Publisher", "Medialog");
@@ -168,21 +153,19 @@ internal static class ClientInstaller
     {
         if (machine && !IsAdministrator())
         {
-            var start = new ProcessStartInfo(Application.ExecutablePath)
-            {
-                UseShellExecute = true,
-                Verb = "runas",
-                ArgumentList = { "--uninstall", "--machine" }
-            };
+            var start = new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = true, Verb = "runas" };
+            start.ArgumentList.Add("--uninstall");
+            start.ArgumentList.Add("--machine");
             Process.Start(start);
             return;
         }
 
-        var root = machine
-            ? RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)
-            : RegistryKey.OpenBaseKey(RegistryHive.CurrentUser, RegistryView.Default);
-        using var uninstall = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient");
-        var target = uninstall?.GetValue("InstallLocation") as string;
+        using var root = RegistryKey.OpenBaseKey(
+            machine ? RegistryHive.LocalMachine : RegistryHive.CurrentUser,
+            machine ? RegistryView.Registry64 : RegistryView.Default);
+        string? target;
+        using (var uninstall = root.OpenSubKey(UninstallKeyPath))
+            target = uninstall?.GetValue("InstallLocation") as string;
         if (string.IsNullOrWhiteSpace(target) || !Directory.Exists(target)) return;
 
         var manifest = Path.Combine(target, ManifestName);
@@ -192,8 +175,8 @@ internal static class ClientInstaller
             {
                 var full = Path.GetFullPath(Path.Combine(target, relative));
                 var prefix = Path.GetFullPath(target) + Path.DirectorySeparatorChar;
-                if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
-                if (File.Exists(full)) File.Delete(full);
+                if (full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                    File.Delete(full);
             }
             File.Delete(manifest);
         }
@@ -204,8 +187,10 @@ internal static class ClientInstaller
         if (File.Exists(shortcut)) File.Delete(shortcut);
         if (Directory.Exists(shortcutDirectory) && !Directory.EnumerateFileSystemEntries(shortcutDirectory).Any())
             Directory.Delete(shortcutDirectory);
-        try { Directory.Delete(target, recursive: false); } catch { }
-        root.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient", throwOnMissingSubKey: false);
+
+        root.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
+        var self = Application.ExecutablePath;
+        MoveFileEx(self, null, MoveFileDelayUntilReboot);
     }
 
     private static void CreateShortcut(string shortcutPath, string targetPath, string workingDirectory)
@@ -218,7 +203,7 @@ internal static class ClientInstaller
         shortcut.WorkingDirectory = workingDirectory;
         shortcut.Description = ProductName;
         shortcut.Save();
-        System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);
-        System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);
+        Marshal.FinalReleaseComObject(shortcut);
+        Marshal.FinalReleaseComObject(shell);
     }
 }
