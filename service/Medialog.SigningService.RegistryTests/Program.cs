@@ -382,7 +382,7 @@ try
                 adminCertificate.Thumbprint ?? string.Empty, "Replacement administrator ready", "registry-test"));
 
         var protectedAdmin = (await bootstrapStore.ListClientsAsync())
-            .Single(client => client.ClientId == backupAdmin.ClientId);
+            .Single(client => client.ClientId == adminClientId);
         Check("rejected lockout operations leave administrator unchanged",
             protectedAdmin.Status == "Active" && protectedAdmin.Roles.Contains("Admin"));
 
