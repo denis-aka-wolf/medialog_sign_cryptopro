@@ -6,6 +6,7 @@
 
 - Ввод HTTPS-адреса Signing Service.
 - Проверка `GET /api/v1/health`.
+- В API-консоли доступны административные операции `GET /api/v1/admin/pki/lifecycle` и `POST /api/v1/admin/pki/server-certificate/rotate` (отправка ожидает интеграции Windows CNG mTLS transport).
 - Отображение версии службы и публичных отпечатков Root CA, Issuing CA и TLS-сертификата.
 - Журнал сетевых попыток и диагностических сообщений в пределах текущего запуска приложения.
 - Таймауты и понятная классификация сетевых/TLS ошибок.
@@ -35,6 +36,6 @@ flutter build windows --release --project-dir .\client
 
 ## Ограничения текущего этапа
 
-Пока реализована только анонимная health-проверка. Административные и signing endpoints требуют зарегистрированный клиентский сертификат и mTLS. Клиентский enrollment, создание ключа/CSR в Windows CNG, безопасное хранение non-exportable private key и native mTLS transport ещё не реализованы. Не экспортировать закрытый ключ в PEM ради обхода этого ограничения.
+Реализована анонимная health-проверка и интерфейс API-консоли для остальных endpoints. Операции, требующие mTLS (включая просмотр PKI lifecycle и ротацию TLS), пока не отправляются: Windows CNG mTLS transport ещё не подключён. Административные и signing endpoints требуют зарегистрированный клиентский сертификат и mTLS. Клиентский enrollment, создание ключа/CSR в Windows CNG, безопасное хранение non-exportable private key и native mTLS transport ещё не реализованы. Не экспортировать закрытый ключ в PEM ради обхода этого ограничения.
 
 Health endpoint подтверждает только доступность HTTP API и сообщает публичные PKI fingerprints. Он не подтверждает возможность подписания, доступность CryptoPro CSP/CAdES или авторизацию клиента.
