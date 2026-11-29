@@ -1,4 +1,4 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import 'models/health_response.dart';
 import 'services/signing_service_client.dart';
