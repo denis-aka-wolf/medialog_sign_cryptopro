@@ -2,13 +2,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medialog_signing_client/main.dart';
 
 void main() {
-  testWidgets('connection screen renders without making a network request',
-      (tester) async {
+  testWidgets('API console opens with health request and server address', (tester) async {
     await tester.pumpWidget(const MedialogSigningClientApp());
+    expect(find.text('MEDIALOG SIGN  /  API CLIENT'), findsOneWidget);
+    expect(find.text('Health'), findsOneWidget);
+    expect(find.text('/api/v1/health'), findsOneWidget);
+    expect(find.text('SERVER'), findsOneWidget);
+    expect(find.text('Отправить запрос'), findsOneWidget);
+  });
 
-    expect(find.text('Подключение к Signing Service'), findsOneWidget);
-    expect(find.text('Проверить соединение'), findsOneWidget);
-    expect(find.text('Ожидание проверки'), findsOneWidget);
-    expect(find.text('Запросы пока не выполнялись'), findsOneWidget);
+  testWidgets('API console exposes separate endpoint tabs', (tester) async {
+    await tester.pumpWidget(const MedialogSigningClientApp());
+    expect(find.text('Enrollment complete'), findsOneWidget);
+    expect(find.text('Create invitation'), findsOneWidget);
+    expect(find.text('Sign detached'), findsOneWidget);
+    expect(find.text('Verify attached'), findsOneWidget);
   });
 }
