@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
+import '../services/native_mtls_client.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -50,13 +52,33 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
   final _results=<int,String>{};
   final _busy=<int>{};
   late final TabController _tabs;
+  List<NativeClientCertificate> _certificates = [];
+  String? _selectedThumbprint;
+  String? _certificateLoadError;
   @override
   void initState(){
     super.initState();
+    _loadClientCertificates();
     _tabs=TabController(length:_ops.length,vsync:this);
     _tabs.addListener(() { if (mounted) setState(() {}); });
     for(var i=0;i<_ops.length;i++){for(final f in _ops[i].fields){_fields['$i:${f.name}']=TextEditingController(text:f.initial);}}
   }
+  Future<void> _loadClientCertificates() async {
+    try {
+      final values = await NativeMtlsClient.listClientCertificates();
+      if (!mounted) return;
+      setState(() {
+        _certificates = values;
+        if (_selectedThumbprint == null || !values.any((c) => c.thumbprint == _selectedThumbprint)) {
+          _selectedThumbprint = values.isEmpty ? null : values.first.thumbprint;
+        }
+        _certificateLoadError = null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _certificateLoadError = error.toString());
+    }
+  }
+
   TextEditingController _field(int i,String name)=>_fields['$i:$name']!;
   @override
   void dispose(){_tabs.dispose();_server.dispose();_http.close(force:true);for(final c in _fields.values){c.dispose();}super.dispose();}
@@ -100,6 +122,27 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
     }
     req.write('--$boundary--\r\n');
   }
+  Future<Uint8List> _multipartBytes(int i,_Op op) async {
+    final boundary='medialog-${Random.secure().nextInt(1<<32)}-${DateTime.now().microsecondsSinceEpoch}';
+    final builder=BytesBuilder(copy:false);
+    for(final f in op.fields){
+      final v=_field(i,f.name).text.trim();
+      if(v.isEmpty&&f.name=='tspUrl')continue;
+      if(v.isEmpty)throw FormatException('Заполните ${f.label}.');
+      if(f.file){
+        final file=File(v);if(!await file.exists())throw FormatException('Файл не найден: $v');
+        final name=v.split(RegExp(r'[\\/]')).last.replaceAll('"','');
+        builder.add(utf8.encode('--$boundary\\r\\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n'));
+        builder.add(await file.readAsBytes());
+        builder.add(utf8.encode('\\r\\n'));
+      }else{
+        builder.add(utf8.encode('--$boundary\\r\\nContent-Disposition: form-data; name="${f.name}"\\r\\n\\r\\n$v\\r\\n'));
+      }
+    }
+    builder.add(utf8.encode('--$boundary--\\r\\n'));
+    return builder.takeBytes();
+  }
+
   String _response(List<int> bytes,String mime){
     if(bytes.isEmpty)return '(empty body)';
     if(mime.contains('json')||mime.startsWith('text/')){final s=utf8.decode(bytes,allowMalformed:true);try{return const JsonEncoder.withIndent('  ').convert(jsonDecode(s));}catch(_){return s;}}
@@ -110,19 +153,39 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
     setState(()=>_busy.add(i));
     try{
       final path=_path(i);final uri=_uri(path);
-      if(op.mtls){setState(()=>_results[i]='ЗАПРОС НЕ ОТПРАВЛЕН\n\nEndpoint требует mTLS и зарегистрированный клиентский сертификат. Текущий Flutter transport не умеет использовать non-exportable private key из Windows CNG.\n\nНужен Windows native mTLS adapter с доступом к CNG key handle. Нельзя обходить это экспортом закрытого ключа или отключением TLS validation.');return;}
+      if(op.mtls){
+        final thumbprint=_selectedThumbprint;
+        if(thumbprint==null) throw const FormatException('Нет сертификата с private key и clientAuth в CurrentUser\\\\MY. Для первого администратора сначала выполните AdminBootstrap.');
+        final headers=<String,String>{'Accept':'*/*'};
+        Uint8List? body;
+        if(op.multipart){
+          body=await _multipartBytes(i,op);
+          final first=utf8.decode(body.take(100).toList(),allowMalformed:true);
+          final match=RegExp(r'^--(medialog-[^\\r\\n]+)').firstMatch(first);
+          if(match==null) throw const FormatException('Не удалось определить multipart boundary.');
+          headers['Content-Type']='multipart/form-data; boundary=${match.group(1)}';
+        }else if(op.method!='GET'){
+          headers['Content-Type']='application/json; charset=utf-8';
+          body=Uint8List.fromList(utf8.encode(jsonEncode(_body(i,op))));
+        }
+        final native=await NativeMtlsClient.request(method:op.method,url:uri.toString(),thumbprint:thumbprint,headers:headers,body:body);
+        final status=native['statusCode'] as int? ?? 0;
+        final rawHeaders=native['headers'] as String? ?? '';
+        final bytes=(native['body'] as Uint8List?) ?? Uint8List(0);
+        final mime=RegExp(r'(?im)^Content-Type:\\s*([^;\\r\\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
+        setState(()=>_results[i]='HTTP $status\\n$uri\\nContent-Type: $mime\\n\\nHEADERS\\n$rawHeaders\\nBODY\\n${_response(bytes,mime)}');
+        return;
+      }
       final req=await _http.openUrl(op.method,uri).timeout(const Duration(seconds:12));
       req.headers.set(HttpHeaders.acceptHeader,'*/*');
       if(op.multipart){await _multipart(req,i,op);}else if(op.method!='GET'){req.headers.contentType=ContentType.json;req.write(jsonEncode(_body(i,op)));}
       final res=await req.close().timeout(const Duration(seconds:35));
       final bytes=await res.fold<List<int>>(<int>[],(a,b)=>a..addAll(b));
       final mime=res.headers.contentType?.mimeType??'unknown';
-      final headerLines = <String>[];
-      res.headers.forEach((name, values) {
-        headerLines.add('$name: ${values.join(', ')}');
-      });
-      final headers = headerLines.join('\n');
-      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n${_response(bytes,mime)}');
+      final headerLines=<String>[];
+      res.headers.forEach((name,values){headerLines.add('$name: ${values.join(', ')}');});
+      final headers=headerLines.join('\\n');
+      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\\n$uri\\nContent-Type: $mime\\n\\nHEADERS\\n$headers\\n\\nBODY\\n${_response(bytes,mime)}');
     }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n${e.message}');}
     on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n${e.message}\nПроверьте доверие к CA и SAN сертификата сервера.');}
     on FormatException catch(e){setState(()=>_results[i]='INPUT ERROR\n${e.message}');}
@@ -134,7 +197,12 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
   Widget build(BuildContext context)=>Scaffold(
     appBar:AppBar(title:const Text('MEDIALOG SIGN  /  API CLIENT'),backgroundColor:Colors.white),
     body:Column(children:[
-      Padding(padding:const EdgeInsets.fromLTRB(18,12,18,10),child:Row(children:[const Icon(Icons.dns_outlined,size:20),const SizedBox(width:10),const Text('SERVER',style:TextStyle(fontWeight:FontWeight.w800,fontSize:11)),const SizedBox(width:14),Expanded(child:TextField(controller:_server,decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),hintText:'https://server.example.local:8443'))),const SizedBox(width:10),const Tooltip(message:'HTTPS обязателен. Проверка TLS не отключается.',child:Icon(Icons.verified_user_outlined))])),
+      Padding(padding:const EdgeInsets.fromLTRB(18,12,18,8),child:Row(children:[const Icon(Icons.dns_outlined,size:20),const SizedBox(width:10),const Text('SERVER',style:TextStyle(fontWeight:FontWeight.w800,fontSize:11)),const SizedBox(width:14),Expanded(child:TextField(controller:_server,decoration:const InputDecoration(isDense:true,border:OutlineInputBorder(),hintText:'https://server.example.local:8443'))),const SizedBox(width:10),const Tooltip(message:'HTTPS с системной проверкой TLS.',child:Icon(Icons.verified_user_outlined))])),
+      Padding(padding:const EdgeInsets.fromLTRB(18,0,18,10),child:Row(children:[
+        const Icon(Icons.badge_outlined,size:18),const SizedBox(width:8),const Text('mTLS CERT',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800)),
+        const SizedBox(width:12),Expanded(child:DropdownButton<String>(isExpanded:true,value:_selectedThumbprint,hint:Text(_certificateLoadError==null?'Нет сертификата clientAuth':'Ошибка чтения хранилища'),items:_certificates.map((c)=>DropdownMenuItem(value:c.thumbprint,child:Text('${c.subject} · ${c.thumbprint}',overflow:TextOverflow.ellipsis))).toList(),onChanged:(v)=>setState(()=>_selectedThumbprint=v))),
+        IconButton(tooltip:'Обновить сертификаты',onPressed:_loadClientCertificates,icon:const Icon(Icons.refresh,size:19)),
+      ])),
       const Divider(height:1),
       _navigation(),
       const Divider(height:1),
@@ -155,9 +223,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
     return SingleChildScrollView(padding:const EdgeInsets.all(22),child:Center(child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:1050),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
       Row(children:[Container(padding:const EdgeInsets.symmetric(horizontal:10,vertical:6),decoration:BoxDecoration(color:op.mtls?Colors.orange.shade50:Colors.green.shade50,borderRadius:BorderRadius.circular(6)),child:Text(op.method,style:TextStyle(fontWeight:FontWeight.w800,color:op.mtls?Colors.deepOrange.shade800:Colors.green.shade800))),const SizedBox(width:12),Expanded(child:SelectableText(op.path,style:const TextStyle(fontFamily:'Consolas',fontWeight:FontWeight.w600))),if(op.mtls)const Chip(avatar:Icon(Icons.lock,size:15),label:Text('mTLS'))]),
       Padding(padding:const EdgeInsets.only(top:12),child:Container(width:double.infinity,padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.surfaceContainerHighest,borderRadius:BorderRadius.circular(8)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const Text('НАЗНАЧЕНИЕ ENDPOINT',style:TextStyle(fontSize:10,fontWeight:FontWeight.w800,letterSpacing:1)),const SizedBox(height:6),Text(op.description,style:const TextStyle(height:1.45)),if(op.note.isNotEmpty)...[const SizedBox(height:8),Text(op.note,style:TextStyle(fontSize:12,color:Theme.of(context).colorScheme.onSurfaceVariant))]]))),
-      if(op.mtls)Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.amber.shade50,border:Border.all(color:Colors.amber.shade200),borderRadius:BorderRadius.circular(8)),child:const Text('Требуется mTLS. Отправка административных запросов пока заблокирована: Flutter HttpClient в этой версии не подключён к Windows CNG и не может предъявить клиентский сертификат с non-exportable ключом. TLS-проверка не отключается, закрытый ключ не экспортируется.')),
+      if(op.mtls)Container(margin:const EdgeInsets.only(top:12),padding:const EdgeInsets.all(12),decoration:BoxDecoration(color:Colors.amber.shade50,border:Border.all(color:Colors.amber.shade200),borderRadius:BorderRadius.circular(8)),child:const Text('Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.')),
       if(op.fields.isNotEmpty)...[const SizedBox(height:22),const Text('ПАРАМЕТРЫ ЗАПРОСА',style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,letterSpacing:1)),const SizedBox(height:12),...op.fields.map((f)=>Padding(padding:const EdgeInsets.only(bottom:12),child:TextField(controller:_field(i,f.name),minLines:f.multiline?3:1,maxLines:f.multiline?8:1,decoration:InputDecoration(labelText:f.label,border:const OutlineInputBorder(),suffixIcon:f.file?const Icon(Icons.insert_drive_file_outlined):null))))],
-      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:running?null:()=>_run(i),icon:running?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.play_arrow),label:Text(running?'Выполняется…':op.mtls?'Проверить mTLS-ограничение':'Отправить запрос'))),
+      Align(alignment:Alignment.centerLeft,child:FilledButton.icon(onPressed:running?null:()=>_run(i),icon:running?const SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.play_arrow),label:Text(running?'Выполняется…':op.mtls?'Отправить mTLS-запрос':'Отправить запрос'))),
       const SizedBox(height:24),const Divider(),
       Row(children:[const Expanded(child:Text('ОТВЕТ СЕРВЕРА',style:TextStyle(fontSize:11,fontWeight:FontWeight.w800,letterSpacing:1)),),IconButton(tooltip:'Копировать ответ',onPressed:result==null?null:()=>Clipboard.setData(ClipboardData(text:result)),icon:const Icon(Icons.copy,size:18)),IconButton(tooltip:'Очистить ответ',onPressed:result==null?null:()=>setState(()=>_results.remove(i)),icon:const Icon(Icons.delete_outline,size:18))]),
       Container(width:double.infinity,constraints:const BoxConstraints(minHeight:150),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:const Color(0xFF101820),borderRadius:BorderRadius.circular(8)),child:SelectableText(result??'Запрос ещё не выполнялся.',style:const TextStyle(color:Color(0xFFE5EDF4),fontFamily:'Consolas',fontSize:12,height:1.45))),
