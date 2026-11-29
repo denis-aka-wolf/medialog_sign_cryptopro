@@ -180,7 +180,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
         final rawHeaders=native['headers'] as String? ?? '';
         final bytes=(native['body'] as Uint8List?) ?? Uint8List(0);
         final mime=RegExp(r'(?im)^Content-Type:\\s*([^;\r\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
-        final responseText=await _response(bytes,mime);\n        setState(()=>_results[i]='HTTP $status\n$uri\nContent-Type: $mime\n\nHEADERS\n$rawHeaders\nBODY\n$responseText');
+        final responseText=await _response(bytes,mime);
+        setState(()=>_results[i]='HTTP $status\n$uri\nContent-Type: $mime\n\nHEADERS\n$rawHeaders\nBODY\n$responseText');
         return;
       }
       final req=await _http.openUrl(op.method,uri).timeout(const Duration(seconds:12));
@@ -192,7 +193,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
       final headerLines=<String>[];
       res.headers.forEach((name,values){headerLines.add('$name: ${values.join(', ')}');});
       final headers=headerLines.join('\n');
-      final responseText=await _response(bytes,mime);\n      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n$responseText');
+      final responseText=await _response(bytes,mime);
+      setState(()=>_results[i]='HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n$responseText');
     }on SocketException catch(e){setState(()=>_results[i]='NETWORK ERROR\n${e.message}');}
     on HandshakeException catch(e){setState(()=>_results[i]='TLS ERROR\n${e.message}\nПроверьте доверие к CA и SAN сертификата сервера.');}
     on FormatException catch(e){setState(()=>_results[i]='INPUT ERROR\n${e.message}');}
