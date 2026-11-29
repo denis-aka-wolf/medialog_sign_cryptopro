@@ -672,6 +672,12 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             cancellationToken: cancellationToken);
     }
 
+    var bridgeRuntimeReady =
+        bridgeStatus?["cadesDllLoaded"]?.GetValue<bool>() == true &&
+        (bridgeStatus?["cryptoProProviderCount"]?.GetValue<int>() ?? 0) > 0;
+    if (bridgeStatus is not null && !bridgeRuntimeReady)
+        bridgeErrorType = "BridgeRuntimeNotReady";
+
     var certificateStoreReadable = false;
     var certificateCount = 0;
     var certificatesWithPrivateKeys = 0;
@@ -692,7 +698,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
 
     return Results.Ok(new
     {
-        status = bridgeStatus is null ? "degraded" : "ok",
+        status = bridgeRuntimeReady ? "ok" : "degraded",
         service = "running",
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
@@ -702,7 +708,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         httpsPort = serviceOptions.Https.Port,
         bridge = new
         {
-            available = bridgeStatus is not null,
+            available = bridgeRuntimeReady,
             executableConfigured = !string.IsNullOrWhiteSpace(configuredBridgePath),
             executableExists = bridgeExecutable.Length > 0 && File.Exists(bridgeExecutable),
             executablePath = bridgeExecutable,
@@ -725,6 +731,14 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
     {
         var bridgeStatus = await bridge.InvokeAsync(
             new JsonObject { ["action"] = "status" }, cancellationToken);
+        var bridgeRuntimeReady =
+            bridgeStatus["cadesDllLoaded"]?.GetValue<bool>() == true &&
+            (bridgeStatus["cryptoProProviderCount"]?.GetValue<int>() ?? 0) > 0;
+        if (!bridgeRuntimeReady)
+            return Results.Problem(
+                title: "CryptoPro Bridge runtime is not ready.",
+                detail: "The Bridge process started, but CAdES Runtime or CryptoPro CSP providers are unavailable in the service process context.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var windowsIdentity = WindowsIdentity.GetCurrent();
         var result = new
@@ -747,6 +761,10 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
         }, cancellationToken);
 
         return Results.Ok(result);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
     }
     catch (Exception exception)
     {

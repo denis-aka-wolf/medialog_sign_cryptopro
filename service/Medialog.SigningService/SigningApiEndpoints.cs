@@ -183,6 +183,11 @@ public static class SigningApiEndpoints
             return Results.Problem(title: "Signature verification could not be completed.",
                 detail: exception.Code, statusCode: StatusCodes.Status422UnprocessableEntity);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await log.ServiceAsync("SIGNATURE_VERIFICATION_CANCELLED", new { operationId, detached }, CancellationToken.None);
+            throw;
+        }
         catch (Exception exception)
         {
             await log.ErrorAsync("SIGNATURE_VERIFICATION_FAILED", exception.GetType().FullName ?? "Exception",
