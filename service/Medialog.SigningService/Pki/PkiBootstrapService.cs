@@ -54,6 +54,9 @@ public sealed class PkiBootstrapService
             validity: TimeSpan.FromDays(_options.ServerCertificateValidityDays),
             dnsNames: _options.ServerDnsNames);
 
+        EnsureCertificateInStore(StoreName.Root, root.Certificate);
+        EnsureCertificateInStore(StoreName.CertificateAuthority, issuing.Certificate);
+
         return new PkiInitializationResult(
             root.Certificate,
             issuing.Certificate,
@@ -167,6 +170,19 @@ public sealed class PkiBootstrapService
         }
 
         return (stored, true);
+    }
+
+    private static void EnsureCertificateInStore(StoreName storeName, X509Certificate2 certificate)
+    {
+        using var trustStore = new X509Store(storeName, StoreLocation.CurrentUser);
+        trustStore.Open(OpenFlags.ReadWrite);
+
+        var exists = trustStore.Certificates
+            .OfType<X509Certificate2>()
+            .Any(item => string.Equals(item.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase));
+
+        if (!exists)
+            trustStore.Add(new X509Certificate2(certificate.RawData));
     }
 
     private CngKey OpenOrCreateKey(string keyName)
