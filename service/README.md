@@ -7,14 +7,15 @@
 - Windows Service hosting через .NET Worker/ASP.NET Core host.
 - HTTPS listener с TLS-сертификатом, автоматически выпускаемым первичной Medialog PKI.
 - Клиентский сертификат запрашивается на TLS handshake; health endpoint допускает подключение без него, административные endpoint требуют mTLS.
-- Certificate Authentication с проверкой цепочки и allowlist thumbprints.
-- Разделение обычного доверенного клиента и администратора по thumbprint allowlists.
+- Certificate Authentication с проверкой TLS-цепочки и последующей авторизацией по постоянному SQLite-реестру клиентов.
+- Роли и состояния клиентов хранятся в реестре; приостановленные и отозванные клиенты не допускаются.
+- Статические thumbprint allowlists сохранены только как временный bootstrap-доступ для первоначального администратора.
 - Проверка состояния Native Bridge и перечисление сертификатов через существующий Native Bridge EXE.
 - Отдельные JSONL журналы errors, interactions и service по каталогам год/месяц/день.
 - Ошибки логируются всегда. Interaction logging имеет отдельный runtime switch.
 - Чтение дневных логов доступно только клиентам с ролью Admin.
 
-Подписывание документов через HTTP, проверка документов, CSR enrollment клиентов, client registry, отзыв сертификатов, message-level CMS signing/encryption, installer и полноценная административная Flutter-панель ещё не реализованы. Первичный выпуск Root/Issuing CA и TLS-сертификата сервера реализован как bootstrap-прототип.
+Подписывание документов через HTTP, проверка документов, CSR enrollment клиентов и выпуск сертификатов, отзыв сертификатов через CRL/OCSP, message-level CMS signing/encryption, installer и полноценная административная Flutter-панель ещё не реализованы. Реестр клиентов уже реализован, но сертификаты появятся в нём после внедрения CSR enrollment. Первичный выпуск Root/Issuing CA и TLS-сертификата сервера реализован как bootstrap-прототип.
 
 ## Требования
 
@@ -30,13 +31,14 @@
 Файл appsettings.json содержит настройки:
 
 - SigningService:Https:Port — HTTPS порт.
-- SigningService:Https:TrustedClientThumbprints — allowlist зарегистрированных клиентов (временный механизм до внедрения persistent registry).
-- SigningService:Https:AdminClientThumbprints — allowlist администраторов; эти thumbprints должны также присутствовать в TrustedClientThumbprints.
+- SigningService:Https:TrustedClientThumbprints — временный bootstrap allowlist клиентов/администратора до завершения enrollment.
+- SigningService:Https:AdminClientThumbprints — временный bootstrap allowlist администраторов; thumbprints администраторов должны также присутствовать в TrustedClientThumbprints.
+- SigningService:Registry:DatabasePath — путь к SQLite базе реестра (по умолчанию `%ProgramData%/Medialog/SigningService/data/client-registry.db`).
 - SigningService:Pki — параметры первичной генерации Root CA, Issuing CA и серверного TLS-сертификата. В ServerDnsNames обязательно перечислить DNS-имена/IP, по которым клиенты будут подключаться; localhost оставлен только для локального smoke test.
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
 - SigningService:Logging:RootPath — каталог логов.
 
-При первом запуске bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My, а публичные Root/Issuing сертификаты устанавливает в соответствующие хранилища CurrentUser. Пустой allowlist не разрешает административный доступ. Kestrel запрашивает клиентский сертификат, но допускает health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
+При первом запуске bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My, а публичные Root/Issuing сертификаты устанавливает в соответствующие хранилища CurrentUser. Пустой bootstrap allowlist не разрешает первоначальный административный доступ. После регистрации и выдачи сертификата авторизация выполняется по SQLite-реестру. Kestrel запрашивает клиентский сертификат, но допускает health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
 
 ## Сборка
 
@@ -63,8 +65,14 @@
 - GET /api/v1/admin/logging — текущее состояние logging switches.
 - PUT /api/v1/admin/logging — изменить interaction logging до перезапуска службы.
 - GET /api/v1/admin/logs/{category}/{yyyy-MM-dd} — чтение дневного журнала.
+- GET /api/v1/admin/clients — список клиентов реестра.
+- POST /api/v1/admin/clients — создание клиентской записи (без выдачи сертификата).
+- PUT /api/v1/admin/clients/{clientId}/status — Active, Suspended или Revoked.
+- PUT /api/v1/admin/clients/{clientId}/roles — изменение ролей Client, SigningOperator, Admin.
+- GET /api/v1/admin/clients/{clientId}/certificates — список сертификатов клиента.
+- GET /api/v1/admin/registry/audit — журнал административных действий реестра.
 
-Все /admin endpoints требуют клиентский сертификат из allowlist и роль Admin.
+Все /admin endpoints требуют mTLS и роль Admin. До внедрения CSR enrollment начальный администратор проходит временную bootstrap-проверку по allowlist; далее обычная авторизация выполняется по записи сертификата в реестре.
 
 ## Целевая модель выпуска сертификатов
 
@@ -76,7 +84,9 @@
 
 ## Ограничения безопасности первого каркаса
 
-- Список trusted/admin thumbprints пока задаётся конфигурацией, а не persistent PKI client registry.
+- Bootstrap thumbprints пока остаются временным механизмом для первоначального доступа; сертификаты остальных клиентов авторизуются через SQLite registry.
+- Реестр пока не содержит выпущенных сертификатов, поскольку CSR enrollment ещё не реализован.
+- SQLite-файл требует отдельной настройки ACL, резервного копирования и восстановления для production.
 - Switch interaction logging пока runtime-only и сбрасывается при перезапуске.
 - Enrollment listener и CSR issuance ещё не реализованы.
 - TLS допускает соединение без клиентского сертификата только для публичного health endpoint; административные endpoint требуют сертификат, allowlist и роль Admin.
