@@ -159,6 +159,7 @@ builder.Services
 builder.Services.AddAuthorization(options =>
 {
     options.AddPolicy("Admin", policy => policy.RequireRole("Admin"));
+    options.AddPolicy("SigningOperator", policy => policy.RequireRole("SigningOperator", "Admin"));
 });
 
 var app = builder.Build();
@@ -232,6 +233,8 @@ app.Use(async (context, next) =>
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
+
+app.MapSigningApi();
 
 app.MapGet("/api/v1/health", () => Results.Ok(new
 {
