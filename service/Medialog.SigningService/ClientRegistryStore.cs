@@ -334,6 +334,33 @@ public sealed class ClientRegistryStore
         return new EnrollmentInvitationResult(token, clientId, expires);
     }
 
+    public async Task<string?> FindEnrollmentClientIdAsync(
+        string invitationToken,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(invitationToken) || invitationToken.Length > 128)
+            return null;
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(invitationToken)));
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT i.ClientId
+            FROM EnrollmentInvitations i
+            INNER JOIN Clients c ON c.ClientId = i.ClientId
+            WHERE i.TokenHash = $hash
+              AND i.ConsumedUtc IS NULL
+              AND i.RevokedUtc IS NULL
+              AND i.ExpiresUtc > $now
+              AND c.Status = 'Active'
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$hash", tokenHash);
+        command.Parameters.AddWithValue("$now", FormatTimestamp(DateTimeOffset.UtcNow));
+        return (string?)await command.ExecuteScalarAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Atomically consumes a one-time invitation, registers the issued public certificate,
     /// and writes the audit event. The raw invitation token is never persisted.
