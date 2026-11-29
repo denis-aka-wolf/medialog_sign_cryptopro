@@ -100,7 +100,7 @@ public sealed class PkiBootstrapService
             new X509BasicConstraintsExtension(
                 isCertificateAuthority,
                 hasPathLengthConstraint: isCertificateAuthority,
-                pathLengthConstraint: isCertificateAuthority ? 1 : 0,
+                pathLengthConstraint: isCertificateAuthority && issuer is null ? 1 : 0,
                 critical: true));
 
         request.CertificateExtensions.Add(
@@ -180,7 +180,7 @@ public sealed class PkiBootstrapService
             var parameters = new CngKeyCreationParameters
             {
                 Provider = CngProvider.MicrosoftSoftwareKeyStorageProvider,
-                KeyUsage = CngKeyUsages.Signing,
+                KeyUsage = CngKeyUsages.AllUsages,
                 ExportPolicy = CngExportPolicies.None,
                 KeyCreationOptions = CngKeyCreationOptions.None
             };
