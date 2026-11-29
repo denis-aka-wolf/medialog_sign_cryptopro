@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'models/health_response.dart';
+import 'screens/api_console_screen.dart';
 import 'services/signing_service_client.dart';
 
 void main() {
@@ -30,7 +31,7 @@ class MedialogSigningClientApp extends StatelessWidget {
           color: Colors.white,
         ),
       ),
-      home: const ConnectionScreen(),
+      home: const ApiConsoleScreen(),
     );
   }
 }
