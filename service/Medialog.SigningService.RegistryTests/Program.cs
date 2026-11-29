@@ -173,6 +173,45 @@ try
         cascadeRows.Single().RevokedUtc is not null);
 
     var secondClient = await store.CreateClientAsync("Certificate revocation test", ["Client"], "registry-test");
+    var firstInvitation = await store.CreateEnrollmentInvitationAsync(
+        secondClient.ClientId, "registry-test", 15);
+    Check("one-time enrollment invitation is created", firstInvitation is not null &&
+        firstInvitation.ClientId == secondClient.ClientId && firstInvitation.Token.Length >= 40);
+    Check("invitation token resolves to its client",
+        firstInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(firstInvitation.Token) == secondClient.ClientId);
+
+    var replacementInvitation = await store.CreateEnrollmentInvitationAsync(
+        secondClient.ClientId, "registry-test", 15);
+    Check("new invitation revokes previous unused invitation",
+        firstInvitation is not null && replacementInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(firstInvitation.Token) is null &&
+        await store.FindEnrollmentClientIdAsync(replacementInvitation.Token) == secondClient.ClientId);
+
+    if (replacementInvitation is not null)
+    {
+        var enrolledThumbprint = new string('C', 40);
+        var enrolled = await store.CompleteEnrollmentAsync(
+            replacementInvitation.Token, enrolledThumbprint, "03CD45EF",
+            $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
+            notBefore, notAfter);
+        Check("enrollment atomically consumes invitation and registers certificate", enrolled &&
+            (await store.FindCertificateAsync(enrolledThumbprint))?.IsActive == true);
+        Check("consumed invitation cannot enroll a second certificate",
+            !await store.CompleteEnrollmentAsync(
+                replacementInvitation.Token, new string('D', 40), "04DE56FA",
+                $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
+                notBefore, notAfter));
+    }
+
+    var thirdClient = await store.CreateClientAsync("Revoked invitation test", ["Client"], "registry-test");
+    var revokedInvitation = await store.CreateEnrollmentInvitationAsync(
+        thirdClient.ClientId, "registry-test", 15);
+    await store.UpdateClientStatusAsync(thirdClient.ClientId, "Revoked", "registry-test");
+    Check("revoking client invalidates unused enrollment invitation",
+        revokedInvitation is not null &&
+        await store.FindEnrollmentClientIdAsync(revokedInvitation.Token) is null);
+
     var secondThumbprint = new string('B', 40);
     await store.RegisterIssuedCertificateAsync(
         secondClient.ClientId, secondThumbprint, "02BC34DE", "CN=Second Test Client",
@@ -206,6 +245,8 @@ try
     Check("audit records status changes", actions.Contains("CLIENT_STATUS_CHANGED"));
     Check("audit records certificate registration", actions.Contains("CLIENT_CERTIFICATE_REGISTERED"));
     Check("audit records individual certificate revocation", actions.Contains("CLIENT_CERTIFICATE_REVOKED"));
+    Check("audit records invitation creation", actions.Contains("CLIENT_ENROLLMENT_INVITATION_CREATED"));
+    Check("audit records successful enrollment", actions.Contains("CLIENT_CERTIFICATE_ENROLLED"));
     Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
 
