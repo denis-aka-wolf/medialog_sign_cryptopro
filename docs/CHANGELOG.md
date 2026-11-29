@@ -1,3 +1,12 @@
+## Unreleased - client CSR issuer foundation
+
+- Added a constrained RSA PKCS#10 client TLS certificate issuer.
+- Validates CSR proof-of-possession and accepts RSA public keys from 3072 to 4096 bits.
+- Ignores CSR-supplied subject and extensions; assigns the subject from the registered clientId and issues a clientAuth-only leaf certificate.
+- Validates the issued certificate against the configured Medialog Root/Issuing CA chain.
+- Documented that the issuer primitive is not yet connected to one-time enrollment invitations or HTTP endpoints. Renewal, CRL/OCSP and production key-storage validation remain pending.
+- Updated the local registry integration test baseline to 28 passing checks.
+
 # Changelog
 
 ## Unreleased - SQLite certificate registry lifecycle
