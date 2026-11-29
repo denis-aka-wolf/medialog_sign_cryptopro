@@ -12,7 +12,6 @@ namespace Medialog.SigningService.Pki;
 public sealed class PkiBootstrapService
 {
     private const string ServerAuthOid = "1.3.6.1.5.5.7.3.1";
-    private const string KeyStorageProvider = "Microsoft Software Key Storage Provider";
     private readonly PkiOptions _options;
 
     public PkiBootstrapService(PkiOptions options)
@@ -157,10 +156,13 @@ public sealed class PkiBootstrapService
             publicCertificate.Dispose();
         }
 
+        var issuedThumbprint = issued.Thumbprint;
         store.Add(issued);
+        issued.Dispose();
+
         var stored = store.Certificates
             .OfType<X509Certificate2>()
-            .FirstOrDefault(c => c.Thumbprint == issued.Thumbprint && c.HasPrivateKey);
+            .FirstOrDefault(c => c.Thumbprint == issuedThumbprint && c.HasPrivateKey);
 
         if (stored is null)
         {
@@ -227,12 +229,26 @@ public sealed class PkiBootstrapService
             throw new InvalidOperationException(
                 $"Existing certificate '{certificate.Subject}' has an unexpected Basic Constraints role.");
 
+        var keyUsage = certificate.Extensions
+            .OfType<X509KeyUsageExtension>()
+            .FirstOrDefault();
+
+        if (keyUsage is null ||
+            (isCa && (keyUsage.KeyUsages & X509KeyUsageFlags.KeyCertSign) == 0) ||
+            (!isCa && (keyUsage.KeyUsages & X509KeyUsageFlags.DigitalSignature) == 0))
+            throw new InvalidOperationException(
+                $"Existing certificate '{certificate.Subject}' has an invalid Key Usage extension.");
+
         if (!isCa)
         {
             var eku = certificate.Extensions
                 .OfType<X509EnhancedKeyUsageExtension>()
                 .FirstOrDefault();
-            if (eku?.EnhancedKeyUsages.Cast<Oid>().All(oid => oid.Value != ServerAuthOid) != false)
+            var hasServerAuth = eku?.EnhancedKeyUsages
+                .Cast<Oid>()
+                .Any(oid => oid.Value == ServerAuthOid) == true;
+
+            if (!hasServerAuth)
                 throw new InvalidOperationException(
                     "Existing Medialog server certificate does not contain serverAuth EKU.");
         }
