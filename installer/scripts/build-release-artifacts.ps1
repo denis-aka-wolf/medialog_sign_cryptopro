@@ -20,6 +20,7 @@ else {
 
 $ServiceProject = Join-Path $RepositoryRoot 'service\Medialog.SigningService\Medialog.SigningService.csproj'
 $ClientDirectory = Join-Path $RepositoryRoot 'client'
+$ClientSetupProject = Join-Path $RepositoryRoot 'installer\\Client\\Setup\\Medialog.ClientSetup.csproj'
 $BridgeExecutable = Join-Path $RepositoryRoot 'native\build-x64\Release\cryptopro_native_bridge.exe'
 
 function Require-Command([string]$Name, [string]$Hint) {
@@ -93,6 +94,21 @@ if (-not (Test-Path -LiteralPath $ClientExecutable)) {
     throw "Flutter client executable is missing: $ClientExecutable"
 }
 
+Write-Host 'Packaging Client Setup payload...' -ForegroundColor Cyan
+New-Item -ItemType Directory -Path (Split-Path -Parent $PayloadZip) -Force | Out-Null
+if (Test-Path -LiteralPath $PayloadZip) { Remove-Item -LiteralPath $PayloadZip -Force }
+Compress-Archive -Path (Join-Path $ClientOutput '*') -DestinationPath $PayloadZip -CompressionLevel Optimal
+
+Write-Host 'Publishing Medialog Client Setup (self-contained win-x64)...' -ForegroundColor Cyan
+New-Item -ItemType Directory -Path $InstallerOutput -Force | Out-Null
+& dotnet publish $ClientSetupProject --configuration $Configuration --runtime $Runtime --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true "-p:ClientPayloadPath=$PayloadZip" `
+    --output $InstallerOutput
+if ($LASTEXITCODE -ne 0) { throw "Client Setup publish failed with exit code $LASTEXITCODE." }
+
+$ClientSetupExe = Join-Path $InstallerOutput 'Medialog-Client-Setup.exe'
+if (-not (Test-Path -LiteralPath $ClientSetupExe)) { throw "Client Setup executable was not produced: $ClientSetupExe" }
+
 $Manifest = [ordered]@{
     product = 'Medialog Sign CryptoPro'
     architecture = 'win-x64'
@@ -107,6 +123,7 @@ $Manifest = [ordered]@{
     }
     client = [ordered]@{
         executable = 'Client/Application/medialog_signing_client.exe'
+        installer = 'Installers/Client/Medialog-Client-Setup.exe'
         supportedScopes = @('per-user', 'per-machine')
         serverSetupDefaultScope = 'per-user'
     }
@@ -114,13 +131,14 @@ $Manifest = [ordered]@{
         'CryptoPro CSP x64 (vendor installer; not bundled)',
         'CryptoPro CAdES Runtime x64 (vendor installer; not bundled)'
     )
-    note = 'Staging artifacts only. Not an installer and not code-signed.'
+    note = 'Client Setup is packaged. Server Setup is not yet implemented. Artifacts are not code-signed.'
 }
 $ManifestPath = Join-Path $OutputDirectory 'release-manifest.json'
 $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestPath -Encoding UTF8
 
 Write-Host ''
-Write-Host 'Release artifacts staged successfully.' -ForegroundColor Green
+Write-Host 'Release artifacts staged and Client Setup packaged.' -ForegroundColor Green
+Write-Host "Client Setup: $ClientSetupExe"
 Write-Host "Output: $OutputDirectory"
 Write-Host "Manifest: $ManifestPath"
-Write-Host 'These files are staging output only; no MSI/EXE installer has been produced.'
+Write-Host 'Server Setup is not yet produced. Packages are not code-signed.'
