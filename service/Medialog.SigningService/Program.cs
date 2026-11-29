@@ -123,15 +123,29 @@ builder.Services
                     return;
                 }
 
-                var registry = context.HttpContext.RequestServices
-                    .GetRequiredService<ClientRegistryStore>();
-                var registered = await registry.FindCertificateAsync(
-                    thumbprint, context.HttpContext.RequestAborted);
-
                 var claims = new List<Claim>
                 {
                     new Claim("client_thumbprint", thumbprint)
                 };
+
+                if (string.Equals(serviceOptions.Https.ClientTrustMode, "CertificateOnly",
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    // The certificate middleware has already validated the chain, usage and
+                    // validity period. This mode intentionally does not require a registry row.
+                    claims.Add(new Claim(ClaimTypes.NameIdentifier, thumbprint));
+                    claims.Add(new Claim("client_id", thumbprint));
+                    claims.Add(new Claim(ClaimTypes.Role, "Client"));
+                    context.Principal = new ClaimsPrincipal(
+                        new ClaimsIdentity(claims, context.Scheme.Name));
+                    context.Success();
+                    return;
+                }
+
+                var registry = context.HttpContext.RequestServices
+                    .GetRequiredService<ClientRegistryStore>();
+                var registered = await registry.FindCertificateAsync(
+                    thumbprint, context.HttpContext.RequestAborted);
 
                 if (registered is not null)
                 {
