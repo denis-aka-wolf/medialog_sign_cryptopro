@@ -374,7 +374,7 @@ public sealed class ClientRegistryStore
         value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
     private static DateTimeOffset ParseTimestamp(string value) =>
-        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+        DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.None);
 }
 
 public sealed record ClientRegistryEntry(
