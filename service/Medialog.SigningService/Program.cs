@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Medialog.SigningService;
+using Medialog.SigningService.Pki;
 using Microsoft.AspNetCore.Authentication.Certificate;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
@@ -27,8 +28,12 @@ var serviceOptions = builder.Configuration
 if (serviceOptions.Https.Port is < 1 or > 65535)
     throw new InvalidOperationException("SigningService:Https:Port must be between 1 and 65535.");
 
-var serverCertificate = CertificateStore.LoadServerCertificate(
-    serviceOptions.Https.ServerCertificateThumbprint);
+var pkiOptions = builder.Configuration
+    .GetSection(PkiOptions.SectionName)
+    .Get<PkiOptions>() ?? new PkiOptions();
+
+var pkiResult = new PkiBootstrapService(pkiOptions).EnsureInitialized();
+var serverCertificate = pkiResult.ServerCertificate;
 
 builder.WebHost.ConfigureKestrel(options =>
 {
@@ -171,7 +176,14 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
 {
     status = "ok",
     service = "Medialog CryptoPro Signing Service",
-    version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString()
+    version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
+    pki = new
+    {
+        initialized = true,
+        rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+        issuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+        serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint
+    }
 })).AllowAnonymous();
 
 app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
@@ -296,7 +308,13 @@ await dailyLog.ServiceAsync("SERVICE_STARTED", new
     processIdentity = WindowsIdentity.GetCurrent().Name,
     machineName = Environment.MachineName,
     sessionId = Process.GetCurrentProcess().SessionId,
-    httpsPort = serviceOptions.Https.Port
+    httpsPort = serviceOptions.Https.Port,
+    pkiRootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+    pkiIssuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
+    serverCertificateThumbprint = pkiResult.ServerCertificate.Thumbprint,
+    rootCaCreated = pkiResult.RootCaCreated,
+    issuingCaCreated = pkiResult.IssuingCaCreated,
+    serverCertificateCreated = pkiResult.ServerCertificateCreated
 });
 
 app.Lifetime.ApplicationStopping.Register(() =>
