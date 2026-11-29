@@ -59,6 +59,17 @@ try
         clientRequest.CertificateExtensions.Add(new X509KeyUsageExtension(
             X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
         var csrPem = clientRequest.CreateSigningRequestPem();
+        var legacyCsrPem = csrPem
+            .Replace("BEGIN CERTIFICATE REQUEST", "BEGIN NEW CERTIFICATE REQUEST", StringComparison.Ordinal)
+            .Replace("END CERTIFICATE REQUEST", "END NEW CERTIFICATE REQUEST", StringComparison.Ordinal);
+        using (var legacyIssued = issuer.IssueClientCertificate(Guid.NewGuid().ToString("N"), legacyCsrPem))
+        {
+            Check("legacy NEW CERTIFICATE REQUEST PEM from certreq.exe is accepted",
+                legacyIssued.HasPrivateKey == false &&
+                legacyIssued.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+                    .Single().EnhancedKeyUsages.Cast<Oid>().Any(oid => oid.Value == "1.3.6.1.5.5.7.3.2"));
+        }
+
         var csrClientId = Guid.NewGuid().ToString("N");
         using var issuedClientCertificate = issuer.IssueClientCertificate(csrClientId, csrPem);
         var issuedConstraints = issuedClientCertificate.Extensions
