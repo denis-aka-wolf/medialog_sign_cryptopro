@@ -69,7 +69,7 @@ try
     Check("new client has generated identifier", Guid.TryParseExact(created.ClientId, "N", out _));
 
     var clients = await store.ListClientsAsync();
-    Check("client appears in list", clients.Count == 2 && clients.Any(client => client.ClientId == created.ClientId));
+    Check("client appears in list", clients.Count == 1 && clients[0].ClientId == created.ClientId);
 
     var rolesUpdated = await store.UpdateClientRolesAsync(created.ClientId, ["Client", "SigningOperator"], "registry-test");
     var afterRoles = await store.ListClientsAsync();
