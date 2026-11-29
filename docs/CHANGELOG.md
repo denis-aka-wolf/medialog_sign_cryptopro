@@ -52,3 +52,13 @@
 - Добавлено перечисление сертификатов CurrentUser\\MY.
 - Добавлены CMake и PowerShell build/smoke scripts.
 - Добавлена документация архитектуры, API, протокола, сборки, безопасности, тестирования и Windows Server.
+
+## Unreleased - persistent client registry foundation
+
+- Added a SQLite-backed persistent client registry with client, certificate metadata and administrative audit tables.
+- Added administrator API endpoints to create clients, change client roles/status, inspect registered certificates and read registry audit events.
+- mTLS authorization now checks the persistent registry after TLS certificate-chain validation; suspended/revoked clients and inactive/expired registry certificates are denied.
+- Retained configured thumbprints only as a temporary bootstrap path for the initial administrator and migration; registry-denied certificates cannot fall back to it.
+- Added registry database path configuration under SigningService:Registry.
+- CSR enrollment and server-side certificate issuance are not yet implemented; no certificate can be registered through a manual import endpoint in this stage.
+- SQLite ACL, backup/restore, service-identity permissions and local Windows build/runtime validation remain outstanding.
