@@ -63,8 +63,10 @@ builder.Services
         options.RevocationMode = X509RevocationMode.Online;
         options.ValidateCertificateUse = true;
         options.ValidateValidityPeriod = true;
-        options.Events.OnCertificateValidated = context =>
+        options.Events = new CertificateAuthenticationEvents
         {
+            OnCertificateValidated = context =>
+            {
             var thumbprint = CertificateStore.NormalizeThumbprint(
                 context.ClientCertificate?.Thumbprint);
 
@@ -87,6 +89,7 @@ builder.Services
                 new ClaimsIdentity(claims, context.Scheme.Name));
             context.Success();
             return Task.CompletedTask;
+            }
         };
     });
 
