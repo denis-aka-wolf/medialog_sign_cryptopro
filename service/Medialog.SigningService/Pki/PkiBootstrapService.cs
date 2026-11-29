@@ -146,8 +146,13 @@ public sealed class PkiBootstrapService
                 ?? throw new InvalidOperationException(
                     $"Issuer certificate '{issuer.Subject}' has no accessible RSA private key.");
 
+            var signatureGenerator = X509SignatureGenerator.CreateForRSA(
+                issuerKey,
+                RSASignaturePadding.Pkcs1);
+
             var publicCertificate = request.Create(
-                issuer,
+                issuer.SubjectName,
+                signatureGenerator,
                 notBefore,
                 notAfter,
                 CreateSerialNumber());
