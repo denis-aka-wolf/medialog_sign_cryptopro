@@ -1,15 +1,16 @@
 # Changelog
 
-## Unreleased - Signing Service security foundation
+## Unreleased - Signing Service foundation and CAdES test matrix
 
 - Добавлен SERVICE_SECURITY_DESIGN.md: внутренняя PKI, CSR enrollment, server/client certificates, mTLS, прикладная подпись и шифрование сообщений, anti-replay, API, logging и административная Flutter-панель.
 - Уточнена модель закрытых ключей: каждая сторона генерирует ключевую пару локально; через API передаются CSR и публичные сертификаты, private keys не передаются.
 - Зафиксировано разделение сертификатов TLS, подписи и шифрования с проверкой Key Usage/EKU и CryptoPro GOST compatibility.
-- Уточнены требования к Windows Service identity, CurrentUser\\MY, загруженному профилю и Session 0/PIN UX.
+- Добавлен начальный .NET 10 Windows Service host с HTTPS/mTLS, certificate allowlists, admin status, certificate inventory и дневными JSONL logs.
+- Добавлен runtime switch для interaction logging и API чтения дневных логов.
+- Добавлен Windows CI workflow для сборки Signing Service. GitHub Actions jobs созданы, но runner не был назначен; компиляция пока не подтверждена.
+- Добавлен scripts/test-cades-profiles.ps1 для attached/detached BES/T/X Long Type 1 и upgrade BES → T/X Long Type 1. Реальные результаты ещё не получены.
 - Roadmap переписан как release plan самостоятельного Signing Service; интеграция НетрИки отложена до прохождения release gate.
-- Обновлены SECURITY.md, WINDOWS_SERVER.md и индекс документации.
-
-# Changelog
+- Обновлены SECURITY.md, WINDOWS_SERVER.md, INDEX.md, README.md, TESTING.md и статусы CADES_PROFILES.md.
 
 ## Unreleased - verified CAdES-BES integration
 
@@ -18,7 +19,7 @@
 - Подтверждено создание detached CAdES-BES (1218 байт) и успешная проверка неизменённого документа (valid=true, status=success).
 - Документирована проблема no_chain / 0x800B010A из-за отсутствовавшего корневого сертификата Минцифры России и успешная повторная проверка той же подписи после установки корневого сертификата.
 - Подтверждено обнаружение изменения исходного файла: bad_signature / 0x80091007, valid=false.
-- Обновлены индекс документации и план тестирования. CAdES-T, CAdES-X Long Type 1, upgrade и production readiness остаются непроверенными.
+- CAdES-T, CAdES-X Long Type 1, upgrade и production readiness остаются непроверенными.
 
 ## Unreleased - Windows x64 runtime validation
 
