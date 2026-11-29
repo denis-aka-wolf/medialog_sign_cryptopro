@@ -1,3 +1,9 @@
+## Unreleased - verified HTTPS enrollment foundation
+
+- Локально подтверждены 44/44 изолированные проверки `ClientRegistryStore` и `ClientCertificateIssuer`, включая CSR proof-of-possession, ограничения профиля CSR, одноразовые enrollment invitations, ротацию токенов, атомарное потребление, регистрацию/отзыв сертификатов и аудит.
+- `Medialog.SigningService.csproj` успешно собран в Release после подключения HTTP enrollment: 0 warnings, 0 errors (2026-11-29).
+- Полный HTTP end-to-end сценарий через Kestrel, включая Admin mTLS и публичный CSR enrollment, ещё не проверен.
+
 ## Unreleased - HTTPS client CSR enrollment workflow
 
 - Added one-time 256-bit enrollment invitations with 5..60 minute lifetime, SHA-256-only token storage, previous-token invalidation and audit.
@@ -5,7 +11,7 @@
 - Connected ClientCertificateIssuer to SQLite certificate registration and atomic invitation consumption.
 - Added per-IP rate limit (5 requests/minute) and 128 KiB request body limit for the enrollment API.
 - Enrollment response returns only public client/CA certificates and warns that the Medialog Root fingerprint must be verified independently.
-- Expanded isolated tests for invitation rotation, one-time consumption, client revocation, token secrecy and audit attribution. Local verification pending.
+- Expanded isolated tests for invitation rotation, one-time consumption, client revocation, token secrecy and audit attribution. The complete isolated harness subsequently passed 44/44 checks locally on 2026-11-29.
 
 ## Unreleased - client CSR issuer foundation
 
