@@ -103,6 +103,7 @@ var logger = app.Services.GetRequiredService<ILoggerFactory>()
 app.Use(async (context, next) =>
 {
     var timer = Stopwatch.StartNew();
+    var exceptionLogged = false;
     try
     {
         await next();
@@ -116,6 +117,7 @@ app.Use(async (context, next) =>
             context.TraceIdentifier,
             clientId,
             CancellationToken.None);
+        exceptionLogged = true;
 
         logger.LogError(exception, "Unhandled request exception. TraceId={TraceId}",
             context.TraceIdentifier);
@@ -139,6 +141,15 @@ app.Use(async (context, next) =>
     {
         timer.Stop();
         var clientId = context.User.FindFirstValue("client_thumbprint");
+        if (!exceptionLogged && context.Response.StatusCode >= 400)
+        {
+            await dailyLog.ErrorAsync(
+                "HTTP_REQUEST_FAILED",
+                $"HTTP {context.Response.StatusCode}",
+                context.TraceIdentifier,
+                clientId,
+                CancellationToken.None);
+        }
         await dailyLog.InteractionAsync(
             context.Request.Method,
             context.Request.Path.Value ?? "/",
