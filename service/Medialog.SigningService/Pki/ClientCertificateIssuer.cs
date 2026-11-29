@@ -45,7 +45,6 @@ public sealed class ClientCertificateIssuer
 
         var csr = LoadSigningRequest(csrPem);
 
-
         if (!string.Equals(csr.PublicKey.Oid.Value, RsaEncryptionOid, StringComparison.Ordinal))
             throw new ArgumentException("The initial client certificate profile accepts RSA public keys only.", nameof(csrPem));
 
@@ -117,12 +116,12 @@ public sealed class ClientCertificateIssuer
         // If PEM loading fails, decode its Base64 body and retry as ASN.1 DER.
         if (PemEncoding.TryFind(csrText.AsSpan(), out var fields))
         {
-            var label = fields.Label.ToString();
+            var label = csrText[fields.Label];
             if (label is standardLabel or legacyLabel)
             {
                 try
                 {
-                    var base64 = fields.Base64Data.ToString();
+                    var base64 = csrText[fields.Base64Data];
                     var der = Convert.FromBase64String(base64);
                     return CertificateRequest.LoadSigningRequest(
                         der, HashAlgorithmName.SHA256,
