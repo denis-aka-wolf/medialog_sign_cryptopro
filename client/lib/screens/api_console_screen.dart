@@ -179,7 +179,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen> with SingleTickerPr
         final status=native['statusCode'] as int? ?? 0;
         final rawHeaders=native['headers'] as String? ?? '';
         final bytes=(native['body'] as Uint8List?) ?? Uint8List(0);
-        final mime=RegExp(r'(?im)^Content-Type:\\s*([^;\r\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
+        final mime=RegExp(r'(?im)^Content-Type:\s*([^;\r\n]+)').firstMatch(rawHeaders)?.group(1)?.trim()??'unknown';
         final responseText=await _response(bytes,mime);
         setState(()=>_results[i]='HTTP $status\n$uri\nContent-Type: $mime\n\nHEADERS\n$rawHeaders\nBODY\n$responseText');
         return;
