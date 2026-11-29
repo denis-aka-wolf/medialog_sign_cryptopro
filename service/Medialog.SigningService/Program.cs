@@ -6,7 +6,6 @@ using System.Security.Principal;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authentication.Certificate;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
-using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -37,7 +36,9 @@ builder.WebHost.ConfigureKestrel(options =>
         listen.UseHttps(https =>
         {
             https.ServerCertificate = serverCertificate;
-            https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
+            https.ClientCertificateMode = ClientCertificateMode.RequireCertificate;
+            https.SslProtocols = System.Security.Authentication.SslProtocols.Tls12 |
+                                 System.Security.Authentication.SslProtocols.Tls13;
             https.CheckCertificateRevocation = true;
         });
     });
@@ -59,7 +60,6 @@ builder.Services
     {
         options.AllowedCertificateTypes = CertificateTypes.Chained;
         options.RevocationMode = X509RevocationMode.Online;
-        options.RevocationFlag = X509RevocationFlag.ExcludeRoot;
         options.ValidateCertificateUse = true;
         options.ValidateValidityPeriod = true;
         options.Events.OnCertificateValidated = context =>
