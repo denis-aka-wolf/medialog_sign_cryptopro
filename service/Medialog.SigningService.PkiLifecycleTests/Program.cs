@@ -65,6 +65,27 @@ internal static class Program
                 Check("NOT_DUE does not issue a replacement certificate", noOpIssuer.CallCount == 0);
             }
 
+            using var expiringServer = CreateServerCertificate(
+                issuingCa, "CN=Medialog Signing Service", validityDays: 10);
+            var expiringInitialization = new PkiInitializationResult(
+                rootCa, issuingCa, expiringServer, false, false, false);
+            var automaticOptions = CreateOptions(Path.Combine(testRoot, "automatic-state.json"));
+            automaticOptions.Lifecycle.Enabled = true;
+            var automaticIssuer = new TestCertificateIssuer();
+            using (var automaticManager = new PkiLifecycleManager(
+                automaticOptions, expiringInitialization, automaticIssuer,
+                loggerFactory.CreateLogger<PkiLifecycleManager>()))
+            {
+                await automaticManager.StartAsync(CancellationToken.None);
+                var automaticStatus = automaticManager.GetStatus();
+                Check("background lifecycle rotates an expiring certificate at startup",
+                    automaticStatus.History.Count == 1 &&
+                    automaticStatus.ServerTlsThumbprint != expiringServer.Thumbprint);
+                Check("automatic rotation updates the active certificate reference",
+                    automaticManager.CurrentServerCertificate.Thumbprint == automaticStatus.ServerTlsThumbprint);
+                await automaticManager.StopAsync(CancellationToken.None);
+            }
+
             var failingIssuer = new TestCertificateIssuer(throwOnIssue: true);
             using (var failingManager = new PkiLifecycleManager(
                 options, initialization, failingIssuer, loggerFactory.CreateLogger<PkiLifecycleManager>()))
@@ -157,7 +178,7 @@ internal static class Program
     }
 
     private static X509Certificate2 CreateServerCertificate(
-        X509Certificate2 issuingCa, string subject)
+        X509Certificate2 issuingCa, string subject, int validityDays = 365)
     {
         using var key = RSA.Create(2048);
         var request = new CertificateRequest(
@@ -176,7 +197,7 @@ internal static class Program
         var generator = X509SignatureGenerator.CreateForRSA(issuerKey, RSASignaturePadding.Pkcs1);
         using var publicCertificate = request.Create(
             issuingCa.SubjectName, generator, DateTimeOffset.UtcNow.AddMinutes(-5),
-            DateTimeOffset.UtcNow.AddDays(365), RandomNumberGenerator.GetBytes(16));
+            DateTimeOffset.UtcNow.AddDays(validityDays), RandomNumberGenerator.GetBytes(16));
         return publicCertificate.CopyWithPrivateKey(key);
     }
 
