@@ -53,6 +53,13 @@
 - Добавлены CMake и PowerShell build/smoke scripts.
 - Добавлена документация архитектуры, API, протокола, сборки, безопасности, тестирования и Windows Server.
 
+## Unreleased - SQLite registry runtime validation and documentation
+
+- Документированы схема SQLite Registry, параметры конфигурации, WAL, foreign keys, транзакции и правила авторизации по реестру.
+- Добавлены требования Windows ACL для каталога базы, backup/restore WAL, ограничения локального размещения и отсутствие шифрования SQLite-файла на диске.
+- Зафиксирована локальная проверка: Release build без предупреждений, успешный запуск службы, создание базы, `PRAGMA integrity_check = ok`, три основные таблицы, внешний ключ и ожидаемые индексы, успешный health endpoint.
+- CRUD API, запись аудита через HTTP, конкурентная нагрузка, backup/restore и production ACL пока не подтверждены.
+
 ## Unreleased - persistent client registry foundation
 
 - Added a SQLite-backed persistent client registry with client, certificate metadata and administrative audit tables.
