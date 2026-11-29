@@ -237,7 +237,7 @@ public sealed class PkiBootstrapService
             throw new InvalidOperationException(
                 $"Certificate '{expectedSubject}' is bound to an unexpected CNG key. Expected key name '{expectedKeyName}'.");
 
-        if (!string.Equals(cngPrivateKey.Key.Provider.Provider, CngProviderName, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(cngPrivateKey.Key.Provider?.Provider, CngProviderName, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 $"Certificate '{expectedSubject}' is not stored by the Microsoft Software KSP.");
 
