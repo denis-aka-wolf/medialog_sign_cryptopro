@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
+using Medialog.SigningService;
 using Microsoft.AspNetCore.Authentication.Certificate;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
@@ -75,8 +76,8 @@ builder.Services
 
             var claims = new List<Claim>
             {
-                new(ClaimTypes.NameIdentifier, thumbprint),
-                new("client_thumbprint", thumbprint)
+                new Claim(ClaimTypes.NameIdentifier, thumbprint),
+                new Claim("client_thumbprint", thumbprint)
             };
 
             if (adminClients.Contains(thumbprint))
