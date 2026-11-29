@@ -536,6 +536,10 @@ app.MapPut("/api/v1/admin/clients/{clientId}/status", async (
     {
         return Results.BadRequest(new { error = exception.Message });
     }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 }).RequireAuthorization("Admin");
 
 app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
@@ -564,6 +568,10 @@ app.MapPut("/api/v1/admin/clients/{clientId}/roles", async (
     {
         return Results.BadRequest(new { error = exception.Message });
     }
+    catch (InvalidOperationException exception)
+    {
+        return Results.Conflict(new { error = exception.Message });
+    }
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/clients/{clientId}/certificates", async (
@@ -580,6 +588,27 @@ app.MapGet("/api/v1/admin/registry/audit", async (
 {
     var audit = await registryStore.ListAuditAsync(limit ?? 100, cancellationToken);
     return Results.Ok(audit);
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/registry/backup", async (CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var backup = await registryStore.CreateBackupAsync(cancellationToken);
+        await dailyLog.ServiceAsync("REGISTRY_BACKUP_CREATED", new
+        {
+            backup.CreatedUtc, backup.SizeBytes, backup.IntegrityCheck
+        }, cancellationToken);
+        return Results.Ok(backup);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("REGISTRY_BACKUP_FAILED",
+            exception.GetType().FullName ?? "Exception", cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "Client registry backup failed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/pki/lifecycle", () =>

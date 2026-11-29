@@ -30,6 +30,7 @@ public sealed class SigningServiceOptions
     public sealed class RegistryOptions
     {
         public string DatabasePath { get; set; } = "%ProgramData%/Medialog/SigningService/data/client-registry.db";
+        public string BackupDirectoryPath { get; set; } = "%ProgramData%/Medialog/SigningService/backups";
     }
 
     public sealed class FileLoggingOptions

@@ -296,7 +296,11 @@ try
     var bootstrapDatabasePath = Path.Combine(testRoot, "first-admin-registry.db");
     var bootstrapStore = new ClientRegistryStore(Options.Create(new SigningServiceOptions
     {
-        Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = bootstrapDatabasePath }
+        Registry = new SigningServiceOptions.RegistryOptions
+        {
+            DatabasePath = bootstrapDatabasePath,
+            BackupDirectoryPath = Path.Combine(testRoot, "backups")
+        }
     }));
     await bootstrapStore.InitializeAsync();
 

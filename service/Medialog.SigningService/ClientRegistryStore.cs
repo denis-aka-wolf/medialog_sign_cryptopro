@@ -754,6 +754,10 @@ public sealed class ClientRegistryStore
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
 
+        if (status != "Active")
+            await EnsureActiveAdministratorRemainsAsync(
+                connection, (SqliteTransaction)transaction, clientId, cancellationToken);
+
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
@@ -814,6 +818,10 @@ public sealed class ClientRegistryStore
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         var now = DateTimeOffset.UtcNow;
 
+        if (!normalizedRoles.Contains("Admin", StringComparer.Ordinal))
+            await EnsureActiveAdministratorRemainsAsync(
+                connection, (SqliteTransaction)transaction, clientId, cancellationToken);
+
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
         command.CommandText = """
@@ -834,6 +842,78 @@ public sealed class ClientRegistryStore
 
         await transaction.CommitAsync(cancellationToken);
         return changed == 1;
+    }
+
+    public async Task<RegistryBackupResult> CreateBackupAsync(
+        CancellationToken cancellationToken = default)
+    {
+        Directory.CreateDirectory(_backupDirectory);
+        var timestamp = DateTimeOffset.UtcNow;
+        var fileName = $"client-registry-{timestamp:yyyyMMdd-HHmmssfff}.db";
+        var backupPath = Path.Combine(_backupDirectory, fileName);
+        var backupConnectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = backupPath,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+            DefaultTimeout = 30
+        }.ToString();
+
+        try
+        {
+            await using var source = await OpenConnectionAsync(cancellationToken);
+            await using var destination = new SqliteConnection(backupConnectionString);
+            await destination.OpenAsync(cancellationToken);
+            source.BackupDatabase(destination);
+
+            await using var integrity = destination.CreateCommand();
+            integrity.CommandText = "PRAGMA integrity_check;";
+            var result = (string?)await integrity.ExecuteScalarAsync(cancellationToken);
+            if (!string.Equals(result, "ok", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    $"SQLite backup integrity check failed: {result ?? "no result"}.");
+
+            var info = new FileInfo(backupPath);
+            return new RegistryBackupResult(backupPath, info.Length, timestamp, "ok");
+        }
+        catch
+        {
+            try { if (File.Exists(backupPath)) File.Delete(backupPath); } catch { }
+            throw;
+        }
+    }
+
+    private static async Task EnsureActiveAdministratorRemainsAsync(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string clientId,
+        CancellationToken cancellationToken)
+    {
+        await using var target = connection.CreateCommand();
+        target.Transaction = transaction;
+        target.CommandText = """
+            SELECT COUNT(*) FROM Clients
+            WHERE ClientId = $clientId AND Status = 'Active'
+              AND RolesJson LIKE '%"Admin"%';
+            """;
+        target.Parameters.AddWithValue("$clientId", clientId);
+        if (Convert.ToInt32(
+            await target.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) == 0)
+            return;
+
+        await using var remaining = connection.CreateCommand();
+        remaining.Transaction = transaction;
+        remaining.CommandText = """
+            SELECT COUNT(*) FROM Clients
+            WHERE ClientId <> $clientId AND Status = 'Active'
+              AND RolesJson LIKE '%"Admin"%';
+            """;
+        remaining.Parameters.AddWithValue("$clientId", clientId);
+        var count = Convert.ToInt32(
+            await remaining.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+        if (count == 0)
+            throw new InvalidOperationException(
+                "The operation would leave the registry without an active administrator. Create or activate another administrator first.");
     }
 
     public async Task<IReadOnlyList<RegistryAuditEntry>> ListAuditAsync(
@@ -969,6 +1049,9 @@ public sealed record ClientCertificateAuthorization(
     string CertificateStatus,
     DateTimeOffset NotAfterUtc,
     bool IsActive);
+
+public sealed record RegistryBackupResult(
+    string FilePath, long SizeBytes, DateTimeOffset CreatedUtc, string IntegrityCheck);
 
 public sealed record RegistryAuditEntry(
     long AuditId,
