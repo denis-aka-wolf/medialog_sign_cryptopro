@@ -9,7 +9,7 @@
 - Клиентский сертификат запрашивается на TLS handshake; health endpoint допускает подключение без него, административные endpoint требуют mTLS.
 - Certificate Authentication с проверкой TLS-цепочки и последующей авторизацией по постоянному SQLite-реестру клиентов.
 - Роли и состояния клиентов хранятся в реестре; приостановленные и отозванные клиенты не допускаются.
-- Статические thumbprint allowlists сохранены только как временный bootstrap-доступ для первоначального администратора.
+- Первоначальный Admin создаётся отдельной локальной утилитой `Medialog.SigningService.AdminBootstrap`: CSR создаётся на машине администратора через Windows CNG, а bootstrap атомарно регистрирует первую Admin identity и её clientAuth-сертификат только при пустом реестре.
 - Проверка состояния Native Bridge и перечисление сертификатов через существующий Native Bridge EXE.
 - Отдельные JSONL журналы errors, interactions и service по каталогам год/месяц/день.
 - Ошибки логируются всегда. Interaction logging имеет отдельный runtime switch.
@@ -24,7 +24,7 @@
 - CryptoPro CSP и CryptoPro CAdES Runtime x64 для криптографических операций.
 - Native Bridge EXE, собранный из каталога native.
 - При первом запуске PKI bootstrap создаёт Root CA, Issuing CA и TLS-сертификат в CurrentUser\My учётной записи процесса.
-- Для административного доступа пока требуется клиентский сертификат, доверенный локальной Medialog CA, и его thumbprint в allowlist.
+- Для первоначального Admin используйте процедуру [First administrator bootstrap](Medialog.SigningService.AdminBootstrap/README.md). Она не требует заранее заполненных thumbprint allowlists.
 
 ## Конфигурация
 
@@ -38,7 +38,7 @@
 - SigningService:Bridge:ExecutablePath — путь к cryptopro_native_bridge.exe.
 - SigningService:Logging:RootPath — каталог логов.
 
-При первом запуске bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My, а публичные Root/Issuing сертификаты устанавливает в соответствующие хранилища CurrentUser. Пустой bootstrap allowlist не разрешает первоначальный административный доступ. После регистрации и выдачи сертификата авторизация выполняется по SQLite-реестру. Kestrel запрашивает клиентский сертификат, но допускает health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
+При первом запуске bootstrap создаёт сертификаты и сохраняет их в CurrentUser\\My, а публичные Root/Issuing сертификаты устанавливает в соответствующие хранилища CurrentUser. Пустой bootstrap allowlist не разрешает административный доступ сам по себе. Первоначальный Admin создаётся локальной утилитой из `service/Medialog.SigningService.AdminBootstrap`: она принимает CSR, подписывает его Medialog Issuing CA и атомарно создаёт первую Admin-запись вместе с сертификатом только если реестр пуст. После этого авторизация выполняется по SQLite-реестру. Kestrel запрашивает клиентский сертификат, но допускает health-запрос без сертификата; защищённые admin endpoints требуют mTLS и роль Admin.
 
 ## Сборка
 
