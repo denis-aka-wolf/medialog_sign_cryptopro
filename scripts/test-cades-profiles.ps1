@@ -9,6 +9,10 @@ param(
     [string]$TspUrl = '',
 
     [Parameter(Mandatory = $false)]
+    [ValidateRange(10, 1800)]
+    [int]$TimeoutSeconds = 180,
+
+    [Parameter(Mandatory = $false)]
     [switch]$RequireAll
 )
 
@@ -37,9 +41,9 @@ function Invoke-Bridge([hashtable]$Request) {
     $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.StandardInputEncoding = New-Object System.Text.UTF8Encoding($false)
-    $startInfo.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
-    $startInfo.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
+    $startInfo.StandardInputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $startInfo.StandardOutputEncoding = [System.Text.UTF8Encoding]::new($false)
+    $startInfo.StandardErrorEncoding = [System.Text.UTF8Encoding]::new($false)
 
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $startInfo
@@ -47,13 +51,20 @@ function Invoke-Bridge([hashtable]$Request) {
         throw 'Unable to start Native Bridge.'
     }
 
+    $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+    $stderrTask = $process.StandardError.ReadToEndAsync()
+
     $json = $Request | ConvertTo-Json -Compress -Depth 10
     $process.StandardInput.WriteLine($json)
     $process.StandardInput.Close()
 
-    $stdout = $process.StandardOutput.ReadToEnd()
-    $stderr = $process.StandardError.ReadToEnd()
-    $process.WaitForExit()
+    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
+        try { $process.Kill() } catch { }
+        throw "Native Bridge timed out after $TimeoutSeconds seconds."
+    }
+
+    $stdout = $stdoutTask.Result
+    $stderr = $stderrTask.Result
 
     if ([string]::IsNullOrWhiteSpace($stdout)) {
         throw "Bridge returned empty stdout. ExitCode=$($process.ExitCode); stderr=$stderr"
