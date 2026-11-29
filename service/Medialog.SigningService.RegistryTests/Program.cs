@@ -266,6 +266,64 @@ try
     Check("audit entries have actor and target", audit.All(item => !string.IsNullOrWhiteSpace(item.Actor) && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
 
+    var bootstrapDatabasePath = Path.Combine(testRoot, "first-admin-registry.db");
+    var bootstrapStore = new ClientRegistryStore(Options.Create(new SigningServiceOptions
+    {
+        Registry = new SigningServiceOptions.RegistryOptions { DatabasePath = bootstrapDatabasePath }
+    }));
+    await bootstrapStore.InitializeAsync();
+
+    using (var bootstrapCaKey = RSA.Create(3072))
+    {
+        var bootstrapCaRequest = new CertificateRequest(
+            "CN=Medialog Bootstrap Test CA", bootstrapCaKey,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        bootstrapCaRequest.CertificateExtensions.Add(
+            new X509BasicConstraintsExtension(true, true, 0, true));
+        bootstrapCaRequest.CertificateExtensions.Add(
+            new X509KeyUsageExtension(
+                X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign, true));
+        using var bootstrapCa = bootstrapCaRequest.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(60));
+        var bootstrapIssuer = new ClientCertificateIssuer(bootstrapCa, bootstrapCa);
+
+        using var adminKey = RSA.Create(3072);
+        var adminRequest = new CertificateRequest(
+            "CN=Local Bootstrap Administrator", adminKey,
+            HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var adminCsr = adminRequest.CreateSigningRequestPem();
+        var adminClientId = Guid.NewGuid().ToString("N");
+        using var adminCertificate = bootstrapIssuer.IssueClientCertificate(adminClientId, adminCsr);
+
+        await bootstrapStore.BootstrapFirstAdministratorAsync(
+            adminClientId, "First Administrator",
+            adminCertificate.Thumbprint ?? string.Empty,
+            adminCertificate.SerialNumber, adminCertificate.Subject, adminCertificate.Issuer,
+            new DateTimeOffset(adminCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(adminCertificate.NotAfter.ToUniversalTime()));
+
+        var bootstrappedClients = await bootstrapStore.ListClientsAsync();
+        var bootstrappedAuthorization = await bootstrapStore.FindCertificateAsync(
+            adminCertificate.Thumbprint ?? string.Empty);
+        Check("first administrator bootstrap creates Admin client and registers certificate",
+            bootstrappedClients.Count == 1 &&
+            bootstrappedClients[0].ClientId == adminClientId &&
+            bootstrappedClients[0].Roles.Contains("Admin") &&
+            bootstrappedAuthorization is { IsActive: true });
+
+        await CheckThrows<InvalidOperationException>(
+            "first administrator bootstrap is permanently closed after first client",
+            () => bootstrapStore.BootstrapFirstAdministratorAsync(
+                Guid.NewGuid().ToString("N"), "Second Administrator",
+                adminCertificate.Thumbprint ?? string.Empty,
+                adminCertificate.SerialNumber, adminCertificate.Subject, adminCertificate.Issuer,
+                new DateTimeOffset(adminCertificate.NotBefore.ToUniversalTime()),
+                new DateTimeOffset(adminCertificate.NotAfter.ToUniversalTime())));
+
+        Check("rejected second bootstrap does not add another administrator",
+            (await bootstrapStore.ListClientsAsync()).Count == 1);
+    }
+
     Console.WriteLine();
     Console.WriteLine($"Registry test result: {passed} passed, {failed} failed.");
     Console.WriteLine($"Isolated database: {databasePath}");
