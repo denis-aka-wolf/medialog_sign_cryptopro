@@ -19,6 +19,7 @@ internal static class Program
         using var initialServer = CreateServerCertificate(issuingCa, "CN=Medialog Signing Service");
         var initialization = new PkiInitializationResult(
             rootCa, issuingCa, initialServer, false, false, false);
+        X509Certificate2? rotatedCertificate = null;
 
         try
         {
@@ -26,7 +27,6 @@ internal static class Program
             var options = CreateOptions(statePath);
 
             var issuer = new TestCertificateIssuer();
-            X509Certificate2? rotatedCertificate = null;
             using (var manager = new PkiLifecycleManager(
                 options, initialization, issuer, loggerFactory.CreateLogger<PkiLifecycleManager>()))
             {
