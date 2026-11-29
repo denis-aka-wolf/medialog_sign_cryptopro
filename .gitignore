@@ -5,6 +5,8 @@
 .vscode/settings.json
 
 /test-data/
+/artifacts/
+/admin-bootstrap/
 
 **/bin/
 **/obj/
