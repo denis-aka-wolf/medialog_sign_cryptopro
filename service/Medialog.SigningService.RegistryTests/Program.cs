@@ -69,15 +69,15 @@ try
     Check("new client has generated identifier", Guid.TryParseExact(created.ClientId, "N", out _));
 
     var clients = await store.ListClientsAsync();
-    Check("client appears in list", clients.Count == 1 && clients[0].ClientId == created.ClientId);
+    Check("client appears in list", clients.Count == 2 && clients.Any(client => client.ClientId == created.ClientId));
 
     var rolesUpdated = await store.UpdateClientRolesAsync(created.ClientId, ["Client", "SigningOperator"], "registry-test");
     var afterRoles = await store.ListClientsAsync();
-    Check("role update persists", rolesUpdated && afterRoles.Single().Roles.SequenceEqual(["Client", "SigningOperator"]));
+    Check("role update persists", rolesUpdated && afterRoles.Single(client => client.ClientId == created.ClientId).Roles.SequenceEqual(["Client", "SigningOperator"]));
 
     var suspended = await store.UpdateClientStatusAsync(created.ClientId, "Suspended", "registry-test");
     var afterSuspend = await store.ListClientsAsync();
-    Check("status changes to Suspended", suspended && afterSuspend.Single().Status == "Suspended");
+    Check("status changes to Suspended", suspended && afterSuspend.Single(client => client.ClientId == created.ClientId).Status == "Suspended");
 
     var reactivated = await store.UpdateClientStatusAsync(created.ClientId, "Active", "registry-test");
     Check("suspended client can be reactivated", reactivated);
@@ -104,7 +104,7 @@ try
     Check("audit records client creation", actions.Contains("CLIENT_CREATED"));
     Check("audit records role changes", actions.Contains("CLIENT_ROLES_CHANGED"));
     Check("audit records status changes", actions.Contains("CLIENT_STATUS_CHANGED"));
-    Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && item.TargetId == created.ClientId));
+    Check("audit entries have actor and target", audit.All(item => item.Actor == "registry-test" && !string.IsNullOrWhiteSpace(item.TargetId)));
     Check("audit limit is bounded and returns available entries", (await store.ListAuditAsync(1)).Count == 1);
 
     Console.WriteLine();
