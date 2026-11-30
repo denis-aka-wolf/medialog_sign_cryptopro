@@ -1,6 +1,6 @@
-#define RepoRoot AddBackslash(SourcePath) + "..\\.."
+#define RepoRoot AddBackslash(SourcePath) + "..\.."
 #ifndef ClientPayloadDir
-  #define ClientPayloadDir RepoRoot + "artifacts\\installer-staging\\Client\\Application"
+  #define ClientPayloadDir RepoRoot + "artifacts\installer-staging\Client\Application"
 #endif
 #define AppId "{{A4F5C4E1-86E7-4C51-9A2D-6B28A90B82F1}}"
 #define AppName "Medialog Sign CryptoPro"
@@ -22,9 +22,9 @@ ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
 WizardResizable=yes
 WizardSizePercent=100
-SetupIconFile={#RepoRoot}client\\windows\\runner\\resources\\app_icon.ico
-UninstallDisplayIcon={app}\\medialog_signing_client.exe
-OutputDir={#RepoRoot}artifacts\\installer-staging\\Installers\\Client
+SetupIconFile={#RepoRoot}client\windows\runner\resources\app_icon.ico
+UninstallDisplayIcon={app}\medialog_signing_client.exe
+OutputDir={#RepoRoot}artifacts\installer-staging\Installers\Client
 OutputBaseFilename=Medialog-Client-Setup
 Compression=lzma2
 SolidCompression=yes
@@ -37,30 +37,30 @@ VersionInfoProductName=Medialog Sign CryptoPro
 VersionInfoProductVersion={#AppVersion}
 
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные параметры:"; Flags: unchecked
 
 [Files]
-Source: "{#ClientPayloadDir}\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ClientPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\\Medialog Sign"; Filename: "{app}\\medialog_signing_client.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\\Medialog Sign"; Filename: "{app}\\medialog_signing_client.exe"; WorkingDir: "{app}"; Tasks: desktopicon
-Name: "{group}\\Удалить Medialog Sign"; Filename: "{uninstallexe}"
-Name: "{group}\\Удалить Medialog Sign вместе с настройками"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
+Name: "{group}\Medialog Sign"; Filename: "{app}\medialog_signing_client.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\Medialog Sign"; Filename: "{app}\medialog_signing_client.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\Удалить Medialog Sign"; Filename: "{uninstallexe}"
+Name: "{group}\Удалить Medialog Sign вместе с настройками"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
 
 [Run]
-Filename: "{app}\\medialog_signing_client.exe"; Description: "Запустить Medialog Sign"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\medialog_signing_client.exe"; Description: "Запустить Medialog Sign"; Flags: postinstall nowait skipifsilent
 
 [Code]
 function GetDefaultDir(Param: string): string;
 begin
   if IsAdminInstallMode then
-    Result := ExpandConstant('{autopf}\\Medialog\\SigningClient')
+    Result := ExpandConstant('{autopf}\Medialog\SigningClient')
   else
-    Result := ExpandConstant('{localappdata}\\Programs\\Medialog\\SigningClient');
+    Result := ExpandConstant('{localappdata}\Programs\Medialog\SigningClient');
 end;
 
 function InitializeUninstall(): Boolean;
@@ -79,7 +79,7 @@ var
 begin
   if (CurUninstallStep = usPostUninstall) and (Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0) then
   begin
-    UserDataDir := ExpandConstant('{userappdata}\\Medialog\\SigningClient');
+    UserDataDir := ExpandConstant('{userappdata}\Medialog\SigningClient');
     if DirExists(UserDataDir) then
       DelTree(UserDataDir, True, True, True);
   end;
