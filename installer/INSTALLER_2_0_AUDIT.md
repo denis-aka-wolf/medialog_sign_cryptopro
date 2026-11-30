@@ -26,6 +26,19 @@
 - The server's ProgramData holds SQLite registry, PKI lifecycle state, logs, backups and the retained server appsettings.json copy. Ordinary uninstall and upgrades must preserve it; reinstall restores the configuration and merges new defaults. Full removal must be a separate explicit action.
 - The server executable is self-contained .NET 10, but Native Bridge is a separate native executable and the build script attempts to copy MSVC runtime DLLs when available.
 
+## Current implementation snapshot
+
+The Inno branch now contains:
+- Client and server Inno Setup 6 scripts with Russian wizard pages, Medialog-branded side/header artwork, setup/uninstall logging and stable AppIds.
+- Client per-user/per-machine scope, migration of the old WinForms uninstall record, normal removal and explicit settings cleanup.
+- Server network settings prefilled from an existing `appsettings.json`; existing configuration is preserved and merged with new defaults instead of being overwritten on upgrade.
+- Server helper packaged as a self-contained .NET 10 executable. It preserves the existing service identity during upgrades, grants/checks service-logon rights, prompts for a password only on first install or when the stored credentials fail, applies ACLs by SID, manages the firewall rule and waits for HTTPS health.
+- A machine-level Native Bridge preflight that checks CAdES Runtime loading and the presence of CryptoPro CSP providers. This runs as the elevated installer identity, not the service identity.
+- Normal server uninstall preserves ProgramData and copies `appsettings.json` there for reinstall. Full uninstall removes ProgramData after explicit confirmation.
+- Release orchestration now stages client/server payloads and compiles Inno packages rather than building the old WinForms setup executables.
+
+**Not yet accepted:** The helper and Inno scripts have not yet been compiled on a Windows runner in this environment. The GitHub Actions run records show no runner allocation (`runner_id=0`, no steps/logs). A Windows runner or local Windows build is required. Target-VM install/upgrade/uninstall tests, service-identity CryptoPro tests, real sign/verify, rollback behavior and Authenticode signing remain release gates.
+
 ## Installer 2.0 design
 
 ### Shared principles
