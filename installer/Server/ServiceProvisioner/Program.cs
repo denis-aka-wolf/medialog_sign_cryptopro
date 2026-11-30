@@ -56,6 +56,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
+            try { WriteLog($"ERROR {ex.GetType().Name}: {ex.Message}"); } catch { }
             MessageBox.Show(ex.Message, "Medialog Sign: ошибка настройки службы",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
@@ -114,8 +115,9 @@ internal static class Program
             throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
 
         var sid = ResolveSid(account);
+        ValidateCredentials(account, password, 2);
         EnsureServiceLogonRight(sid);
-        ValidateServiceCredentials(account, password);
+        ValidateCredentials(account, password, 5);
 
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
@@ -124,8 +126,7 @@ internal static class Program
         ApplyAcl(DataRoot, sid, "(OI)(CI)M");
         ApplyAcl(root, sid, "(OI)(CI)RX");
 
-        DeleteExistingServiceIfPresent();
-        CreateAndStartService(serviceExe, account, password);
+        CreateOrUpdateAndStartService(serviceExe, account, password);
         ConfigureFirewall(port);
         WaitForHealth(bindAddress, port);
         WriteLog($"Service started and HTTPS health check passed. Identity={account}; endpoint={advertised}:{port}.");
@@ -173,7 +174,7 @@ internal static class Program
         }
     }
 
-    private static void ValidateServiceCredentials(string account, SecureString password)
+    private static void ValidateCredentials(string account, SecureString password, int logonType)
     {
         string domain;
         string user;
@@ -194,11 +195,11 @@ internal static class Program
         var passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
         try
         {
-            if (!Native.LogonUser(user, domain, passwordPtr, 5, 0, out var token))
+            if (!Native.LogonUser(user, domain, passwordPtr, logonType, 0, out var token))
             {
                 var error = Marshal.GetLastWin32Error();
                 var explanation = error == 1385
-                    ? "Учетной записи запрещён тип входа «служба». Проверьте локальную и доменную политики «Вход в качестве службы» и «Запретить вход в качестве службы»."
+                    ? "Учетной записи запрещён этот тип входа. Проверьте локальную и доменную политики «Вход в качестве службы» и «Запретить вход в качестве службы»."
                     : error == 1326
                         ? "Windows отклонила имя пользователя или пароль."
                         : new Win32Exception(error).Message;
@@ -277,22 +278,7 @@ internal static class Program
             throw new InvalidOperationException($"Не удалось назначить разрешения для «{directory}». Код icacls: {result.ExitCode}.");
     }
 
-    private static void DeleteExistingServiceIfPresent()
-    {
-        var query = RunProcess("sc.exe", $"query {ServiceName}");
-        if (query.ExitCode != 0) return;
-        StopService();
-        var delete = RunProcess("sc.exe", $"delete {ServiceName}");
-        if (delete.ExitCode != 0) throw new InvalidOperationException("Не удалось удалить прежнюю регистрацию службы перед обновлением.");
-        for (var i = 0; i < 20; i++)
-        {
-            if (RunProcess("sc.exe", $"query {ServiceName}").ExitCode != 0) return;
-            Thread.Sleep(250);
-        }
-        throw new InvalidOperationException("Windows не освободила регистрацию старой службы. Перезагрузите компьютер и повторите обновление.");
-    }
-
-    private static void CreateAndStartService(string exe, string account, SecureString password)
+    private static void CreateOrUpdateAndStartService(string exe, string account, SecureString password)
     {
         var manager = Native.OpenSCManager(null, null, 0x0002);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
@@ -301,10 +287,22 @@ internal static class Program
         try
         {
             passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
-            service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
-                0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, account, passwordPtr);
-            if (service == IntPtr.Zero)
-                throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу Windows.");
+            service = Native.OpenService(manager, ServiceName, 0xF01FF);
+            if (service != IntPtr.Zero)
+            {
+                StopService();
+                if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
+                    $"\\"{exe}\\"", null, IntPtr.Zero, null, account, passwordPtr, ServiceDisplayName))
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
+            }
+            else
+            {
+                service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
+                    0x10, 0x2, 0x1, $"\\"{exe}\\"", null, IntPtr.Zero, null, account, passwordPtr);
+                if (service == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу Windows.");
+            }
+
             if (!Native.StartService(service, 0, IntPtr.Zero))
             {
                 var error = Marshal.GetLastWin32Error();
@@ -433,7 +431,15 @@ internal static class Program
     {
         private readonly TextBox _account;
         private readonly TextBox _password;
-        public SecureString Password => ToSecureString(_password.Text);
+        public SecureString Password
+        {
+            get
+            {
+                var value = ToSecureString(_password.Text);
+                _password.Clear();
+                return value;
+            }
+        }
 
         public CredentialForm(string account)
         {
@@ -510,6 +516,12 @@ internal static class Program
         internal static extern bool CloseHandle(IntPtr handle);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType,
+            uint errorControl, string binaryPath, string? loadGroup, IntPtr tagId, string? dependencies,
+            string serviceStartName, IntPtr password, string displayName);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr CreateService(IntPtr manager, string name, string display, uint access,
             uint serviceType, uint startType, uint errorControl, string binaryPath, string? loadGroup,
