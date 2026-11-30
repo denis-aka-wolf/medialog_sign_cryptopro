@@ -37,6 +37,11 @@ internal static class ServerInstaller
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Запустите Server Setup с правами администратора.");
+        if (string.IsNullOrWhiteSpace(account) || account.Length > 256 || !System.Text.RegularExpressions.Regex.IsMatch(account, @"^[A-Za-z0-9._\\@-]+$") ||
+            account.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals("NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Укажите допустимую отдельную Windows-учётную запись. LocalSystem запрещён.", nameof(account));
 
         var payload = typeof(ServerInstaller).Assembly.GetManifestResourceStream("ServerPayload.zip")
             ?? throw new InvalidOperationException("Серверный payload не встроен. Пересоберите release artifacts.");
