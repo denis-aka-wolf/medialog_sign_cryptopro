@@ -62,6 +62,7 @@ The wizard collects:
 
 The service helper:
 - preserves the registered service identity during upgrades and repairs; it only asks for the password on first install or if Windows rejects the stored service credentials;
+- runs Native Bridge `status` as a machine-level preflight and checks that CAdES Runtime and at least one CryptoPro CSP provider are present;
 - validates the account SID;
 - assigns and checks \`SeServiceLogonRight\`;
 - detects a direct \`SeDenyServiceLogonRight\` assignment;
@@ -70,7 +71,7 @@ The service helper:
 - configures the service and the product-owned firewall rule;
 - starts the service and waits for HTTPS \`/api/v1/health\`.
 
-A successful health check means the ASP.NET Core service started and answered HTTPS. It does **not** prove that CryptoPro CSP, CAdES Runtime, private-key containers or actual signing work under the service identity. That requires a separate diagnostic and test-signature acceptance step.
+A successful machine-level Bridge preflight confirms that CAdES Runtime and a CryptoPro CSP provider are installed for the elevated installer context. A successful health check means the ASP.NET Core service started and answered HTTPS. Neither proves that the service identity can access its CurrentUser certificate store/private-key containers or perform an actual signature. That requires a separate diagnostic and test-signature acceptance step.
 
 ## Uninstall and data retention
 
