@@ -286,7 +286,12 @@ internal static class Program
     private static void ExportSettings(string installRoot, string outputPath)
     {
         var configPath = Path.Combine(Path.GetFullPath(installRoot), "appsettings.json");
-        if (!File.Exists(configPath)) return;
+        if (!File.Exists(configPath))
+        {
+            var retainedConfig = Path.Combine(DataRoot, "configuration", "appsettings.json");
+            if (File.Exists(retainedConfig)) configPath = retainedConfig;
+            else return;
+        }
 
         var config = JsonNode.Parse(File.ReadAllText(configPath))?.AsObject()
             ?? throw new InvalidDataException("Не удалось прочитать текущую конфигурацию сервера.");
@@ -730,7 +735,7 @@ internal static class Program
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
             var ok = new Button
             {
-                Text = "Продолжить", DialogResult = DialogResult.OK, AutoSize = true,
+                Text = "Продолжить", AutoSize = true,
                 BackColor = Color.FromArgb(18, 110, 210), ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat, Padding = new Padding(12, 4, 12, 4)
             };
@@ -743,7 +748,16 @@ internal static class Program
             layout.Controls.Add(buttons, 0, 3); layout.SetColumnSpan(buttons, 2);
             Controls.Add(layout);
             AcceptButton = ok; CancelButton = cancel;
-            ok.Click += (_, _) => { if (_password.Text.Length == 0) { MessageBox.Show(this, "Введите пароль учётной записи.", "Medialog Sign", MessageBoxButtons.OK, MessageBoxIcon.Warning); DialogResult = DialogResult.None; } };
+            ok.Click += (_, _) =>
+            {
+                if (_password.Text.Length == 0)
+                    MessageBox.Show(this, "Введите пароль учётной записи.", "Medialog Sign", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                else
+                {
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
+            };
         }
 
         private static SecureString ToSecureString(string value)
