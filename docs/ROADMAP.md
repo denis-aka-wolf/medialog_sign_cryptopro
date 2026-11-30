@@ -1,8 +1,8 @@
-# Roadmap: Medialog CryptoPro Signing Service
+# План развития службы подписания Medialog CryptoPro
 
 > Цель: завершённый самостоятельный Windows-продукт с CryptoPro CAdES, Windows Service, HTTPS/mTLS, PKI enrollment, прикладной подписью/шифрованием сообщений, административной Flutter-панелью, логами, установщиком и приёмочными тестами.
 >
-> Интеграцию НетрИки и Medialog не начинаем, пока этот репозиторий не пройдёт release acceptance.
+> Интеграцию НетрИки и Medialog не начинаем, пока этот репозиторий не пройдёт приёмочные испытания выпуска.
 
 ## Подтверждённое состояние на 29.11.2026
 
@@ -23,24 +23,24 @@
 - [x] Первичный Windows CNG bootstrap Medialog Root CA, Issuing CA и server TLS certificate.
 - [x] Автоматическая установка публичных Root/Issuing сертификатов в CurrentUser trust stores.
 - [x] Kestrel использует TLS-сертификат, выпущенный Medialog PKI; ручной thumbprint удалён.
-- [x] Health endpoint возвращает публичные отпечатки PKI и server certificate.
+- [x] Метод проверки доступности возвращает публичные отпечатки PKI и server certificate.
 - [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
 - [x] Усиленная проверка цепочки, ролей сертификатов, SAN и соответствия CNG private keys.
 
-### SQLite Registry, certificate lifecycle и enrollment primitives: 44/44 isolated integration checks passed locally (2026-11-29). Signing Service Release build passed. First Admin bootstrap implementation added; local build/test pending.
+### SQLite Registry, certificate lifecycle и enrollment primitives: 44 из 44 изолированных интеграционных проверок пройдены локально (2026-11-29). Выпускная сборка службы подписания прошла успешно. First Admin bootstrap implementation added; local build/test pending.
 
-- [x] Release-сборка Signing Service прошла без предупреждений и ошибок после обновления SQLitePCLRaw; повторная сборка после добавления HTTPS enrollment также прошла без предупреждений и ошибок (2026-11-29).
+- [x] Release-сборка служба подписания прошла без предупреждений и ошибок после обновления SQLitePCLRaw; повторная сборка после добавления HTTPS enrollment также прошла без предупреждений и ошибок (2026-11-29).
 - [x] Служба запустилась в Production и слушает HTTPS на порту 8443.
 - [x] SQLite-файл создан в `%ProgramData%\\Medialog\\SigningService\\data\\client-registry.db`.
 - [x] `PRAGMA integrity_check` вернул `ok`.
 - [x] Подтверждены таблицы Clients, ClientCertificates и RegistryAudit, внешний ключ ClientCertificates.ClientId → Clients.ClientId и ожидаемые индексы.
-- [x] Health endpoint вернул `status=ok`, `pki.initialized=True`.
+- [x] Метод проверки доступности вернул `status=ok`, `pki.initialized=True`.
 - [x] Изолированный C# integration harness: 44 проверки реальных ClientRegistryStore и ClientCertificateIssuer пройдены, включая CSR proof-of-possession, ограничения CSR, приглашения, ротацию/одноразовое потребление токена, регистрацию/отзыв сертификатов и аудит.
 - [x] Release-сборка `Medialog.SigningService.csproj` после подключения HTTPS enrollment прошла локально без предупреждений и ошибок.
 - [ ] Полный HTTP end-to-end тест через Kestrel: Admin mTLS → создание приглашения → HTTPS CSR enrollment → получение клиентского сертификата.
 - [ ] Локально собрать и протестировать отдельную утилиту First Admin Bootstrap, включая запрет повторной инициализации при непустом реестре.
 
-Проверки 44/44 подтверждают внутреннюю логику реестра, issuer и lifecycle enrollment, но не прохождение HTTP-маршрутов через Kestrel. CRUD API, запись audit events через HTTP, параллельная нагрузка и backup/restore ещё не проверены. CRL/OCSP и production ACL/backup остаются незавершёнными. Не использовать в production.
+Проверки 44/44 подтверждают внутреннюю логику реестра, issuer и lifecycle enrollment, но не прохождение HTTP-маршрутов через Kestrel. CRUD API, запись audit events через HTTP, параллельная нагрузка и резервное копирование и восстановление ещё не проверены. CRL/OCSP и производственной эксплуатации ACL/backup остаются незавершёнными. Не использовать в производственной эксплуатации.
 
 ### Реализовано в исходниках, но не считается подтверждённым
 
@@ -52,20 +52,20 @@
 - [x] Извлечение signature timestamp field.
 - [x] JSON process-per-request Native Bridge.
 
-Реализация в исходниках не доказывает успешную компиляцию конкретного изменения, корректность артефакта или production readiness.
+Реализация в исходниках не доказывает успешную компиляцию конкретного изменения, корректность артефакта или производственной эксплуатации readiness.
 
 ## Общая последовательность работ
 
 1. Завершить криптографическое ядро и профили CAdES.
 2. Завершить проверку PKI, trust, revocation и timestamp.
 3. Укрепить Native Bridge и выделить стабильный Crypto Engine API.
-4. Реализовать долгоживущий Signing Service и сетевой API.
+4. Реализовать долгоживущий служба подписания и сетевой API.
 5. Реализовать Windows Service hosting под заданной identity.
 6. Реализовать внутреннюю PKI, CSR enrollment, renewal и revocation.
 7. Реализовать mTLS и прикладную подпись/шифрование сообщений.
 8. Реализовать дневное логирование и аудит.
 9. Реализовать административную Flutter-панель.
-10. Реализовать installer, security review и release acceptance.
+10. Реализовать installer, security review и приёмочные испытания выпуска.
 
 ## Этап 1. Завершить CAdES engine
 
@@ -119,7 +119,7 @@
 
 **Выход этапа:** стабильный Crypto Engine, который может вызываться из долгоживущего Service Host.
 
-## Этап 4. Signing Service API
+## Этап 4. служба подписания API
 
 - [ ] Долгоживущий service host вместо запуска EXE на каждую операцию.
 - [ ] Versioned HTTP/JSON API.
@@ -173,7 +173,7 @@
 - [ ] Запрет произвольной выдачи EKU/SAN и самоназначения ролей.
 - [ ] Тесты поддельного CA, чужого сертификата, отозванного сертификата, истечения срока и повторной регистрации.
 - [x] Локально прогнать расширенные тесты enrollment invitation lifecycle: 44/44 passed (2026-11-29).
-- [x] Собрать Signing Service после подключения HTTP workflow: Release build passed, 0 warnings, 0 errors (2026-11-29).
+- [x] Собрать служба подписания после подключения HTTP workflow: Release build passed, 0 warnings, 0 errors (2026-11-29).
 - [ ] Выполнить HTTP end-to-end проверку Admin invitation и public CSR enrollment через реальный Kestrel listener.
 
 **Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Клиент генерирует собственный закрытый ключ локально, CryptoPro на клиенте не требуется, private keys никогда не передаются по сети.
@@ -225,7 +225,7 @@
 
 **Выход этапа:** администратор управляет жизненным циклом службы и клиентских сертификатов без ручного редактирования конфигурации.
 
-## Этап 10. Installer и production acceptance
+## Этап 10. Installer и производственной эксплуатации acceptance
 
 - [ ] Windows Service install/upgrade/uninstall tests.
 - [ ] Integration runner с установленными CryptoPro CSP и CAdES Runtime.
@@ -242,4 +242,4 @@
 
 Репозиторий считается завершённым только когда все этапы 1–10 прошли проверки. Нельзя объявлять готовность по наличию кода или документации. Реальные CryptoPro операции, Windows Service identity, PKI enrollment, mTLS, message protection и логи должны быть проверены на целевой Windows конфигурации.
 
-Модуль НетрИки разрабатывается только после прохождения этого release gate.
+Модуль НетрИки разрабатывается только после прохождения этого критерии выпуска.
