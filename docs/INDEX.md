@@ -1,37 +1,65 @@
 # Документация Medialog Sign CryptoPro
 
-Документация CryptoPro Native Bridge и Signing Service. Для обзора архитектуры и реализации используйте следующие документы.
+Документация Native Bridge, Signing Service API, Windows-клиента и установщиков. Для быстрого входа выберите роль и нужный сценарий.
+
+## С чего начать
+
+| Роль | Документ | Для чего |
+|---|---|---|
+| Разработчик интеграции | [API_REFERENCE.md](API_REFERENCE.md) | Все HTTP методы, auth, payloads, ответы и ограничения |
+| Пользователь/оператор клиента | [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Подключение Flutter-клиента, mTLS и диагностика |
+| Системный администратор | [WINDOWS_INSTALLERS.md](WINDOWS_INSTALLERS.md) | Сборка, установка сервера/клиента и acceptance |
+| Архитектор/разработчик | [ARCHITECTURE.md](ARCHITECTURE.md) | Компоненты, границы безопасности и потоки |
+| Криптографический разработчик | [CADES_IMPLEMENTATION_SPEC.md](CADES_IMPLEMENTATION_SPEC.md) | Спецификация реализации CAdES |
 
 ## Архитектура и реализация
 
 | Документ | Содержание |
 |---|---|
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Целевая архитектура Signing Service |
-| [SERVICE_SECURITY_DESIGN.md](SERVICE_SECURITY_DESIGN.md) | PKI, mTLS, прикладная защита сообщений, выпуск сертификатов, логи и admin UI |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура Signing Service |
+| [SERVICE_SECURITY_DESIGN.md](SERVICE_SECURITY_DESIGN.md) | PKI, mTLS, выпуск сертификатов, журналы и admin surface |
 | [BRIDGE_PROTOCOL.md](BRIDGE_PROTOCOL.md) | JSON-протокол Native Bridge |
-| [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md) | Практика: сертификаты, CAdES-BES, проверка и негативный тест |
+| [API_REFERENCE.md](API_REFERENCE.md) | Полный HTTP API reference |
 | [CADES_API.md](CADES_API.md) | CAdES API и управление памятью |
 | [CADES_PROFILES.md](CADES_PROFILES.md) | Профили BES, T и X Long Type 1 |
 | [CADES_IMPLEMENTATION_SPEC.md](CADES_IMPLEMENTATION_SPEC.md) | Техническая спецификация реализации |
 | [ROADMAP.md](ROADMAP.md) | План разработки |
 
+## Клиент
+
+| Документ | Содержание |
+|---|---|
+| [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Flutter Windows client, API Console, mTLS и диагностика |
+| [API_REFERENCE.md](API_REFERENCE.md) | Методы, которые вызывает клиент |
+
 ## Сборка, тестирование и эксплуатация
 
 | Документ | Содержание |
 |---|---|
-| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Сборка и установка SDK/Runtime |
+| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Сборка Native Bridge, сервиса и SDK/Runtime |
+| [WINDOWS_INSTALLERS.md](WINDOWS_INSTALLERS.md) | Server Setup и Client Setup, параметры и ограничения |
 | [TESTING.md](TESTING.md) | План тестирования и подтверждённые результаты |
+| [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md) | Практический CAdES-BES sign/verify и negative test |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Диагностика |
 | [SECURITY.md](SECURITY.md) | Безопасность ключей, PIN, PKI и протокола |
-| [WINDOWS_SERVER.md](WINDOWS_SERVER.md) | Windows Service, Session 0, service identity и администрирование |
+| [WINDOWS_SERVER.md](WINDOWS_SERVER.md) | Windows Service, Session 0 и service identity |
 | [COMPATIBILITY_MATRIX.md](COMPATIBILITY_MATRIX.md) | Матрица совместимости |
 | [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) | Контрольный список выпуска |
 | [CHANGELOG.md](CHANGELOG.md) | История изменений |
 
+## Компонентные README
+
+- [Signing Service](../service/README.md)
+- [Flutter Client](../client/README.md)
+- [Installer workspace](../installer/README.md)
+- [Server Setup](../installer/Server/README.md)
+- [Client Setup](../installer/Client/README.md)
+- [First administrator bootstrap](../service/Medialog.SigningService.AdminBootstrap/README.md)
+
 ## SDK reference
 
-Официальные материалы CryptoPro SDK находятся в каталоге docs/pki_sdk_docs. При расхождениях приоритет имеет документация SDK той версии, которая используется при сборке.
+Официальные материалы CryptoPro SDK находятся в docs/pki_sdk_docs. При расхождениях приоритет имеет документация установленной версии SDK.
 
-## Статусы
+## Статусы документации
 
-Документы различают проектируемое поведение, реализацию в исходниках, успешную сборку и поведение, подтверждённое интеграционным тестом. Наличие функции в коде само по себе не означает production readiness.
+Документы должны различать проектируемое поведение, реализацию в исходниках, успешную сборку и поведение, подтверждённое интеграционным тестом. Наличие функции в коде само по себе не означает production readiness. Текущие ограничения и статус приёмки явно отмечены в руководствах клиента и установщиков.
