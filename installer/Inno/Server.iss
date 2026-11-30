@@ -102,8 +102,11 @@ begin
   SettingsPath := ExpandConstant('{tmp}\Medialog.ServerSetup.ini');
   ExportParams := '--export-settings --install-root "' + ExpandConstant('{app}') +
     '" --output "' + SettingsPath + '"';
-  if Exec(TempHelperPath, ExportParams, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) and
-     (ResultCode = 0) and FileExists(SettingsPath) then
+  if not Exec(TempHelperPath, ExportParams, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    RaiseException('Не удалось прочитать существующую конфигурацию сервера.');
+  if ResultCode <> 0 then
+    RaiseException('Не удалось безопасно прочитать существующую конфигурацию. Установка остановлена, чтобы не перезаписать настройки.');
+  if FileExists(SettingsPath) then
   begin
     NetworkPage.Values[0] := GetIniString('Network', 'BindAddress', NetworkPage.Values[0], SettingsPath);
     NetworkPage.Values[1] := GetIniString('Network', 'AdvertisedName', NetworkPage.Values[1], SettingsPath);
