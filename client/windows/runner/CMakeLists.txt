@@ -1,6 +1,18 @@
 cmake_minimum_required(VERSION 3.14)
 project(runner LANGUAGES CXX)
 
+# Generate the Medialog application icon before the Windows resource compiler
+# reads Runner.rc. The PowerShell script creates a transparent multi-resolution
+# ICO from the same shield / signing-nib brand mark used in the Flutter header.
+execute_process(
+  COMMAND powershell -NoProfile -ExecutionPolicy Bypass
+          -File "${CMAKE_CURRENT_SOURCE_DIR}/resources/generate_app_icon.ps1"
+  RESULT_VARIABLE MEDIALOG_ICON_RESULT
+)
+if(NOT MEDIALOG_ICON_RESULT EQUAL 0)
+  message(FATAL_ERROR "Failed to generate Medialog application icon")
+endif()
+
 # Define the application target. To change its name, change BINARY_NAME in the
 # top-level CMakeLists.txt, not the value here, or `flutter run` will no longer
 # work.
