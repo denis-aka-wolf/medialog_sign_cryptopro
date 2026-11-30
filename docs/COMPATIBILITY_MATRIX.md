@@ -14,15 +14,15 @@
 
 Для каждой тестовой и production сборки сохранять:
 
-- Windows edition, build, architecture;
+- Редакция Windows, номер сборки и архитектура;
 - CPU architecture;
 - CryptoPro CSP product/version/build/license state;
 - CAdES runtime product/version/build и путь `cades.dll`;
-- SDK package version, header file version/date, import library architecture;
+- Версия пакета SDK, версия и дата заголовочного файла, архитектура библиотеки импорта;
 - Visual Studio version, MSVC toolset, Windows SDK, CMake;
 - Bridge commit/version, SHA-256 exe;
 - Flutter version и app build number;
-- certificate issuer, serial, thumbprint (не private key data);
+- Издатель сертификата, серийный номер, отпечаток (без данных закрытого ключа);
 - тестовые сценарии и результаты независимой проверки.
 
 Не фиксировать в manifest PIN, пароль контейнера, закрытый ключ или секреты.
