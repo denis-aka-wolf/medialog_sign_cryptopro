@@ -48,7 +48,7 @@ jobs:
           Set-Content (Join-Path $server "Medialog.SigningService.exe") "compile-only placeholder"
           Set-Content (Join-Path $server "Medialog.SigningService.dll") "compile-only placeholder"
           Set-Content (Join-Path $server "cryptopro_native_bridge.exe") "compile-only placeholder"
-          Set-Content (Join-Path $server "appsettings.json") '{"SigningService":{}}'
+          Set-Content (Join-Path $server "appsettings.defaults.json") '{"SigningService":{}}'
           "CLIENT_PAYLOAD=$client" >> $env:GITHUB_ENV
           "SERVER_PAYLOAD=$server" >> $env:GITHUB_ENV
 
