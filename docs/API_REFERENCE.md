@@ -1,16 +1,16 @@
-# Signing Service API reference
+# Справочник API службы подписания
 
-> API version: /api/v1. Описывает маршруты текущего кода ветки feature/windows-installers. Это справочник реализации, а не заявление о production acceptance.
+> API version: /api/v1. Описывает маршруты текущего кода ветки feature/windows-installers. Это справочник реализации, а не заявление о производственная приёмка.
 
 ## Общие правила
 
-- Base URL: https://<server-name>:<port>, например https://signing.example.local:8443.
+- Базовый адрес: https://<server-name>:<port>, например https://signing.example.local:8443.
 - Все маршруты используют префикс /api/v1.
 - Удалённое подключение выполняется по HTTPS. Flutter-клиент отклоняет обычный HTTP.
-- Защищённые методы используют mTLS: клиент предъявляет сертификат Medialog PKI, зарегистрированный в SQLite registry.
+- Защищённые методы используют mTLS: клиент предъявляет сертификат Medialog PKI, зарегистрированный в SQLite реестр.
 - Сервер проверяет цепочку, срок, статус сертификата, статус клиента и роли.
 - Файловые операции используют multipart/form-data; JSON кодируется UTF-8.
-- Максимальный размер файла signing/verification: 32 MiB. CSR ограничен 64 KiB.
+- Максимальный размер файла подписания/проверки: 32 MiB. CSR ограничен 64 KiB.
 - Не передавайте PIN, пароль CryptoPro, закрытый ключ или путь к приватному ключу через API. Файл передаётся содержимым multipart, не локальным путём.
 - Успешный HTTP-ответ verify не обязательно означает валидную подпись: проверяйте поле valid.
 
@@ -18,16 +18,16 @@
 
 | Группа | Аутентификация | Роль |
 |---|---|---|
-| GET /health | Anonymous | Нет |
-| POST /enrollment/complete | Anonymous + одноразовый invitation token | Нет |
-| GET /pki/revocations | Anonymous | Нет |
-| POST /signatures/* | mTLS + registry | SigningOperator или Admin |
-| /admin/* | mTLS + registry | Admin |
-| POST /certificates/renew | mTLS + registry | Активный клиент |
+| GET /health | Без аутентификации | Нет |
+| POST /enrollment/complete | Без аутентификации + одноразовый токен приглашения | Нет |
+| GET /pki/revocations | Без аутентификации | Нет |
+| POST /signatures/* | mTLS + реестр | SigningOperator или Admin |
+| /admin/* | mTLS + реестр | Admin |
+| POST /certificates/renew | mTLS + реестр | Активный клиент |
 
 Роли: Client, SigningOperator, Admin. Статусы клиента: Active, Suspended, Revoked. Приостановленный или отозванный клиент не получает доступ даже с ранее выданным сертификатом. Отзыв клиентской записи терминальный.
 
-## Health и enrollment
+## Проверка доступности и регистрация
 
 ### GET /api/v1/health
 
@@ -51,7 +51,7 @@
 }
 ~~~
 
-Health не проверяет CryptoPro CSP, наличие приватного ключа подписанта или возможность реальной операции. Для этого нужны admin diagnostics и фактический sign/verify тест.
+Проверка доступности не проверяет CryptoPro CSP, наличие приватного ключа подписанта или возможность реальной операции. Для этого нужны admin diagnostics и фактический подписания/проверки тест.
 
 ### POST /api/v1/admin/clients/{clientId}/enrollment-invitations
 
@@ -67,7 +67,7 @@ mTLS + Admin. Создаёт одноразовое приглашение дл�
 
 ### POST /api/v1/enrollment/complete
 
-Публичный HTTPS endpoint первичной регистрации. Принимает одноразовый invitation token и CSR PKCS#10 с публичным ключом клиента.
+Публичный HTTPS endpoint первичной регистрации. Принимает одноразовый токен приглашения и CSR PKCS#10 с публичным ключом клиента.
 
 ~~~json
 {
@@ -76,11 +76,11 @@ mTLS + Admin. Создаёт одноразовое приглашение дл�
 }
 ~~~
 
-Сервер проверяет приглашение и CSR, самостоятельно задаёт subject/extensions, выпускает и регистрирует сертификат. Rate limit: 5 запросов в минуту на IP; CSR не более 64 KiB.
+Сервер проверяет приглашение и CSR, самостоятельно задаёт subject/extensions, выпускает и регистрирует сертификат. Ограничение частоты запросов: 5 запросов в минуту на IP; CSR не более 64 KiB.
 
-Ответ: clientId, certificatePem, issuingCaCertificatePem, rootCaCertificatePem, rootCaThumbprint, thumbprint, notBeforeUtc, notAfterUtc. Получение Root CA по тому же соединению не устанавливает доверие автоматически. Сверьте rootCaThumbprint через независимый доверенный канал.
+Ответ: clientId, certificatePem, issuingCaCertificatePem, rootCaCertificatePem, rootCaThumbprint, отпечаток сертификата, notBeforeUtc, notAfterUtc. Получение Root CA по тому же соединению не устанавливает доверие автоматически. Сверьте rootCaThumbprint через независимый доверенный канал.
 
-Ошибки: 400 для недействительного/истёкшего/использованного приглашения или неподдерживаемого CSR; 409 если приглашение перестало быть доступно до регистрации; 503 если issuer недоступен.
+Ошибки: 400 для недействительного/истёкшего/использованного приглашения или неподдерживаемого CSR; 409 если приглашение перестало быть доступно до регистрации; 503 если центр выдачи сертификатов недоступен.
 
 ### POST /api/v1/certificates/renew
 
@@ -90,15 +90,15 @@ mTLS + Admin. Создаёт одноразовое приглашение дл�
 { "csrPem": "-----BEGIN CERTIFICATE REQUEST-----\\n...\\n-----END CERTIFICATE REQUEST-----" }
 ~~~
 
-CSR должен содержать новую ключевую пару. Subject/extensions назначает сервер. После успешной атомарной замены прежний сертификат отзывается, новый регистрируется. Ответ включает PEM нового сертификата и CA chain, fingerprint и previousCertificateRevoked: true. Если предъявленный сертификат больше не активен, возвращается 409.
+CSR должен содержать новую ключевую пару. Subject/extensions назначает сервер. После успешной атомарной замены прежний сертификат отзывается, новый регистрируется. Ответ включает PEM нового сертификата и CA chain, отпечаток и previousCertificateRevoked: true. Если предъявленный сертификат больше не активен, возвращается 409.
 
 Клиент должен создать и сохранить новый приватный ключ локально до отправки CSR. Закрытый ключ не передаётся. Полный автоматический renewal workflow в Flutter-клиенте пока не подтверждён.
 
 ### GET /api/v1/pki/revocations
 
-Публичный подписанный JSON manifest отзыва. Ответ содержит contentType, алгоритм RSASSA-PKCS1-v1_5-SHA256, Base64 payload, Base64 signature и PEM сертификат Issuing CA. Payload: schemaVersion, issuerThumbprint, generatedUtc, revokedCertificates.
+Публичный подписанный JSON manifest отзыва. Ответ содержит contentType, алгоритм RSASSA-PKCS1-v1_5-SHA256, Base64 полезная нагрузка, Base64 signature и PEM сертификат Issuing CA. Payload: schemaVersion, центр выдачи сертификатовThumbprint, generatedUtc, revokedCertificates.
 
-Потребитель должен декодировать payload и проверить подпись публичным ключом правильного Issuing CA. HTTP 200 сам по себе не подтверждает подлинность manifest. Это manifest endpoint, а не полноценная CRL/OCSP инфраструктура.
+Потребитель должен декодировать полезная нагрузка и проверить подпись публичным ключом правильного Issuing CA. HTTP 200 сам по себе не подтверждает подлинность manifest. Это manifest endpoint, а не полноценная CRL/OCSP инфраструктура.
 
 ## Подписание и проверка
 
@@ -110,16 +110,16 @@ CSR должен содержать новую ключевую пару. Subjec
 
 | Поле | Тип | Обязательное | Описание |
 |---|---|---:|---|
-| document | file | Да | Документ, 1 byte–32 MiB |
-| thumbprint | string | Да | Thumbprint сертификата подписанта в хранилище процесса сервиса |
-| profile | string | Нет | По умолчанию CAdES-BES |
+| document | файл | Да | Документ, 1 байт–32 MiB |
+| отпечаток сертификата | string | Да | Thumbprint сертификата подписанта в хранилище процесса сервиса |
+| proфайл | string | Нет | По умолчанию CAdES-BES |
 | tspUrl | string | Нет | URL TSP, если применим к выбранному профилю |
 
 Успех: бинарный .p7s, MIME application/pkcs7-signature. Заголовки: X-Medialog-Operation-Id, X-Medialog-Signature-Format, X-Medialog-Detached: true. Исходный документ остаётся отдельным.
 
 ### POST /api/v1/signatures/attached
 
-Создаёт присоединённую подпись. Поля: document, thumbprint, optional profile, optional tspUrl. Успех: бинарный .p7m, MIME application/pkcs7-mime, X-Medialog-Detached: false. Документ включён в контейнер.
+Создаёт присоединённую подпись. Поля: document, отпечаток сертификата, необязательный proфайл, необязательный tspUrl. Успех: бинарный .p7m, MIME application/pkcs7-mime, X-Medialog-Detached: false. Документ включён в контейнер.
 
 ### POST /api/v1/signatures/verify/detached
 
@@ -127,24 +127,24 @@ CSR должен содержать новую ключевую пару. Subjec
 
 | Поле | Тип | Обязательное |
 |---|---|---:|
-| document | file | Да |
-| signature | file (.p7s) | Да |
-| profile | string | Нет |
+| document | файл | Да |
+| signature | файл (.p7s) | Да |
+| proфайл | string | Нет |
 
-JSON содержит valid, apiSucceeded, requestedProfile, statusCode, status, signerSubject, signingTime, signatureTimeStampTime (часть полей может отсутствовать). valid=false означает, что подпись не прошла проверку, даже если HTTP равен 200.
+JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, status, signerSubject, signingTime, signatureTimeStampTime (часть полей может отсутствовать). valid=false означает, что подпись не прошла проверку, даже если HTTP равен 200.
 
 ### POST /api/v1/signatures/verify/attached
 
-Проверяет присоединённый .p7m. Поля: signature (file, обязательно), profile (optional). Возвращает ту же структуру JSON результата проверки.
+Проверяет присоединённый .p7m. Поля: signature (файл, обязательно), proфайл (необязательный). Возвращает ту же структуру JSON результата проверки.
 
-### Ошибки signing API
+### Ошибки методы подписания
 
-- 400: некорректный multipart, отсутствующий файл, пустой thumbprint, недопустимые параметры.
+- 400: некорректный multipart, отсутствующий файл, пустой отпечаток сертификата, недопустимые параметры.
 - 401/403: отсутствует подходящий client certificate, клиент не зарегистрирован/не активен или роль недостаточна.
 - 500: ошибка Bridge/CryptoPro или внутренняя ошибка.
 - Verify может вернуть 200 с valid=false, например bad_signature.
 
-Каждый запрос обрабатывается в отдельном временном каталоге; временные файлы удаляются после ответа. В текущей реализации нет долговременного operation store, фоновой очереди, idempotency/replay store или асинхронного статуса операции.
+Каждый запрос обрабатывается в отдельном временном каталоге; временные файлы удаляются после ответа. В текущей реализации нет долговременного хранилище операций, фоновой очереди, idempotency/хранилище защиты от повторов или асинхронного статуса операции.
 
 ## Административные методы
 
@@ -152,13 +152,13 @@ JSON содержит valid, apiSucceeded, requestedProfile, statusCode, status,
 
 | Метод и маршрут | Назначение / контракт |
 |---|---|
-| GET /api/v1/admin/clients | Список клиентских записей SQLite registry |
+| GET /api/v1/admin/clients | Список клиентских записей SQLite реестр |
 | POST /api/v1/admin/clients | Создать запись до выпуска сертификата: displayName и roles, например {"displayName":"Workstation 01","roles":["SigningOperator"]} |
 | PUT /api/v1/admin/clients/{clientId}/status | Статус: {"status":"Active"}; допустимы Active, Suspended, Revoked |
 | PUT /api/v1/admin/clients/{clientId}/roles | Полная замена ролей: {"roles":["Client","SigningOperator"]} |
-| GET /api/v1/admin/clients/{clientId}/certificates | Сертификаты клиента, thumbprint, serial, subject/issuer, validity и статус |
-| GET /api/v1/admin/registry/audit?limit=100 | Аудит registry; limit по умолчанию 100, диапазон 1–500 |
-| POST /api/v1/admin/registry/backup | Backup SQLite registry и метаданные integrity check |
+| GET /api/v1/admin/clients/{clientId}/certificates | Сертификаты клиента, отпечаток сертификата, serial, subject/центр выдачи сертификатов, validity и статус |
+| GET /api/v1/admin/реестр/audit?limit=100 | Аудит реестр; limit по умолчанию 100, диапазон 1–500 |
+| POST /api/v1/admin/реестр/backup | Backup SQLite реестр и метаданные integrity check |
 | GET /api/v1/admin/pki/lifecycle | Состояние lifecycle и серверного TLS сертификата |
 | POST /api/v1/admin/pki/server-certificate/rotate | Принудительная ротация TLS сертификата для новых TLS handshake |
 | GET /api/v1/admin/diagnostics | Windows identity, Bridge path/status, CAdES DLL, CSP providers, CurrentUser\MY readability/count |
@@ -168,21 +168,21 @@ JSON содержит valid, apiSucceeded, requestedProfile, statusCode, status,
 | PUT /api/v1/admin/logging | Runtime switch: {"interactionLoggingEnabled":true} |
 | GET /api/v1/admin/logs/{category}/{yyyy-MM-dd} | Дневной журнал; категории service, errors, interactions |
 
-Ротация TLS не является ротацией Root CA или Issuing CA. Диагностика сертификатного store не доказывает, что выбранный ключ доступен для реального подписания под service identity. Для этого нужен фактический sign/verify тест.
+Ротация TLS не является ротацией Root CA или Issuing CA. Диагностика сертификатного store не доказывает, что выбранный ключ доступен для реального подписания под service identity. Для этого нужен фактический подписания/проверки тест.
 
 Interaction logging switch действует в памяти процесса и сбрасывается при перезапуске. Не включайте подробное журналирование без оценки чувствительности данных.
 
-## Типовой enrollment flow
+## Типовой сценарий регистрации
 
 1. Admin создаёт client record через POST /admin/clients.
 2. Admin выпускает одноразовое приглашение через POST /admin/clients/{id}/enrollment-invitations.
 3. Token передаётся клиенту по доверенному каналу.
 4. Клиент локально создаёт ключевую пару и CSR; приватный ключ остаётся у клиента.
 5. Клиент вызывает POST /enrollment/complete.
-6. Root CA fingerprint сверяется независимо и только затем устанавливается доверие.
+6. Root CA отпечаток сверяется независимо и только затем устанавливается доверие.
 7. Клиент использует client certificate для mTLS.
 8. Admin проверяет статус, роли и сертификаты клиента.
-9. SigningOperator вызывает sign/verify endpoints.
+9. SigningOperator вызывает подписания/проверки endpoints.
 
 Первый Admin создаётся отдельно локальной утилитой Medialog.SigningService.AdminBootstrap. Не создавайте первого Admin через публичный enrollment.
 
@@ -191,6 +191,6 @@ Interaction logging switch действует в памяти процесса �
 - Подтверждённый CAdES-BES не означает, что CAdES-T и CAdES-X Long Type 1 прошли приёмку.
 - JSON revocation manifest не равен полноценной CRL/OCSP инфраструктуре.
 - Нет message-level CMS signing/encryption envelope.
-- Нет operation queue, idempotency/replay store и долговременного operation status.
+- Нет operation queue, idempotency/хранилище защиты от повторов и долговременного operation status.
 - Первичный PKI bootstrap текущей реализации хранит CA private key в профиле service identity; до production необходим отдельный security review и целевая модель offline Root CA.
 - Маршруты описывают код ветки разработки. Проверяйте версию сервера перед интеграцией.
