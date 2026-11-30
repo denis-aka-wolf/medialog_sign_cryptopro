@@ -30,7 +30,7 @@ function Require-Command([string]$Name, [string]$Hint) {
 Require-Command 'dotnet' 'Install the .NET 10 SDK.'
 Require-Command 'flutter' 'Install Flutter SDK and add flutter to PATH.'
 
-foreach ($Path in @($ServiceProject, (Join-Path $ClientDirectory 'pubspec.yaml'), $ClientSetupProject, $BridgeExecutable)) {
+foreach ($Path in @($ServiceProject, (Join-Path $ClientDirectory 'pubspec.yaml'), $ClientSetupProject, $ServerSetupProject, $BridgeExecutable)) {
     if (-not (Test-Path -LiteralPath $Path)) {
         throw "Required input not found: $Path"
     }
@@ -69,6 +69,20 @@ if (-not (Test-Path -LiteralPath (Join-Path $ClientOutput 'medialog_signing_clie
     throw 'Flutter client executable is missing from the staged bundle.'
 }
 
+Write-Host 'Packaging Server Setup payload...' -ForegroundColor Cyan
+New-Item -ItemType Directory -Path (Split-Path -Parent $ServerPayloadZip) -Force | Out-Null
+if (Test-Path -LiteralPath $ServerPayloadZip) { Remove-Item -LiteralPath $ServerPayloadZip -Force }
+Compress-Archive -Path (Join-Path $ServiceOutput '*') -DestinationPath $ServerPayloadZip -CompressionLevel Optimal
+
+Write-Host 'Publishing Medialog Server Setup (self-contained win-x64)...' -ForegroundColor Cyan
+New-Item -ItemType Directory -Path $ServerInstallerOutput -Force | Out-Null
+& dotnet publish $ServerSetupProject --configuration $Configuration --runtime $Runtime --self-contained true `
+    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true "-p:ServerPayloadPath=$ServerPayloadZip" `
+    --output $ServerInstallerOutput
+if ($LASTEXITCODE -ne 0) { throw "Server Setup publish failed with exit code $LASTEXITCODE." }
+$ServerSetupExe = Join-Path $ServerInstallerOutput 'Medialog-Server-Setup.exe'
+if (-not (Test-Path -LiteralPath $ServerSetupExe)) { throw "Server Setup executable was not produced: $ServerSetupExe" }
+
 Write-Host 'Packaging Client Setup payload...' -ForegroundColor Cyan
 New-Item -ItemType Directory -Path (Split-Path -Parent $PayloadZip) -Force | Out-Null
 if (Test-Path -LiteralPath $PayloadZip) { Remove-Item -LiteralPath $PayloadZip -Force }
@@ -95,7 +109,8 @@ $Manifest = [ordered]@{
         selfContained = $true
         serviceIdentityPolicy = 'non-system-user-required'
         localSystemAllowed = $false
-        installerStatus = 'not-yet-implemented'
+        installer = 'Installers/Server/Medialog-Server-Setup.exe'
+        installerStatus = 'packaged-not-acceptance-tested'
     }
     client = [ordered]@{
         executable = 'Client/Application/medialog_signing_client.exe'
@@ -107,14 +122,14 @@ $Manifest = [ordered]@{
         'CryptoPro CSP x64 (vendor installer; not bundled)',
         'CryptoPro CAdES Runtime x64 (vendor installer; not bundled)'
     )
-    note = 'Client Setup is packaged. Server Setup is not yet implemented. Artifacts are not code-signed.'
+    note = 'Server and Client Setup packages are staged but not yet acceptance-tested or code-signed. Server Setup does not yet perform CryptoPro signing validation or launch Client Setup.'
 }
 $ManifestPath = Join-Path $OutputDirectory 'release-manifest.json'
 $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestPath -Encoding UTF8
 
 Write-Host ''
-Write-Host 'Release artifacts staged and Client Setup packaged.' -ForegroundColor Green
+Write-Host 'Release artifacts staged. Server Setup and Client Setup packaged.' -ForegroundColor Green
 Write-Host "Client Setup: $ClientSetupExe"
 Write-Host "Output: $OutputDirectory"
 Write-Host "Manifest: $ManifestPath"
-Write-Host 'Server Setup is not yet produced. Packages are not code-signed.'
+Write-Host 'Packages are not code-signed and have not yet passed Windows installation acceptance tests.'
