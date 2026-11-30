@@ -129,6 +129,7 @@ $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestPath -En
 
 Write-Host ''
 Write-Host 'Release artifacts staged. Server Setup and Client Setup packaged.' -ForegroundColor Green
+Write-Host "Server Setup: $ServerSetupExe"
 Write-Host "Client Setup: $ClientSetupExe"
 Write-Host "Output: $OutputDirectory"
 Write-Host "Manifest: $ManifestPath"
