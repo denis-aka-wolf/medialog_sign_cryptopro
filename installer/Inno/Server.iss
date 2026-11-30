@@ -1,6 +1,6 @@
-#define RepoRoot AddBackslash(SourcePath) + "..\\.."
+#define RepoRoot AddBackslash(SourcePath) + "..\.."
 #ifndef ServerPayloadDir
-  #define ServerPayloadDir RepoRoot + "artifacts\\installer-staging\\Server\\Service"
+  #define ServerPayloadDir RepoRoot + "artifacts\installer-staging\Server\Service"
 #endif
 #define AppId "{{F7F9CFF3-7D55-4D29-9C36-6C3D0C82E43A}}"
 #define AppName "Medialog Sign CryptoPro Server"
@@ -12,7 +12,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Medialog
 AppPublisherURL=https://github.com/denis-aka-wolf/medialog_sign_cryptopro
-DefaultDirName={autopf}\\Medialog\\SigningService
+DefaultDirName={autopf}\Medialog\SigningService
 DefaultGroupName=Medialog Sign
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
@@ -21,9 +21,9 @@ ArchitecturesInstallIn64BitMode=x64
 WizardStyle=modern
 WizardResizable=yes
 WizardSizePercent=100
-SetupIconFile={#RepoRoot}client\\windows\\runner\\resources\\app_icon.ico
-UninstallDisplayIcon={app}\\Medialog.SigningService.exe
-OutputDir={#RepoRoot}artifacts\\installer-staging\\Installers\\Server
+SetupIconFile={#RepoRoot}client\windows\runner\resources\app_icon.ico
+UninstallDisplayIcon={app}\Medialog.SigningService.exe
+OutputDir={#RepoRoot}artifacts\installer-staging\Installers\Server
 OutputBaseFilename=Medialog-Server-Setup
 Compression=lzma2
 SolidCompression=yes
@@ -36,21 +36,21 @@ VersionInfoProductName=Medialog Sign CryptoPro
 VersionInfoProductVersion={#AppVersion}
 
 [Languages]
-Name: "russian"; MessagesFile: "compiler:Languages\\Russian.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
-Source: "{#ServerPayloadDir}\\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#RepoRoot}installer\\Server\\ServiceProvisioner\\bin\\Release\\net10.0-windows\\win-x64\\publish\\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\\tools"; Flags: ignoreversion
+Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#RepoRoot}installer\Server\ServiceProvisioner\bin\Release\net10.0-windows\win-x64\publish\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 
 [Dirs]
-Name: "{commonappdata}\\Medialog\\SigningService\\data"
-Name: "{commonappdata}\\Medialog\\SigningService\\logs"
-Name: "{commonappdata}\\Medialog\\SigningService\\backups"
+Name: "{commonappdata}\Medialog\SigningService\data"
+Name: "{commonappdata}\Medialog\SigningService\logs"
+Name: "{commonappdata}\Medialog\SigningService\backups"
 
 [Icons]
-Name: "{group}\\Диагностика сервера"; Filename: "{app}\\tools\\Medialog.ServiceProvisioner.exe"; Parameters: "--diagnostics"
-Name: "{group}\\Удалить сервер (сохранить данные)"; Filename: "{uninstallexe}"
-Name: "{group}\\Удалить сервер и все данные"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
+Name: "{group}\Диагностика сервера"; Filename: "{app}\tools\Medialog.ServiceProvisioner.exe"; Parameters: "--diagnostics"
+Name: "{group}\Удалить сервер (сохранить данные)"; Filename: "{uninstallexe}"
+Name: "{group}\Удалить сервер и все данные"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
 
 [Code]
 var
@@ -82,10 +82,10 @@ begin
     'Учётная запись службы',
     'Выберите отдельную учётную запись Windows.',
     'LocalSystem запрещён. Учётная запись должна иметь доступ к CryptoPro CSP, CAdES Runtime и нужным закрытым ключам. Пароль будет запрошен отдельным защищённым окном и не попадёт в командную строку.');
-  ServiceAccountPage.Add('Учётная запись (например, .\\MedialogSign):', False);
-  ServiceAccountPage.Values[0] := '.\\MedialogSign';
+  ServiceAccountPage.Add('Учётная запись (например, .\MedialogSign):', False);
+  ServiceAccountPage.Values[0] := '.\MedialogSign';
 
-  InstallLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\installer.log');
+  InstallLogPath := ExpandConstant('{commonappdata}\Medialog\SigningService\logs\installer.log');
 end;
 
 function GetComputerNameString: string;
@@ -130,7 +130,7 @@ begin
     end;
     if (CompareText(Trim(ServiceAccountPage.Values[0]), 'LocalSystem') = 0) or
        (CompareText(Trim(ServiceAccountPage.Values[0]), 'SYSTEM') = 0) or
-       (CompareText(Trim(ServiceAccountPage.Values[0]), 'NT AUTHORITY\\SYSTEM') = 0) then
+       (CompareText(Trim(ServiceAccountPage.Values[0]), 'NT AUTHORITY\SYSTEM') = 0) then
     begin
       MsgBox('Запуск службы от LocalSystem запрещён политикой Medialog Sign.', mbCriticalError, MB_OK);
       Result := False;
@@ -145,8 +145,8 @@ var
   ScPath: string;
 begin
   Result := '';
-  HelperPath := ExpandConstant('{app}\\tools\\Medialog.ServiceProvisioner.exe');
-  ScPath := ExpandConstant('{sys}\\sc.exe');
+  HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
+  ScPath := ExpandConstant('{sys}\sc.exe');
   if FileExists(HelperPath) then
   begin
     if not Exec(HelperPath, '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
@@ -172,7 +172,7 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    HelperPath := ExpandConstant('{app}\\tools\\Medialog.ServiceProvisioner.exe');
+    HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
     Params := '--install --install-root "' + ExpandConstant('{app}') +
       '" --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
@@ -202,7 +202,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
-    HelperPath := ExpandConstant('{app}\\tools\\Medialog.ServiceProvisioner.exe');
+    HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
     Params := '--uninstall';
     if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
       Params := Params + ' --full-cleanup';
