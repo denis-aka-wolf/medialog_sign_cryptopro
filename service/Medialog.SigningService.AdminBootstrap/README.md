@@ -1,80 +1,80 @@
-# First administrator bootstrap
+# Первоначальная регистрация администратора
 
-This utility creates the first Medialog Signing Service administrator from a PKCS#10 CSR generated on the administrator's own Windows machine. The administrator private key is generated locally by Windows CNG and is never sent to the server.
+Эта утилита создаёт первую учётную запись администратора службы Medialog Signing Service на основании запроса PKCS#10 CSR, сформированного на собственной Windows-машине администратора. Закрытый ключ администратора создаётся локально средствами Windows CNG и никогда не передаётся на сервер.
 
-## Security boundary
+## Граница безопасности
 
-- Run the bootstrap utility locally on the Signing Service host, under the same Windows identity that owns the Medialog Issuing CA private key and has write access to the configured SQLite registry.
-- The utility is not an HTTP endpoint and does not expose a remote bootstrap route.
-- Bootstrap succeeds only while the SQLite `Clients` table is empty. The registry checks and inserts the first administrator and certificate in one transaction. Once any client exists, this bootstrap path is permanently closed.
-- The client key is RSA 3072, created in the current user's Microsoft Software Key Storage Provider with `Exportable=FALSE`.
-- The issued certificate is client-authentication-only. It is not a document-signing or message-encryption certificate.
-- The utility writes public DER certificates only. It never exports a private key or PFX.
-- Root CA and Issuing CA keys remain in the Windows CNG store of the service identity. This is still a bootstrap deployment model, not the final offline Root CA design.
+- Запускайте утилиту локально на узле Signing Service от имени той же учётной записи Windows, которой принадлежит закрытый ключ Medialog Issuing CA и которая имеет право записи в настроенный реестр SQLite.
+- Утилита не является HTTP-методом и не предоставляет удалённый маршрут первоначальной регистрации.
+- Регистрация возможна, только пока таблица SQLite `Clients` пуста. Проверка и добавление первой записи администратора и его сертификата выполняются в одной транзакции. После появления любой клиентской записи этот способ первоначальной регистрации закрывается навсегда.
+- Клиентский ключ RSA 3072 создаётся в хранилище ключей Microsoft Software Key Storage Provider текущего пользователя с параметром `Exportable=FALSE`.
+- Выданный сертификат предназначен только для клиентской аутентификации. Он не является сертификатом для подписания документов или шифрования сообщений.
+- Утилита записывает только публичные сертификаты в формате DER. Закрытый ключ и файл PFX не экспортируются.
+- Ключи Root CA и Issuing CA остаются в хранилище Windows CNG учётной записи службы. Это действующая модель первоначального развёртывания, а не окончательная схема с автономным корневым УЦ.
 
-## 1. Generate the administrator CSR
+## 1. Создание CSR администратора
 
-On the Windows machine and user account that will hold the administrator client certificate:
+На компьютере и под той учётной записью Windows, где будет использоваться клиентский сертификат администратора, выполните:
 
-```powershell
+~~~powershell
 .\\scripts\\create-admin-csr.ps1 -OutputDirectory C:\\MedialogAdminEnrollment
-```
+~~~
 
-The script uses `certreq.exe` to create a non-exportable RSA 3072 CNG key in the current user's key store and writes:
+Сценарий использует `certreq.exe` для создания неэкспортируемого ключа RSA 3072 в хранилище ключей CNG текущего пользователя и формирует файлы:
 
-- `medialog-admin.csr` — public PKCS#10 request; copy this file to the Signing Service host.
-- `medialog-admin.inf` — request parameters; contains no private key.
+- `medialog-admin.csr` — публичный запрос PKCS#10; передайте этот файл на узел Signing Service.
+- `medialog-admin.inf` — параметры запроса; закрытого ключа в файле нет.
 
-Do not copy or export the private key.
+Не копируйте и не экспортируйте закрытый ключ.
 
-## 2. Issue and register the first administrator
+## 2. Выпуск сертификата и регистрация первого администратора
 
-Copy the CSR to the Signing Service host. Run the following from the repository root, under the Windows identity that owns the Medialog Issuing CA key and the SQLite database:
+Скопируйте CSR на узел Signing Service. Из корневого каталога репозитория выполните команду от имени учётной записи Windows, которой принадлежит ключ Medialog Issuing CA и доступна база SQLite:
 
-```powershell
+~~~powershell
 dotnet run --project .\\service\\Medialog.SigningService.AdminBootstrap\\Medialog.SigningService.AdminBootstrap.csproj --configuration Release -- --config .\\service\\Medialog.SigningService\\appsettings.json --csr .\\transfer\\medialog-admin.csr --display-name "Medialog Signing Administrator" --certificate-out .\\transfer\\medialog-admin.cer --issuing-ca-out .\\transfer\\medialog-issuing-ca.cer --root-ca-out .\\transfer\\medialog-root-ca.cer
-```
+~~~
 
-The tool initializes/validates the local PKI, validates CSR proof-of-possession and the supported RSA profile, issues a clientAuth-only certificate, and atomically inserts the first Admin client and its certificate metadata into SQLite.
+Утилита инициализирует или проверяет локальную PKI, проверяет владение закрытым ключом для CSR и соответствие поддерживаемому профилю RSA, выпускает сертификат только для клиентской аутентификации и атомарно добавляет первую запись администратора и метаданные его сертификата в SQLite.
 
-If the registry is not empty, the operation fails without creating another administrator. Do not clear the registry to bypass this protection.
+Если реестр не пуст, операция завершается ошибкой и не создаёт ещё одного администратора. Не очищайте реестр для обхода этой защиты.
 
-The command produces three public DER certificates:
+Команда создаёт три публичных сертификата DER:
 
 - `medialog-admin.cer`
 - `medialog-issuing-ca.cer`
 - `medialog-root-ca.cer`
 
-Copy these files back to the administrator machine through a trusted channel.
+Передайте эти файлы обратно на компьютер администратора по доверенному каналу.
 
-## 3. Establish trust and accept the issued certificate
+## 3. Установка доверия и принятие выданного сертификата
 
-Before installing the Root CA, compare its certificate thumbprint from:
+До установки Root CA сравните отпечаток сертификата, полученный командой:
 
-```powershell
+~~~powershell
 certutil.exe -dump .\\medialog-root-ca.cer
-```
+~~~
 
-with the Root CA SHA-1 thumbprint communicated through an independent trusted channel. Do not trust a root certificate merely because it arrived with the enrollment response or in the same file transfer.
+с отпечатком SHA-1 корневого УЦ, переданным по независимому доверенному каналу. Не устанавливайте корневой сертификат как доверенный только потому, что он пришёл вместе с ответом регистрации или в рамках той же передачи файлов.
 
-After the fingerprint has been independently verified, install the public chain in the current user's stores and accept the issued certificate:
+После независимой проверки отпечатка установите публичную цепочку в хранилища текущего пользователя и примите выданный сертификат:
 
-```powershell
+~~~powershell
 certutil.exe -user -addstore Root .\\medialog-root-ca.cer
 certutil.exe -user -addstore CA .\\medialog-issuing-ca.cer
 certreq.exe -accept -user .\\medialog-admin.cer
-```
+~~~
 
-The `certreq -accept` command associates the issued public certificate with the pending non-exportable CNG private key created in step 1.
+Команда `certreq -accept` связывает выданный публичный сертификат с ранее созданным неэкспортируемым закрытым ключом CNG.
 
-## 4. Verify the administrator identity
+## 4. Проверка учётной записи администратора
 
-The administrator certificate must be present in `CurrentUser\\My`, chain to the verified Medialog Root CA, and contain the clientAuth EKU. Its thumbprint must be registered in SQLite with an active client record containing the `Admin` role.
+Сертификат администратора должен находиться в хранилище `CurrentUser\\My`, строить цепочку до проверенного Medialog Root CA и содержать EKU `clientAuth`. Его отпечаток должен быть зарегистрирован в SQLite с активной клиентской записью, которой назначена роль `Admin`.
 
-Once installed, the administrator can present this certificate to the Signing Service's mTLS Admin API. The temporary static thumbprint allowlists are not required for this first administrator.
+После установки администратор может предъявлять этот сертификат административному API службы подписания, защищённому mTLS. Временные статические списки разрешённых отпечатков для первого администратора не требуются.
 
-## Current limitations
+## Текущие ограничения
 
-- The initial Root CA private key is still online under the service identity. Offline Root CA custody, key backup/recovery, and ACL hardening remain production gates.
-- Client certificate revocation is currently enforced by the SQLite registry. CRL/OCSP publication and online revocation interoperability are not implemented.
-- This bootstrap issues only the initial RSA client TLS identity. Client-side CNG adapter integration with Flutter/Dart, message-signing certificates, and message-encryption certificates remain separate tasks.
+- Закрытый ключ Root CA пока находится в оперативном хранилище учётной записи службы. Перевод корневого УЦ в автономный режим, резервное копирование и восстановление ключа, а также усиление ACL остаются обязательными условиями производственной эксплуатации.
+- Отзыв клиентских сертификатов сейчас контролируется реестром SQLite. Публикация CRL/OCSP и совместимость со стандартными механизмами проверки отзыва пока не реализованы.
+- Эта процедура выпускает только первоначальный клиентский TLS-сертификат RSA. Интеграция клиентского адаптера CNG с Flutter/Dart, сертификаты для подписания сообщений и сертификаты для шифрования сообщений являются отдельными задачами.
