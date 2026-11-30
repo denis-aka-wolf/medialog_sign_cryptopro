@@ -23,7 +23,7 @@
 - Existing docs explicitly state that upgrade, repair, uninstall, rollback, and complete acceptance are not implemented.
 - The service initializes PKI and reads `CurrentUser\\My`; therefore service identity/profile behavior is a security and compatibility requirement, not a cosmetic installer choice.
 - CryptoPro CSP and CAdES Runtime are vendor prerequisites and must not be bundled from this repository without redistribution rights.
-- The server's ProgramData holds SQLite registry, PKI lifecycle state, logs, backups. Ordinary uninstall and upgrades must preserve it. Full removal must be a separate explicit action.
+- The server's ProgramData holds SQLite registry, PKI lifecycle state, logs, backups and the retained server appsettings.json copy. Ordinary uninstall and upgrades must preserve it; reinstall restores the configuration and merges new defaults. Full removal must be a separate explicit action.
 - The server executable is self-contained .NET 10, but Native Bridge is a separate native executable and the build script attempts to copy MSVC runtime DLLs when available.
 
 ## Installer 2.0 design
