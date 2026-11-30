@@ -230,6 +230,8 @@ begin
     Exec(ExpandConstant('{sys}\netsh.exe'),
       'advfirewall firewall delete rule name="Medialog Signing Service HTTPS"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
+      DelTree(ExpandConstant('{commonappdata}\Medialog\SigningService'), True, True, True);
   end;
 end;
 
