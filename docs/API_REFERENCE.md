@@ -112,14 +112,14 @@ CSR должен содержать новую ключевую пару. Subjec
 |---|---|---:|---|
 | document | файл | Да | Документ, 1 байт–32 MiB |
 | отпечаток сертификата | string | Да | Thumbprint сертификата подписанта в хранилище процесса сервиса |
-| proфайл | string | Нет | По умолчанию CAdES-BES |
+| profile | string | Нет | По умолчанию CAdES-BES |
 | tspUrl | string | Нет | URL TSP, если применим к выбранному профилю |
 
-Успех: бинарный .p7s, MIME application/pkcs7-signature. Заголовки: X-Medialog-Operation-Id, X-Medialog-Signature-Format, X-Medialog-Detached: true. Исходный документ остаётся отдельным.
+Успешный ответ: бинарный файл .p7s с MIME-типом application/pkcs7-signature. Заголовки: X-Medialog-Operation-Id, X-Medialog-Signature-Format, X-Medialog-Detached: true. Исходный документ остаётся отдельным.
 
 ### POST /api/v1/signatures/attached
 
-Создаёт присоединённую подпись. Поля: document, отпечаток сертификата, необязательный proфайл, необязательный tspUrl. Успех: бинарный .p7m, MIME application/pkcs7-mime, X-Medialog-Detached: false. Документ включён в контейнер.
+Создаёт присоединённую подпись. Поля: document, отпечаток сертификата, необязательный profile, необязательный tspUrl. Успешный ответ: бинарный файл .p7m с MIME-типом application/pkcs7-mime, X-Medialog-Detached: false. Документ включён в контейнер.
 
 ### POST /api/v1/signatures/verify/detached
 
@@ -129,13 +129,13 @@ CSR должен содержать новую ключевую пару. Subjec
 |---|---|---:|
 | document | файл | Да |
 | signature | файл (.p7s) | Да |
-| proфайл | string | Нет |
+| profile | string | Нет |
 
-JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, status, signerSubject, signingTime, signatureTimeStampTime (часть полей может отсутствовать). valid=false означает, что подпись не прошла проверку, даже если HTTP равен 200.
+JSON содержит valid, apiSucceeded, requestedProfile, statusCode, status, signerSubject, signingTime, signatureTimeStampTime (часть полей может отсутствовать). valid=false означает, что подпись не прошла проверку, даже если HTTP равен 200.
 
 ### POST /api/v1/signatures/verify/attached
 
-Проверяет присоединённый .p7m. Поля: signature (файл, обязательно), proфайл (необязательный). Возвращает ту же структуру JSON результата проверки.
+Проверяет присоединённый .p7m. Поля: signature (файл, обязательно), profile (необязательный). Возвращает ту же структуру JSON результата проверки.
 
 ### Ошибки методы подписания
 
@@ -144,11 +144,11 @@ JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, sta
 - 500: ошибка Bridge/CryptoPro или внутренняя ошибка.
 - Метод проверки может вернуть 200 с valid=false, например bad_signature.
 
-Каждый запрос обрабатывается в отдельном временном каталоге; временные файлы удаляются после ответа. В текущей реализации нет долговременного хранилище операций, фоновой очереди, idempotency/хранилище защиты от повторов или асинхронного статуса операции.
+Каждый запрос обрабатывается в отдельном временном каталоге; временные файлы удаляются после ответа. В текущей реализации нет долговременного хранилища операций, фоновой очереди, механизма идемпотентности и защиты от повторов или асинхронного статуса операции.
 
 ## Административные методы
 
-Все методы ниже требуют mTLS и роль Admin.
+Все перечисленные методы требуют mTLS и роль Admin.
 
 | Метод и маршрут | Назначение / контракт |
 |---|---|
@@ -159,13 +159,13 @@ JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, sta
 | GET /api/v1/admin/clients/{clientId}/certificates | Сертификаты клиента, отпечаток сертификата, serial, subject/центр выдачи сертификатов, validity и статус |
 | GET /api/v1/admin/registry/audit?limit=100 | Аудит реестра; limit по умолчанию 100, диапазон 1–500 |
 | POST /api/v1/admin/registry/backup | Создание резервной копии реестра SQLite и проверка целостности |
-| GET /api/v1/admin/pki/lifecycle | Состояние lifecycle и серверного TLS сертификата |
+| GET /api/v1/admin/pki/lifecycle | Состояние жизненного цикла PKI и TLS-сертификата сервера |
 | POST /api/v1/admin/pki/server-certificate/rotate | Принудительная ротация TLS-сертификата для новых TLS-соединений |
 | GET /api/v1/admin/diagnostics | Windows identity, Bridge path/status, CAdES DLL, CSP providers, CurrentUser\MY readability/count |
 | GET /api/v1/admin/status | Краткий статус сервиса и Native Bridge; 503 если runtime Bridge не готов |
 | GET /api/v1/admin/certificates | Сертификаты, видимые в CurrentUser\MY процесса сервиса |
-| GET /api/v1/admin/logging | Текущие настройки logging |
-| PUT /api/v1/admin/logging | Runtime switch: {"interactionLoggingEnabled":true} |
+| GET /api/v1/admin/logging | Текущие настройки журналирования |
+| PUT /api/v1/admin/logging | Изменение настройки во время работы: {"interactionLoggingEnabled":true} |
 | GET /api/v1/admin/logs/{category}/{yyyy-MM-dd} | Дневной журнал; категории service, errors, interactions |
 
 Ротация TLS не является ротацией Root CA или Issuing CA. Диагностика сертификатного store не доказывает, что выбранный ключ доступен для реального подписания под service identity. Для этого нужен фактический подписания/проверки тест.
@@ -184,7 +184,7 @@ Interaction logging switch действует в памяти процесса �
 8. Admin проверяет статус, роли и сертификаты клиента.
 9. SigningOperator вызывает подписания/проверки endpoints.
 
-Первый Admin создаётся отдельно локальной утилитой Medialog.SigningService.AdminBootstrap. Не создавайте первого Admin через публичный enrollment.
+Первый администратор создаётся отдельно локальной утилитой Medialog.SigningService.AdminBootstrap. Не создавайте первого Admin через публичный enrollment.
 
 ## Ограничения текущей версии
 
