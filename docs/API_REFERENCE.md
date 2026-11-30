@@ -140,9 +140,9 @@ JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, sta
 ### Ошибки методы подписания
 
 - 400: некорректный multipart, отсутствующий файл, пустой отпечаток сертификата, недопустимые параметры.
-- 401/403: отсутствует подходящий client certificate, клиент не зарегистрирован/не активен или роль недостаточна.
+- 401/403: отсутствует подходящий клиентский сертификат, клиент не зарегистрирован/не активен или роль недостаточна.
 - 500: ошибка Bridge/CryptoPro или внутренняя ошибка.
-- Verify может вернуть 200 с valid=false, например bad_signature.
+- Метод проверки может вернуть 200 с valid=false, например bad_signature.
 
 Каждый запрос обрабатывается в отдельном временном каталоге; временные файлы удаляются после ответа. В текущей реализации нет долговременного хранилище операций, фоновой очереди, idempotency/хранилище защиты от повторов или асинхронного статуса операции.
 
@@ -157,8 +157,8 @@ JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, sta
 | PUT /api/v1/admin/clients/{clientId}/status | Статус: {"status":"Active"}; допустимы Active, Suspended, Revoked |
 | PUT /api/v1/admin/clients/{clientId}/roles | Полная замена ролей: {"roles":["Client","SigningOperator"]} |
 | GET /api/v1/admin/clients/{clientId}/certificates | Сертификаты клиента, отпечаток сертификата, serial, subject/центр выдачи сертификатов, validity и статус |
-| GET /api/v1/admin/реестр/audit?limit=100 | Аудит реестр; limit по умолчанию 100, диапазон 1–500 |
-| POST /api/v1/admin/реестр/backup | Backup SQLite реестр и метаданные integrity check |
+| GET /api/v1/admin/registry/audit?limit=100 | Аудит реестра; limit по умолчанию 100, диапазон 1–500 |
+| POST /api/v1/admin/registry/backup | Резервная копия реестра SQLite и проверка целостности |
 | GET /api/v1/admin/pki/lifecycle | Состояние lifecycle и серверного TLS сертификата |
 | POST /api/v1/admin/pki/server-certificate/rotate | Принудительная ротация TLS сертификата для новых TLS handshake |
 | GET /api/v1/admin/diagnostics | Windows identity, Bridge path/status, CAdES DLL, CSP providers, CurrentUser\MY readability/count |
@@ -180,7 +180,7 @@ Interaction logging switch действует в памяти процесса �
 4. Клиент локально создаёт ключевую пару и CSR; приватный ключ остаётся у клиента.
 5. Клиент вызывает POST /enrollment/complete.
 6. Root CA отпечаток сверяется независимо и только затем устанавливается доверие.
-7. Клиент использует client certificate для mTLS.
+7. Клиент использует клиентский сертификат для mTLS.
 8. Admin проверяет статус, роли и сертификаты клиента.
 9. SigningOperator вызывает подписания/проверки endpoints.
 
@@ -192,5 +192,5 @@ Interaction logging switch действует в памяти процесса �
 - JSON revocation manifest не равен полноценной CRL/OCSP инфраструктуре.
 - Нет message-level CMS signing/encryption envelope.
 - Нет operation queue, idempotency/хранилище защиты от повторов и долговременного operation status.
-- Первичный PKI bootstrap текущей реализации хранит CA private key в профиле service identity; до production необходим отдельный security review и целевая модель offline Root CA.
+- Первоначальная настройка PKI в текущей реализации хранит закрытый ключ УЦ в профиле учётной записи службы; до производственной эксплуатации необходим отдельный аудит безопасности и целевая модель автономного Root CA.
 - Маршруты описывают код ветки разработки. Проверяйте версию сервера перед интеграцией.
