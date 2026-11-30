@@ -1,17 +1,11 @@
-# Установщик сервера
+# Server Setup 2.0
 
-Первый вариант установщика сервера реализован и собран по пути artifacts/installer-staging/Installers/Server/Medialog-Server-Setup.exe. Он устанавливает файлы службы, регистрирует и запускает службу Windows. Запуск установщика клиента из мастера сервера пока не реализован.
+The release installer is `installer/Inno/Server.iss` (Inno Setup 6). It packages the self-contained Signing Service, Native Bridge and the .NET 10 service provisioning helper.
 
-Зафиксированные значения по умолчанию:
+The wizard collects bind IP, advertised DNS/IP, HTTPS port and a dedicated Windows service account. The helper checks machine-level CryptoPro CSP/CAdES readiness through Native Bridge, validates the account SID, grants/checks `SeServiceLogonRight`, validates the service logon, applies ACLs, configures the Windows service and firewall rule, and waits for HTTPS `/api/v1/health`.
 
-- Адрес прослушивания: 0.0.0.0.
-- Учётная запись службы: отдельно указанная учётная запись пользователя Windows.
-- Установка клиента: только для текущего пользователя.
-- Порт HTTPS: администратор должен подтвердить или изменить значение; перед установкой проверяется доступность.
-- Внешний DNS/IP: выбирается отдельно от адреса прослушивания и используется для TLS SAN и адреса клиента.
+The machine-level preflight confirms the vendor components are installed for the elevated installer identity. A health response confirms application startup only. Neither proves access to the intended private-key container or successful signing under the service identity. Those require target-Windows tests under the service identity.
 
-Использование LocalSystem запрещено. Эта учётная запись не должна появляться среди вариантов выбора, в качестве запасного варианта, режима командной строки или значения по умолчанию конфигурации службы.
+Normal uninstall removes the service, product firewall rule and binaries while preserving `%ProgramData%\Medialog\SigningService`, including a retained `appsettings.json` copy. Reinstall restores it and merges new defaults. Full uninstall is a separate destructive action and removes ProgramData after confirmation. Private keys in Windows/CryptoPro stores are not automatically deleted.
 
-Учётная запись должна быть создана заранее и иметь право Log on as a service. Текущий установщик назначает базовые разрешения доступа для ProgramData и Program Files, но пока не назначает и не проверяет право LSA, не проверяет доступность провайдера и среды CryptoPro, не подтверждает доступ к закрытому ключу и не выполняет реальное испытание подписания под учётной записью службы. Регистрацию и запуск службы следует считать только этапом развёртывания, а не успешной криптографической приёмкой.
-
-Учётные данные должны запрашиваться через защищённый интерфейс установщика и передаваться непосредственно в настройки службы Windows. Пароли нельзя сохранять или записывать в журналы.
+Do not deploy to production until the service identity/profile has passed CryptoPro and test-signature acceptance. See [Installer README](../README.md) and [Installer 2.0 audit](../INSTALLER_2_0_AUDIT.md).
