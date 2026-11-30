@@ -19,6 +19,7 @@ elseif (-not [System.IO.Path]::IsPathRooted($OutputDirectory)) {
 $ServiceProject = Join-Path $RepositoryRoot 'service\Medialog.SigningService\Medialog.SigningService.csproj'
 $ClientDirectory = Join-Path $RepositoryRoot 'client'
 $ClientSetupProject = Join-Path $RepositoryRoot 'installer\Client\Setup\Medialog.ClientSetup.csproj'
+$ServerSetupProject = Join-Path $RepositoryRoot 'installer\Server\Setup\Medialog.ServerSetup.csproj'
 $BridgeExecutable = Join-Path $RepositoryRoot 'native\build-x64\Release\cryptopro_native_bridge.exe'
 
 function Require-Command([string]$Name, [string]$Hint) {
@@ -39,7 +40,9 @@ foreach ($Path in @($ServiceProject, (Join-Path $ClientDirectory 'pubspec.yaml')
 $ServiceOutput = Join-Path $OutputDirectory 'Server\Service'
 $ClientOutput = Join-Path $OutputDirectory 'Client\Application'
 $InstallerOutput = Join-Path $OutputDirectory 'Installers\Client'
+$ServerInstallerOutput = Join-Path $OutputDirectory 'Installers\Server'
 $PayloadZip = Join-Path $OutputDirectory 'Client\client-payload.zip'
+$ServerPayloadZip = Join-Path $OutputDirectory 'Server\server-payload.zip'
 
 Write-Host 'Publishing Signing Service (self-contained win-x64)...' -ForegroundColor Cyan
 & dotnet publish $ServiceProject --configuration $Configuration --runtime $Runtime --self-contained true --output $ServiceOutput
