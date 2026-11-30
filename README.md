@@ -6,7 +6,7 @@
 
 Клиент обращается к единому Signing Service API по HTTPS. Сервер выполняет операции через Native Bridge, CryptoPro CSP и CAdES Runtime. Клиентский mTLS сертификат идентифицирует приложение/рабочую станцию в API; сертификат подписанта выбирается отдельно в хранилище процесса сервиса.
 
-Основной сценарий размещения текущей версии: отдельный Windows host с HTTPS endpoint и Windows Service. Desktop/localhost сценарий описан архитектурно, но не следует считать его полностью развёрнутым production режимом. Windows Service в Session 0 не должна рассчитывать на интерактивный PIN dialog пользователя.
+Основной сценарий размещения текущей версии: отдельный Windows host с HTTPS endpoint и Windows Service. Сценарий с рабочим столом и localhost описан архитектурно, но не следует считать его полностью развёрнутым режимом производственной эксплуатации. Windows Service в Session 0 не должна рассчитывать на интерактивный PIN dialog пользователя.
 
 ## Состояние криптографии
 
@@ -31,13 +31,13 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 Ключевые документы:
 - [Полный справочник API](docs/API_REFERENCE.md)
 - [Руководство клиента](docs/CLIENT_GUIDE.md)
-- [Windows installers: сборка и установка](docs/WINDOWS_INSTALLERS.md)
+- [Установщики Windows: сборка и установка](docs/WINDOWS_INSTALLERS.md)
 - [Архитектура](docs/ARCHITECTURE.md)
 - [Безопасность сервиса и PKI](docs/SERVICE_SECURITY_DESIGN.md)
 - [Windows Service host](service/README.md)
-- [Flutter Client README](client/README.md)
-- [Native Bridge protocol](docs/BRIDGE_PROTOCOL.md)
-- [Практический CAdES-BES test](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md)
+- [Руководство клиента Flutter](client/README.md)
+- [Протокол взаимодействия с Native Bridge](docs/BRIDGE_PROTOCOL.md)
+- [Практическое испытание CAdES-BES](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md)
 - [план развития](docs/ROADMAP.md)
 - [План тестирования](docs/TESTING.md)
 
@@ -59,9 +59,9 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 - Пароли service identity, PIN и закрытые ключи не должны попадать в командную строку, конфиги, логи или API.
 - Закрытые ключи не экспортируются и не передаются между клиентом и сервером.
 - Метод проверки доступности подтверждает доступность HTTP service/PKI, но не готовность CSP или приватного ключа для signing.
-- Установщики успешно собираются, но пока не прошли полную приёмочные испытания установки Windows, не подписаны Authenticode и не готовы к производственное развёртывание.
-- Client Setup пока не выполняет автоматическую настройку endpoint, доверие к корневому УЦ и регистрация по CSR.
+- Установщики успешно собираются, но пока не прошли полную приёмочные испытания установки Windows, не подписаны Authenticode и не готовы к развёртыванию в производственной среде.
+- Client Setup пока не выполняет автоматическую настройку endpoint, доверие к корневому УЦ и регистрацию по CSR.
 - Server Setup пока не проверяет CryptoPro key access и не выполняет sign/verify acceptance под service identity.
 - Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или готовность к производственной эксплуатации.
 
-См. [Security](docs/SECURITY.md), [API Reference](docs/API_REFERENCE.md) и [Windows Installer Guide](docs/WINDOWS_INSTALLERS.md).
+См. [Безопасность](docs/SECURITY.md), [Справочник API](docs/API_REFERENCE.md) и [Руководство по установщикам Windows](docs/WINDOWS_INSTALLERS.md).
