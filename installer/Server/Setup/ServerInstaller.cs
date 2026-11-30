@@ -100,8 +100,8 @@ internal static class ServerInstaller
         if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(dataRoot, "data", "pki-lifecycle.json");
         File.WriteAllText(serviceConfig, config.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
-        Run("icacls.exe", $"\"{dataRoot}\" /grant \"{account}:(OI)(CI)M\" /T /C");
-        Run("icacls.exe", $"\"{programRoot}\" /grant \"{account}:(OI)(CI)RX\" /T /C");
+        RunAcl(dataRoot, accountSid, "(OI)(CI)M");
+        RunAcl(programRoot, accountSid, "(OI)(CI)RX");
 
         var manager = OpenSCManager(null, null, ScManagerCreateService);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб.");
@@ -139,7 +139,7 @@ internal static class ServerInstaller
 
     private static SecurityIdentifier ResolveAccountSid(string account)
     {
-        var normalized = account.StartsWith(".\\\\", StringComparison.Ordinal)
+        var normalized = account.StartsWith(".\\", StringComparison.Ordinal)
             ? Environment.MachineName + account[1..]
             : account;
 
@@ -164,7 +164,7 @@ internal static class ServerInstaller
     private static void RunAcl(string directory, SecurityIdentifier accountSid, string permissions)
     {
         var sid = accountSid.Value;
-        Run("icacls.exe", $"\\\"{directory}\\\" /grant *{sid}:{permissions} /T /C",
+        Run("icacls.exe", $"\"{directory}\" /grant *{sid}:{permissions} /T /C",
             $"Не удалось назначить права «{permissions}» для каталога «{directory}». Код icacls: ");
     }
 
