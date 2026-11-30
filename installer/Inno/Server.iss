@@ -188,13 +188,47 @@ begin
 end;
 
 function InitializeUninstall(): Boolean;
+var
+  ResultCode: Integer;
+  Params, HelperPath, ScPath: string;
 begin
   Result := True;
   if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
+  begin
     Result := MsgBox(
       'ВНИМАНИЕ: будут удалены база реестра клиентов, состояние PKI, журналы и резервные копии из ProgramData. Закрытые ключи в хранилище Windows не удаляются автоматически.' + #13#10 + #13#10 +
       'Перед продолжением убедитесь, что у вас есть проверенная резервная копия. Продолжить полное удаление?',
       mbCriticalError, MB_YESNO) = IDYES;
+    if not Result then exit;
+  end;
+
+  HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
+  Params := '--uninstall';
+  if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
+    Params := Params + ' --full-cleanup';
+
+  if FileExists(HelperPath) then
+  begin
+    if not Exec(HelperPath, Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      MsgBox('Не удалось запустить помощник удаления службы. Удаление отменено, чтобы не оставить осиротевшую Windows-службу.', mbCriticalError, MB_OK);
+      Result := False;
+    end
+    else if ResultCode <> 0 then
+    begin
+      MsgBox('Помощник не смог удалить Windows-службу. Удаление отменено. Проверьте права и журнал установки.', mbCriticalError, MB_OK);
+      Result := False;
+    end;
+  end
+  else
+  begin
+    ScPath := ExpandConstant('{sys}\sc.exe');
+    Exec(ScPath, 'stop MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ScPath, 'delete MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ExpandConstant('{sys}\netsh.exe'),
+      'advfirewall firewall delete rule name="Medialog Signing Service HTTPS"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
