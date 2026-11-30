@@ -217,48 +217,33 @@ Flutter UI не хранит CA private key и не получает private key
 - Network: HTTPS/mTLS, authorization, replay protection, idempotency, network failures и concurrency.
 - PKI: CSR issuance, renewal, revoke, trust distribution, client disable и key rotation.
 - Message security: sign/encrypt/decrypt/verify для запросов и ответов, tampering, wrong recipient, expired message, replay и key rollover.
-- Logging: дневная структура каталогов, раздельные error/interaction/service logs, toggles, ACL, retention, redaction и disk-full behavior.
-- Admin UI: все перечисленные экраны работают через API и покрыты тестами.
-- CI, installer, upgrade/uninstall, compatibility matrix, security review, operational runbook и release acceptance report.
+- Журналирование: дневная структура каталогов, отдельные журналы ошибок, взаимодействий и службы, переключатели, ACL, сроки хранения, сокрытие чувствительных данных и поведение при заполнении диска.
+- Административный интерфейс: все перечисленные экраны работают через API и покрыты испытаниями.
+- CI, установщик, обновление и удаление, матрица совместимости, аудит безопасности, эксплуатационная инструкция и отчёт о приёмке выпуска.
 
-Реальные CryptoPro/TSP/OCSP и Windows Service тесты должны выполняться на целевой Windows-машине с установленными CSP, CAdES Runtime и подходящими тестовыми сертификатами. Наличие исходников или успешной CI-компиляции не заменяет эти проверки.
+Реальные испытания CryptoPro/TSP/OCSP и службы Windows должны выполняться на целевой Windows-машине с установленными CSP, CAdES Runtime и подходящими тестовыми сертификатами. Наличие исходного кода или успешной автоматической компиляции не заменяет эти проверки.
 
-## 4.4 Persistent client registry
+## 4.4 Постоянный реестр клиентов
 
-The Signing Service maintains a local SQLite registry at the configured
-`SigningService:Registry:DatabasePath` (default:
-`%ProgramData%/Medialog/SigningService/data/client-registry.db`).
+Служба подписания использует локальный реестр SQLite. Путь задаётся параметром
+`SigningService:Registry:DatabasePath`. Значение по умолчанию:
+`%ProgramData%/Medialog/SigningService/data/client-registry.db`.
 
-The initial schema contains:
+Начальная схема содержит следующие таблицы:
 
-- `Clients`: stable clientId, display name, status, roles and creation/update metadata.
-- `ClientCertificates`: certificate thumbprint, serial, subject/issuer, validity, status and revocation metadata.
-- `RegistryAudit`: append-only administrative events with actor, action, target and structured details.
+- `Clients`: постоянный clientId, отображаемое имя, статус, роли, сведения о создании и изменении записи.
+- `ClientCertificates`: отпечаток сертификата, серийный номер, субъект и издатель, срок действия, статус и сведения об отзыве.
+- `RegistryAudit`: добавляемые без перезаписи административные события с указанием инициатора, действия, целевого объекта и структурированных подробностей.
 
-Client states are `Active`, `Suspended` and `Revoked`. Certificate states are
-`Active` and `Revoked`. A certificate is accepted only when its registry row
-exists, its certificate status is Active, its client status is Active and its
-NotAfter timestamp is in the future. The TLS certificate-chain and validity
-checks remain mandatory and are performed before registry authorization.
+Состояния клиента: `Active`, `Suspended` и `Revoked`. Состояния сертификата:
+`Active` и `Revoked`. Сертификат принимается, только если его запись существует в реестре, статус сертификата и клиента равен Active, а время NotAfter ещё не наступило. Проверки цепочки TLS-сертификата и срока его действия обязательны и выполняются до авторизации по реестру.
 
-The administrator API currently supports client creation, role changes, state
-changes, certificate inventory lookup and audit lookup. Client certificates
-are not manually imported by this API. CSR enrollment is the only planned
-normal issuance path and will populate ClientCertificates after server-side
-issuance and validation.
+В настоящее время административный API поддерживает создание клиентов, изменение ролей и статусов, просмотр перечня сертификатов и чтение аудита. Ручной импорт клиентских сертификатов через этот API не предусмотрен. Единственным штатным способом выдачи сертификата должна стать регистрация по CSR с последующим выпуском и проверкой сертификата на сервере.
 
-For initial bootstrap only, the existing
-`TrustedClientThumbprints` / `AdminClientThumbprints` configuration remains
-as a fallback. It allows a pre-provisioned administrator to enter the API and
-create registry records before enrollment exists. Once clients are enrolled,
-their registry records become the authorization source. A thumbprint already
-present in the registry but suspended/revoked is denied and cannot fall back
-to the bootstrap allowlist.
+Для первоначальной настройки временно сохраняется резервный механизм на основе параметров
+`TrustedClientThumbprints` и `AdminClientThumbprints`. Он позволяет заранее подготовленному администратору войти в API и создать записи реестра до появления регистрации клиентов. После регистрации клиентов источником авторизации становятся записи реестра. Если отпечаток уже присутствует в реестре, но клиент или сертификат приостановлен либо отозван, доступ запрещается; резервный список не может восстановить доступ.
 
-The SQLite file and its parent directory must be ACL-restricted to the service
-identity and designated server administrators. The database is local service
-state, not a network share. Backup, restore, integrity checking, encryption at
-rest and retention are operational hardening tasks before production.
+Файл SQLite и родительский каталог должны быть защищены ACL: доступ предоставляется только учётной записи службы и назначенным администраторам сервера. База является локальным состоянием службы, а не сетевым ресурсом. До производственной эксплуатации необходимо завершить резервное копирование, восстановление, проверку целостности, защиту данных на диске и настройку срока хранения резервных копий.
 
 
 ## SQLite client registry
