@@ -120,7 +120,17 @@ internal static class ServerInstaller
             if (!StartService(service, 0, IntPtr.Zero))
             {
                 var error = Marshal.GetLastWin32Error();
-                throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась. Проверьте журналы Windows и CryptoPro под выбранной учётной записью.");
+                var details = error switch
+                {
+                    2 or 3 => "Windows не нашла исполняемый файл службы или один из необходимых файлов.",
+                    5 => "Отказано в доступе. Проверьте разрешения на папку установки и доступ служебной учётной записи к файлам.",
+                    1069 => "Windows не смогла выполнить вход под указанной учётной записью. Проверьте пароль и наличие права «Вход в качестве службы» (SeServiceLogonRight). Локальная или доменная политика безопасности может запрещать этот вход.",
+                    1053 => "Служба не ответила на запрос запуска вовремя. Проверьте журнал Application и журнал Medialog Signing Service.",
+                    193 => "Неверный формат EXE или несовпадение архитектуры приложения и Windows.",
+                    _ => "Откройте Просмотр событий → Журналы Windows → Система и Application. Найдите события Service Control Manager и .NET Runtime на момент запуска."
+                };
+                throw new InvalidOperationException(
+                    $"Служба зарегистрирована, но не запустилась. Код Windows: {error} ({new Win32Exception(error).Message}). {details}\n\nИмя службы: {ServiceName}\nУчётная запись: {account}\nИсполняемый файл: {serviceExe}");
             }
         }
         catch
