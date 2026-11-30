@@ -6,6 +6,8 @@ on:
     paths:
       - "installer/Inno/**"
       - "installer/Server/ServiceProvisioner/**"
+      - "installer/scripts/**"
+      - "installer/scripts/**"
       - ".github/workflows/installer-2.0-inno.yml"
   pull_request:
     paths:
@@ -49,6 +51,10 @@ jobs:
           Set-Content (Join-Path $server "appsettings.json") '{"SigningService":{}}'
           "CLIENT_PAYLOAD=$client" >> $env:GITHUB_ENV
           "SERVER_PAYLOAD=$server" >> $env:GITHUB_ENV
+
+      - name: Generate branded wizard artwork
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/scripts/generate-wizard-assets.ps1
 
       - name: Compile Client Setup
         shell: pwsh
