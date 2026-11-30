@@ -61,7 +61,7 @@ foreach ($Path in @($ServiceProject, $ProvisionerProject, $ClientScript, $Server
 
 $ServiceOutput = Join-Path $OutputDirectory 'Server\Service'
 $ClientOutput = Join-Path $OutputDirectory 'Client\Application'
-$ProvisionerOutput = Join-Path $RepositoryRoot 'installer\Server\ServiceProvisioner\bin\Release\net10.0-windows\win-x64\publish'
+$ProvisionerOutput = Join-Path $OutputDirectory 'Server\ServiceProvisioner'
 $InstallerRoot = Join-Path $OutputDirectory 'Installers'
 $ClientInstallerOutput = Join-Path $InstallerRoot 'Client'
 $ServerInstallerOutput = Join-Path $InstallerRoot 'Server'
@@ -72,6 +72,8 @@ foreach ($Directory in @($ServiceOutput, $ClientOutput, $ClientInstallerOutput, 
     }
     New-Item -ItemType Directory -Path $Directory -Force | Out-Null
 }
+
+if ($Runtime -ne 'win-x64') { throw 'Installer 2.0 currently supports win-x64 only.' }
 
 Write-Host '[1/6] Publishing Signing Service (self-contained win-x64)...' -ForegroundColor Cyan
 Invoke-Checked -FilePath 'dotnet' -Arguments @(
