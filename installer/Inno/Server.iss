@@ -95,7 +95,18 @@ begin
   ServiceAccountPage.Add('Учётная запись (например, .\MedialogSign):', False);
   ServiceAccountPage.Values[0] := '.\MedialogSign';
 
-  InstallLogPath := ExpandConstant('{commonappdata}\Medialog\SigningService\logs\installer.log');
+  ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
+  TempHelperPath := ExpandConstant('{tmp}\Medialog.ServiceProvisioner.exe');
+  SettingsPath := ExpandConstant('{tmp}\Medialog.ServerSetup.ini');
+  ExportParams := '--export-settings --install-root "' + ExpandConstant('{app}') +
+    '" --output "' + SettingsPath + '"';
+  if Exec(TempHelperPath, ExportParams, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+     (ResultCode = 0) and FileExists(SettingsPath) then
+  begin
+    NetworkPage.Values[0] := GetIniString('Network', 'BindAddress', NetworkPage.Values[0], SettingsPath);
+    NetworkPage.Values[1] := GetIniString('Network', 'AdvertisedName', NetworkPage.Values[1], SettingsPath);
+    NetworkPage.Values[2] := GetIniString('Network', 'Port', NetworkPage.Values[2], SettingsPath);
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
