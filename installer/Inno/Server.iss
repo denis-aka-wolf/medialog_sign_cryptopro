@@ -142,15 +142,26 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
   HelperPath: string;
+  ScPath: string;
 begin
   Result := '';
   HelperPath := ExpandConstant('{app}\\tools\\Medialog.ServiceProvisioner.exe');
+  ScPath := ExpandConstant('{sys}\\sc.exe');
   if FileExists(HelperPath) then
   begin
     if not Exec(HelperPath, '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       Result := 'Не удалось запустить помощник остановки службы.'
     else if ResultCode <> 0 then
       Result := 'Не удалось корректно остановить существующую службу. Обновление отменено, данные не затронуты.';
+  end
+  else
+  begin
+    if Exec(ScPath, 'query MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    begin
+      Exec(ScPath, 'stop MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+      if (ResultCode <> 0) and (ResultCode <> 1062) then
+        Result := 'Не удалось остановить ранее установленную службу. Закройте её вручную и повторите обновление.';
+    end;
   end;
 end;
 
