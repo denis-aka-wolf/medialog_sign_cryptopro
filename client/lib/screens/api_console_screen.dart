@@ -568,8 +568,33 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('MEDIALOG SIGN  /  ADMIN CONSOLE'),
+      title: Row(
+        children: [
+          CustomPaint(
+            size: const Size(38, 38),
+            painter: _MedialogBrandMarkPainter(),
+          ),
+          const SizedBox(width: 12),
+          const Text(
+            'Medialog Sign CryptoPro',
+            style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
+          ),
+          const SizedBox(width: 14),
+          Container(width: 1, height: 24, color: const Color(0xFFD8E2F0)),
+          const SizedBox(width: 14),
+          const Text(
+            'ADMIN CONSOLE',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.1,
+              color: Color(0xFF526783),
+            ),
+          ),
+        ],
+      ),
       backgroundColor: Colors.white,
+      surfaceTintColor: Colors.white,
     ),
     body: Column(
       children: [
@@ -927,4 +952,67 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       ),
     );
   }
+}
+
+
+class _MedialogBrandMarkPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 512);
+    final shield = Path()
+      ..moveTo(256, 35)
+      ..lineTo(432, 111)
+      ..lineTo(421, 286)
+      ..cubicTo(410, 381, 346, 449, 256, 489)
+      ..cubicTo(166, 449, 102, 381, 91, 286)
+      ..lineTo(80, 111)
+      ..close();
+    final shieldPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [Color(0xFF12A5FF), Color(0xFF0758D8), Color(0xFF061B68)],
+      ).createShader(const Rect.fromLTWH(70, 30, 380, 470));
+    canvas.drawPath(shield, shieldPaint);
+    canvas.drawPath(shield, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 8
+      ..color = const Color(0xFF38BFFF));
+    final nib = Path()
+      ..moveTo(256, 114)
+      ..lineTo(181, 252)
+      ..lineTo(224, 313)
+      ..lineTo(256, 391)
+      ..lineTo(288, 313)
+      ..lineTo(331, 252)
+      ..close();
+    canvas.drawPath(nib, Paint()..color = const Color(0xFFF7FCFF));
+    canvas.drawLine(
+      const Offset(256, 116), const Offset(256, 385),
+      Paint()..color = const Color(0xFF0874E8)..strokeWidth = 12..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(const Offset(256, 253), 24, Paint()..color = const Color(0xFF0755C8));
+    canvas.drawCircle(const Offset(256, 253), 24, Paint()
+      ..style = PaintingStyle.stroke..strokeWidth = 5..color = const Color(0xFFEAF8FF));
+    final orbit = Path()
+      ..moveTo(58, 327)
+      ..cubicTo(132, 401, 296, 371, 432, 220)
+      ..cubicTo(464, 184, 477, 147, 469, 118)
+      ..cubicTo(453, 64, 369, 57, 306, 85);
+    final orbitPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 25
+      ..strokeCap = StrokeCap.round
+      ..shader = const LinearGradient(
+        begin: Alignment.centerLeft,
+        end: Alignment.centerRight,
+        colors: [Color(0xFF00D4FF), Color(0xFF168BFF), Color(0xFF062FBA)],
+      ).createShader(const Rect.fromLTWH(40, 60, 460, 360));
+    canvas.drawPath(orbit, orbitPaint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "com.example" "\0"
-            VALUE "FileDescription", "medialog_signing_client" "\0"
+            VALUE "CompanyName", "Medialog" "\0"
+            VALUE "FileDescription", "Medialog Sign CryptoPro Client" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "medialog_signing_client" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved." "\0"
-            VALUE "OriginalFilename", "medialog_signing_client.exe" "\0"
-            VALUE "ProductName", "medialog_signing_client" "\0"
+            VALUE "InternalName", "MedialogSignCryptoProClient" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Medialog. All rights reserved." "\0"
+            VALUE "OriginalFilename", "MedialogSignCryptoProClient.exe" "\0"
+            VALUE "ProductName", "Medialog Sign CryptoPro" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
