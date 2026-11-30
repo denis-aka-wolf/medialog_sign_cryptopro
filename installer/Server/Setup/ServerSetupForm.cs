@@ -9,39 +9,83 @@ namespace Medialog.ServerSetup;
 
 internal sealed class ServerSetupForm : Form
 {
-    private readonly TextBox _bind = new() { Text = "0.0.0.0", Width = 390 };
-    private readonly TextBox _advertised = new() { Text = Environment.MachineName, Width = 390 };
-    private readonly NumericUpDown _port = new() { Minimum = 1, Maximum = 65535, Value = 8443, Width = 120 };
-    private readonly TextBox _account = new() { Text = @".\MedialogSvc", Width = 390 };
-    private readonly TextBox _password = new() { UseSystemPasswordChar = true, Width = 390 };
-    private readonly Button _install = new() { Text = "Установить службу", AutoSize = true };
+    private readonly TextBox _bind = new() { Text = "0.0.0.0" };
+    private readonly TextBox _advertised = new() { Text = Environment.MachineName };
+    private readonly NumericUpDown _port = new() { Minimum = 1, Maximum = 65535, Value = 8443, Width = 140 };
+    private readonly TextBox _account = new() { Text = @".\MedialogSvc" };
+    private readonly TextBox _password = new() { UseSystemPasswordChar = true };
+    private readonly Button _install = new() { Text = "Установить службу", AutoSize = true, MinimumSize = new Size(170, 38) };
 
     public ServerSetupForm()
     {
         Text = "Установка Medialog Signing Service";
-        Width = 600; Height = 470; MinimumSize = new Size(600, 470);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(820, 570);
+        MinimumSize = new Size(760, 520);
         StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false;
-        var panel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(22), ColumnCount = 2, RowCount = 7, AutoSize = true };
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimizeBox = true;
+
+        var scroll = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Padding = new Padding(24),
+        };
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 7,
+            Padding = new Padding(0, 0, 0, 8),
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 220));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
         AddRow(panel, 0, "Адрес прослушивания", _bind);
         AddRow(panel, 1, "DNS/IP для клиентов и TLS", _advertised);
         AddRow(panel, 2, "HTTPS-порт", _port);
         AddRow(panel, 3, "Учётная запись службы", _account);
         AddRow(panel, 4, "Пароль учётной записи", _password);
-        var note = new Label { AutoSize = true, MaximumSize = new Size(510, 80), Text = "Служба не запускается от LocalSystem. Укажите отдельную Windows-учётную запись с правом входа в качестве службы. CryptoPro CSP и CAdES Runtime должны быть предварительно установлены." };
-        panel.Controls.Add(note, 0, 5); panel.SetColumnSpan(note, 2);
+
+        var note = new Label
+        {
+            AutoSize = true,
+            MaximumSize = new Size(690, 0),
+            Margin = new Padding(0, 14, 0, 20),
+            Text = "Служба не запускается от LocalSystem. Укажите отдельную Windows-учётную запись с правом входа в качестве службы. CryptoPro CSP и CAdES Runtime должны быть предварительно установлены.",
+        };
+        panel.Controls.Add(note, 0, 5);
+        panel.SetColumnSpan(note, 2);
+
+        _install.Anchor = AnchorStyles.Right;
+        _install.Margin = new Padding(0, 4, 0, 4);
         panel.Controls.Add(_install, 1, 6);
+        scroll.Controls.Add(panel);
+        Controls.Add(scroll);
+
         _install.Click += async (_, _) => await InstallAsync();
-        Controls.Add(panel);
     }
 
     private static void AddRow(TableLayoutPanel panel, int row, string label, Control control)
     {
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
-        panel.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left }, 0, row);
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var caption = new Label
+        {
+            Text = label,
+            AutoSize = true,
+            MaximumSize = new Size(205, 0),
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 8, 12, 8),
+        };
         control.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        control.Margin = new Padding(0, 5, 0, 5);
+        if (control is TextBox textBox)
+            textBox.MinimumSize = new Size(0, 30);
+        panel.Controls.Add(caption, 0, row);
         panel.Controls.Add(control, 1, row);
     }
 
