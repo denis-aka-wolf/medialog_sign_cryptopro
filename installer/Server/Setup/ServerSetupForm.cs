@@ -50,6 +50,8 @@ internal sealed class ServerSetupForm : Form
         AddRow(panel, 2, "HTTPS-порт", _port);
         AddRow(panel, 3, "Учётная запись службы", _account);
         AddRow(panel, 4, "Пароль учётной записи", _password);
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var note = new Label
         {
