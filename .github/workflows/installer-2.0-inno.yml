@@ -35,7 +35,7 @@ jobs:
       - name: Publish service provisioner
         shell: pwsh
         run: |
-          dotnet publish installer/Server/ServiceProvisioner/Medialog.ServiceProvisioner.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          dotnet publish installer/Server/ServiceProvisioner/Medialog.ServiceProvisioner.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/installer-staging/Server/ServiceProvisioner
           if ($LASTEXITCODE -ne 0) { throw "ServiceProvisioner publish failed." }
 
       - name: Create compile-test payloads
