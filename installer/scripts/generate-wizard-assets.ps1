@@ -106,5 +106,5 @@ function New-MedialogWizardBitmap {
 }
 
 New-MedialogWizardBitmap -Width 164 -Height 314 -Path (Join-Path $OutputDirectory 'wizard-side.bmp') -IncludeWordmark $true
-New-MedialogWizardBitmap -Width 55 -Height 55 -Path (Join-Path $OutputDirectory 'wizard-small.bmp') -IncludeWordmark $false
+New-MedialogWizardBitmap -Width 164 -Height 164 -Path (Join-Path $OutputDirectory 'wizard-small.bmp') -IncludeWordmark $false
 Write-Host "Installer artwork created in $OutputDirectory" -ForegroundColor Green
