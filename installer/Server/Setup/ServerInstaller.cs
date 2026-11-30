@@ -43,6 +43,10 @@ internal static class ServerInstaller
             account.Equals("NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Укажите допустимую отдельную Windows-учётную запись. LocalSystem запрещён.", nameof(account));
 
+        // Resolve the account before touching Program Files or ProgramData. icacls accepts a SID
+        // reliably regardless of Windows display language and avoids name-lookup ambiguity.
+        var accountSid = ResolveAccountSid(account);
+
         var payload = typeof(ServerInstaller).Assembly.GetManifestResourceStream("ServerPayload.zip")
             ?? throw new InvalidOperationException("Серверный payload не встроен. Пересоберите release artifacts.");
         var programRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Medialog", "SigningService");
@@ -96,8 +100,8 @@ internal static class ServerInstaller
         if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(dataRoot, "data", "pki-lifecycle.json");
         File.WriteAllText(serviceConfig, config.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
-        Run("icacls.exe", $"\"{dataRoot}\" /grant \"{account}:(OI)(CI)M\" /T /C");
-        Run("icacls.exe", $"\"{programRoot}\" /grant \"{account}:(OI)(CI)RX\" /T /C");
+        RunAcl(dataRoot, accountSid, "(OI)(CI)M");
+        RunAcl(programRoot, accountSid, "(OI)(CI)RX");
 
         var manager = OpenSCManager(null, null, ScManagerCreateService);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб.");
@@ -116,7 +120,17 @@ internal static class ServerInstaller
             if (!StartService(service, 0, IntPtr.Zero))
             {
                 var error = Marshal.GetLastWin32Error();
-                throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась. Проверьте журналы Windows и CryptoPro под выбранной учётной записью.");
+                var details = error switch
+                {
+                    2 or 3 => "Windows не нашла исполняемый файл службы или один из необходимых файлов.",
+                    5 => "Отказано в доступе. Проверьте разрешения на папку установки и доступ служебной учётной записи к файлам.",
+                    1069 => "Windows не смогла выполнить вход под указанной учётной записью. Проверьте пароль и наличие права «Вход в качестве службы» (SeServiceLogonRight). Локальная или доменная политика безопасности может запрещать этот вход.",
+                    1053 => "Служба не ответила на запрос запуска вовремя. Проверьте журнал Application и журнал Medialog Signing Service.",
+                    193 => "Неверный формат EXE или несовпадение архитектуры приложения и Windows.",
+                    _ => "Откройте Просмотр событий → Журналы Windows → Система и Application. Найдите события Service Control Manager и .NET Runtime на момент запуска."
+                };
+                throw new InvalidOperationException(
+                    $"Служба зарегистрирована, но не запустилась. Код Windows: {error} ({new Win32Exception(error).Message}). {details}\n\nИмя службы: {ServiceName}\nУчётная запись: {account}\nИсполняемый файл: {serviceExe}");
             }
         }
         catch
@@ -133,6 +147,37 @@ internal static class ServerInstaller
         }
     }
 
+    private static SecurityIdentifier ResolveAccountSid(string account)
+    {
+        var normalized = account.StartsWith(".\\", StringComparison.Ordinal)
+            ? Environment.MachineName + account[1..]
+            : account;
+
+        try
+        {
+            return (SecurityIdentifier)new NTAccount(normalized).Translate(typeof(SecurityIdentifier));
+        }
+        catch (IdentityNotMappedException ex)
+        {
+            throw new InvalidOperationException(
+                $"Windows не нашла учётную запись «{account}». Создайте локального пользователя Windows с таким именем либо укажите существующую учётную запись в формате ИМЯ_КОМПЬЮТЕРА\\пользователь или ДОМЕН\\пользователь. Проверьте имя в оснастке «Локальные пользователи и группы».",
+                ex);
+        }
+        catch (SystemException ex)
+        {
+            throw new InvalidOperationException(
+                $"Не удалось проверить учётную запись «{account}». Убедитесь, что она существует и Windows может разрешить её имя.",
+                ex);
+        }
+    }
+
+    private static void RunAcl(string directory, SecurityIdentifier accountSid, string permissions)
+    {
+        var sid = accountSid.Value;
+        Run("icacls.exe", $"\"{directory}\" /grant *{sid}:{permissions} /T /C",
+            $"Не удалось назначить права «{permissions}» для каталога «{directory}». Код icacls: ");
+    }
+
     private static bool ServiceExists()
     {
         using var process = Process.Start(new ProcessStartInfo("sc.exe", $"query {ServiceName}") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!;
@@ -140,13 +185,29 @@ internal static class ServerInstaller
         return process.ExitCode == 0;
     }
 
-    private static void Run(string file, string arguments)
+    private static void Run(string file, string arguments, string? errorPrefix = null)
     {
-        using var process = Process.Start(new ProcessStartInfo(file, arguments) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })
-            ?? throw new InvalidOperationException($"Не удалось запустить {file}.");
-        var stdout = process.StandardOutput.ReadToEnd();
-        var stderr = process.StandardError.ReadToEnd();
+        using var process = Process.Start(new ProcessStartInfo(file, arguments)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
+            StandardErrorEncoding = System.Text.Encoding.UTF8
+        }) ?? throw new InvalidOperationException($"Не удалось запустить системную утилиту {file}.");
+
+        // Drain both streams to avoid blocking, but do not display localized console output:
+        // its OEM code page varies by Windows language and is a common source of mojibake.
+        var stdoutTask = process.StandardOutput.ReadToEndAsync();
+        var stderrTask = process.StandardError.ReadToEndAsync();
         process.WaitForExit();
-        if (process.ExitCode != 0) throw new InvalidOperationException($"{file} завершился с кодом {process.ExitCode}: {stdout} {stderr}");
+        Task.WaitAll(stdoutTask, stderrTask);
+
+        if (process.ExitCode != 0)
+        {
+            var prefix = errorPrefix ?? $"Системная утилита {file} завершилась с ошибкой. ";
+            throw new InvalidOperationException($"{prefix}Код завершения: {process.ExitCode}. Проверьте права администратора и параметры установки.");
+        }
     }
 }
