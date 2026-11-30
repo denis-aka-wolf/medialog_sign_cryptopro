@@ -5,6 +5,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Security;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -108,8 +109,8 @@ internal static class Program
 
         using var form = new CredentialForm(account);
         if (form.ShowDialog() != DialogResult.OK) return;
-        var password = form.Password;
-        if (string.IsNullOrEmpty(password))
+        using var password = form.Password;
+        if (password.Length == 0)
             throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
 
         var sid = ResolveSid(account);
@@ -172,7 +173,7 @@ internal static class Program
         }
     }
 
-    private static void ValidateServiceCredentials(string account, string password)
+    private static void ValidateServiceCredentials(string account, SecureString password)
     {
         string domain;
         string user;
@@ -190,17 +191,22 @@ internal static class Program
             user = normalized;
         }
 
-        if (!Native.LogonUser(user, domain, password, 5, 0, out var token))
+        var passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
+        try
         {
-            var error = Marshal.GetLastWin32Error();
-            var explanation = error == 1385
-                ? "Учетной записи запрещён тип входа «служба». Проверьте локальную и доменную политики «Вход в качестве службы» и «Запретить вход в качестве службы»."
-                : error == 1326
-                    ? "Windows отклонила имя пользователя или пароль."
-                    : new Win32Exception(error).Message;
-            throw new InvalidOperationException($"Проверка учётных данных «{account}» не пройдена. {explanation} (код {error}).");
+            if (!Native.LogonUser(user, domain, passwordPtr, 5, 0, out var token))
+            {
+                var error = Marshal.GetLastWin32Error();
+                var explanation = error == 1385
+                    ? "Учетной записи запрещён тип входа «служба». Проверьте локальную и доменную политики «Вход в качестве службы» и «Запретить вход в качестве службы»."
+                    : error == 1326
+                        ? "Windows отклонила имя пользователя или пароль."
+                        : new Win32Exception(error).Message;
+                throw new InvalidOperationException($"Проверка учётных данных «{account}» не пройдена. {explanation} (код {error}).");
+            }
+            Native.CloseHandle(token);
         }
-        Native.CloseHandle(token);
+        finally { Marshal.ZeroFreeGlobalAllocUnicode(passwordPtr); }
     }
 
     private static void EnsureServiceLogonRight(SecurityIdentifier sid)
@@ -249,7 +255,7 @@ internal static class Program
     {
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var status = Native.LsaEnumerateAccountRights(policy, sid, out var buffer, out var count);
-        if (status == unchecked((int)0xC0000034)) return result; // STATUS_OBJECT_NAME_NOT_FOUND
+        if (status == 0xC0000034u) return result; // STATUS_OBJECT_NAME_NOT_FOUND
         if (status != 0) throw new Win32Exception((int)Native.LsaNtStatusToWinError(status), "Не удалось прочитать права учётной записи.");
         try
         {
@@ -286,7 +292,7 @@ internal static class Program
         throw new InvalidOperationException("Windows не освободила регистрацию старой службы. Перезагрузите компьютер и повторите обновление.");
     }
 
-    private static void CreateAndStartService(string exe, string account, string password)
+    private static void CreateAndStartService(string exe, string account, SecureString password)
     {
         var manager = Native.OpenSCManager(null, null, 0x0002);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
@@ -294,7 +300,7 @@ internal static class Program
         IntPtr passwordPtr = IntPtr.Zero;
         try
         {
-            passwordPtr = Marshal.StringToHGlobalUni(password);
+            passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
             service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
                 0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, account, passwordPtr);
             if (service == IntPtr.Zero)
@@ -427,7 +433,7 @@ internal static class Program
     {
         private readonly TextBox _account;
         private readonly TextBox _password;
-        public string Password => _password.Text;
+        public SecureString Password => ToSecureString(_password.Text);
 
         public CredentialForm(string account)
         {
@@ -471,6 +477,15 @@ internal static class Program
             layout.Controls.Add(buttons, 0, 3); layout.SetColumnSpan(buttons, 2);
             Controls.Add(layout);
             AcceptButton = ok; CancelButton = cancel;
+            ok.Click += (_, _) => { if (_password.Text.Length == 0) { MessageBox.Show(this, "Введите пароль учётной записи.", "Medialog Sign", MessageBoxButtons.OK, MessageBoxIcon.Warning); DialogResult = DialogResult.None; } };
+        }
+
+        private static SecureString ToSecureString(string value)
+        {
+            var result = new SecureString();
+            foreach (var ch in value) result.AppendChar(ch);
+            result.MakeReadOnly();
+            return result;
         }
     }
 
@@ -490,7 +505,7 @@ internal static class Program
         }
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        internal static extern bool LogonUser(string user, string domain, string password, int logonType, int logonProvider, out IntPtr token);
+        internal static extern bool LogonUser(string user, string domain, IntPtr password, int logonType, int logonProvider, out IntPtr token);
         [DllImport("kernel32.dll", SetLastError = true)]
         internal static extern bool CloseHandle(IntPtr handle);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
