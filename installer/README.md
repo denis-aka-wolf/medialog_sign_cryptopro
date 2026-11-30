@@ -1,42 +1,42 @@
 # Рабочая область установщиков Windows
 
-This directory contains the Windows сценарий подготовки выпускного комплекта and setup projects.
+В этом каталоге находятся проекты установщиков Windows и сценарий подготовки комплекта для выпуска.
 
 ## Политика учётной записи службы
 
-The Signing Service must never run as `LocalSystem`. The Server Setup default is a separately specified Windows user account. The administrator may explicitly choose the interactive user account when it is stable, has a loaded profile, and has service logon rights. There is no LocalSystem option or fallback.
+Служба подписания ни при каких обстоятельствах не должна запускаться от LocalSystem. По умолчанию установщик сервера использует отдельно указанную учётную запись Windows. Администратор может явно выбрать текущую интерактивную учётную запись, если она подходит для стабильной работы, имеет загруженный профиль и право запуска служб. Вариант LocalSystem и переход на него при ошибке отсутствуют.
 
-The учётная запись службы password must be collected by a secure installer UI and handed directly to the Windows service configuration API. It must not be stored in appsettings, response files, MSI logs, process command lines, or release artifacts.
+Пароль учётной записи службы должен запрашиваться в защищённом интерфейсе установщика и передаваться непосредственно в API настройки службы Windows. Его запрещено сохранять в appsettings, файлах ответов, журналах MSI, командной строке процессов или выпускных файлах.
 
 ## Сборка выпускных файлов и установщика клиента
 
-From the repository root, run:
+Из корневого каталога репозитория выполните команды:
 
-```powershell
+~~~powershell
 .\scripts\build-bridge.ps1
 .\installer\scripts\build-release-artifacts.ps1
-```
+~~~
 
-The staging script publishes the .NET service автономный for win-x64, builds the Flutter Windows client in Release mode, and stages the already-built Native Bridge. It then embeds the Flutter bundle into a автономный Client Setup executable.
+Сценарий подготавливает автономную публикацию службы .NET для win-x64, собирает выпускную версию клиента Flutter для Windows и добавляет ранее собранный Native Bridge. Затем файлы клиента Flutter встраиваются в автономный исполняемый файл установщика клиента.
 
-Output is written to `artifacts\installer-staging\`. The current client setup is:
+Результат сохраняется в artifacts\installer-staging\. Текущий установщик клиента:
 
-```text
+~~~text
 artifacts\installer-staging\Installers\Client\Medialog-Client-Setup.exe
-```
+~~~
 
-Установщик клиента поддерживает для текущего пользователя installation under `%LOCALAPPDATA%\Programs\Medialog\SigningClient` and для всех пользователей installation under Program Files. It creates a Start Menu shortcut and a scoped Windows uninstall entry. It does not yet configure the server URL, establish доверие к корневому УЦ, or perform регистрация CSR. Those remain client onboarding work.
+Установщик клиента поддерживает установку для текущего пользователя в %LOCALAPPDATA%\Programs\Medialog\SigningClient и для всех пользователей в Program Files. Он создаёт ярлык в меню «Пуск» и запись об установке в списке установленных программ Windows. Пока он не настраивает адрес сервера, доверие к корневому УЦ и регистрацию по CSR. Эти функции ещё предстоит реализовать в процессе первоначальной настройки клиента.
 
 ## Состояние установщика сервера
 
-A first Server Setup bootstrapper is now packaged as `Installers/Server/Medialog-Server-Setup.exe`. It embeds the автономный service payload, asks for bind IP, advertised DNS/IP, HTTPS port, and a non-system Windows account, writes the selected endpoint and SAN to the service configuration, creates ProgramData directories, applies basic NTFS ACLs, registers an automatic Windows service using the SCM API (password is passed through a protected native buffer, not a command line), adds a LocalSubnet-scoped firewall rule, and starts the service. Existing service registrations are not overwritten.
+Первый вариант установщика сервера сформирован по пути Installers/Server/Medialog-Server-Setup.exe. Установщик содержит автономный комплект службы. В мастере запрашиваются IP-адрес прослушивания, внешний DNS/IP, HTTPS-порт и отдельная учётная запись Windows. Выбранные адрес и SAN записываются в конфигурацию службы; создаются каталоги ProgramData; назначаются базовые разрешения NTFS; через API SCM регистрируется автоматическая служба Windows. Пароль передаётся через защищённый нативный буфер, а не через командную строку. Затем добавляется правило брандмауэра для локальной подсети и запускается служба. Существующая регистрация службы не перезаписывается.
 
-This is an implementation baseline, not a готовый к производственной эксплуатации установщик. The selected Windows account must already exist and have `Log on as a service`; LocalSystem is rejected. The current bootstrapper does not yet provision that LSA right, launch Client Setup unelevated in the original user's session, detect CryptoPro prerequisites, validate the loaded profile/разрешения доступа к закрытым ключам, run a signing test under the service identity, or verify successful проверку доступности и диагностику after startup. Upgrade/repair/uninstall and rollback are not implemented. Do not deploy to production until those gates are completed and the local Windows acceptance tests pass.
+Это базовая реализация, а не готовый к производственной эксплуатации установщик. Выбранная учётная запись Windows должна быть создана заранее и иметь право Log on as a service; LocalSystem отклоняется. Текущая версия установщика пока не назначает это право LSA, не запускает установщик клиента без повышения привилегий в исходной пользовательской сессии, не обнаруживает необходимые компоненты CryptoPro, не проверяет загруженный профиль и разрешения доступа к закрытым ключам, не выполняет тест подписания под учётной записью службы и не проверяет успешность диагностики после запуска. Обновление, восстановление, удаление и откат пока не реализованы. Не разворачивайте систему в производственной среде до завершения этих этапов и успешного прохождения локальных приёмочных испытаний Windows.
 
-CryptoPro CSP and CAdES Runtime are vendor prerequisites and are not redistributed by this repository. The installer must detect their absence and direct the administrator to approved vendor installers.
+CryptoPro CSP и CAdES Runtime являются обязательными предварительными компонентами. Этот репозиторий не распространяет их дистрибутивы. Установщик должен обнаруживать их отсутствие и направлять администратора к утверждённым установочным пакетам поставщика.
 
 ## Сохранность данных
 
-Application binaries belong under Program Files or the для текущего пользователя Programs directory. Mutable service data belongs under ProgramData. Client roaming preferences, when introduced, belong under `%APPDATA%\Medialog`; executables must not be installed in Roaming.
+Исполняемые файлы приложения размещаются в Program Files или каталоге Programs текущего пользователя. Изменяемые данные службы хранятся в ProgramData. Пользовательские настройки клиента, когда они будут реализованы, следует размещать в %APPDATA%\Medialog; исполняемые файлы нельзя устанавливать в Roaming.
 
-Client uninstall removes only its own application files, shortcut, and uninstall registration. Server upgrade and ordinary uninstall must preserve the service database, PKI keys and certificates, TLS identity, logs, and backups.
+Удаление клиента затрагивает только файлы самого приложения, его ярлык и запись в списке установленных программ. При обновлении и штатном удалении сервера необходимо сохранять базу службы, ключи и сертификаты PKI, TLS-идентичность, журналы и резервные копии.
