@@ -1,17 +1,17 @@
 # Установщик сервера
 
-The initial Server Setup bootstrapper is implemented and staged as `artifacts/installer-staging/Installers/Server/Medialog-Server-Setup.exe`. It installs the service payload and registers/starts a Windows Service. передача управления установщику клиента is not implemented yet.
+Первый вариант установщика сервера реализован и собран по пути artifacts/installer-staging/Installers/Server/Medialog-Server-Setup.exe. Он устанавливает файлы службы, регистрирует и запускает службу Windows. Запуск установщика клиента из мастера сервера пока не реализован.
 
-Fixed defaults:
+Зафиксированные значения по умолчанию:
 
-- Адрес прослушивания: `0.0.0.0`.
-- Учётная запись службы: separately specified Windows user account.
-- Установка клиента: current user only.
-- Порт HTTPS: administrator must confirm or change it; validate availability before installation.
-- Внешний DNS/IP: separately selected from bind address and used for TLS SAN and client endpoint.
+- Адрес прослушивания: 0.0.0.0.
+- Учётная запись службы: отдельно указанная учётная запись пользователя Windows.
+- Установка клиента: только для текущего пользователя.
+- Порт HTTPS: администратор должен подтвердить или изменить значение; перед установкой проверяется доступность.
+- Внешний DNS/IP: выбирается отдельно от адреса прослушивания и используется для TLS SAN и адреса клиента.
 
-`LocalSystem` is prohibited. It must not appear as a selectable account, fallback, command-line mode, or service configuration default.
+Использование LocalSystem запрещено. Эта учётная запись не должна появляться среди вариантов выбора, в качестве запасного варианта, режима командной строки или значения по умолчанию конфигурации службы.
 
-The account must already exist and have `Log on as a service`. The current bootstrapper applies basic ProgramData and Program Files ACLs, but does not yet grant/verify the LSA right, validate CryptoPro provider/runtime availability, prove private-key access, or perform a real signing test under the service identity. Treat service registration/start as installation staging only, not successful cryptographic acceptance.
+Учётная запись должна быть создана заранее и иметь право Log on as a service. Текущий установщик назначает базовые разрешения доступа для ProgramData и Program Files, но пока не назначает и не проверяет право LSA, не проверяет доступность провайдера и среды CryptoPro, не подтверждает доступ к закрытому ключу и не выполняет реальное испытание подписания под учётной записью службы. Регистрацию и запуск службы следует считать только этапом развёртывания, а не успешной криптографической приёмкой.
 
-Credential collection must use a защищённый интерфейс установщика and a protected handoff to Windows service configuration. Passwords must never be persisted or logged.
+Учётные данные должны запрашиваться через защищённый интерфейс установщика и передаваться непосредственно в настройки службы Windows. Пароли нельзя сохранять или записывать в журналы.
