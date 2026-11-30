@@ -41,9 +41,11 @@ function Invoke-Checked {
 Require-Command 'dotnet' 'Install the .NET 10 SDK.'
 Require-Command 'flutter' 'Install Flutter SDK and add flutter to PATH.'
 
-$Iscc = (Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue).Source
+$IsccCommand = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+$Iscc = if ($IsccCommand) { $IsccCommand.Source } else { '' }
 if ([string]::IsNullOrWhiteSpace($Iscc)) {
-    $Candidate = Join-Path \${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+    $ProgramFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+    $Candidate = Join-Path $ProgramFilesX86 'Inno Setup 6\ISCC.exe'
     if (Test-Path -LiteralPath $Candidate) { $Iscc = $Candidate }
 }
 if ([string]::IsNullOrWhiteSpace($Iscc) -or -not (Test-Path -LiteralPath $Iscc)) {
