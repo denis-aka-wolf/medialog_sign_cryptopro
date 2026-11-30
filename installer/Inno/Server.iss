@@ -91,7 +91,7 @@ begin
   ServiceAccountPage := CreateInputQueryPage(NetworkPage.ID,
     'Учётная запись службы',
     'Выберите отдельную учётную запись Windows.',
-    'LocalSystem запрещён. При обновлении существующая учётная запись сохраняется. При первой установке или если сохранённый пароль не подходит, пароль будет запрошен в защищённом окне и не попадёт в командную строку. Убедитесь, что учётная запись имеет доступ к CryptoPro CSP, CAdES Runtime и закрытым ключам.');
+    'LocalSystem запрещён. При обновлении существующая учётная запись сохраняется. При первой установке или если Windows отклонит сохранённый пароль, пароль будет запрошен в защищённом окне. Убедитесь, что учётная запись имеет доступ к CryptoPro CSP, CAdES Runtime и закрытым ключам.');
   ServiceAccountPage.Add('Учётная запись (например, .\MedialogSign):', False);
   ServiceAccountPage.Values[0] := '.\MedialogSign';
 
@@ -185,6 +185,8 @@ begin
       '" --account "' + Trim(ServiceAccountPage.Values[0]) + '"';
     if not Exec(HelperPath, Params, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить помощник настройки Windows-службы.');
+    if ResultCode = 2 then
+      RaiseException('Настройка службы отменена. Установочные файлы сохранены, служба не изменена.');
     if ResultCode <> 0 then
       RaiseException('Настройка службы не завершилась успешно. Файлы установщика и ProgramData сохранены для диагностики. Откройте журнал установки.');
   end;
