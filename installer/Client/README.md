@@ -1,14 +1,13 @@
-# Установщик клиента
+# Client Setup 2.0
 
-Установщик клиента предусматривает два режима установки:
+The release installer is `installer/Inno/Client.iss` (Inno Setup 6). It packages the Flutter Windows x64 release bundle.
 
-- Для текущего пользователя: файлы приложения размещаются в `%LOCALAPPDATA%\Programs\Medialog`, повышение привилегий не требуется.
-- Для всех пользователей компьютера: файлы приложения размещаются в Program Files, установка выполняется с правами администратора.
+Supported install scopes:
+- Current user: `%LOCALAPPDATA%\Programs\Medialog\SigningClient`.
+- All users: `%ProgramFiles%\Medialog\SigningClient` (UAC elevation).
 
-При запуске из установщика сервера установщик клиента должен работать без повышения привилегий от имени исходного интерактивного пользователя и выбирать установку только для текущего пользователя. Нельзя создавать профиль клиента для учётной записи службы или учётной записи администратора, запустившего установщик с повышенными привилегиями.
+Normal uninstall removes the application files and shortcuts. The explicit “remove with settings” action also removes the client-owned `%APPDATA%\Medialog\SigningClient` settings directory. It does not remove server data, Root CA certificates, or private keys.
 
-Мастер настройки должен запрашивать адрес и порт службы подписания, устанавливать доверие к Root CA только после явного действия пользователя с возможностью проверки сертификата и выполнять существующий сценарий регистрации CSR. Роль Admin автоматически не назначается. Закрытый ключ пользователя остаётся в хранилище ключей под управлением Windows/CryptoPro и никогда не экспортируется.
+Server endpoint selection, Root CA trust and CSR enrollment are not yet implemented in the installer. Those remain separate client onboarding work.
 
-Пользовательские настройки могут храниться в `%APPDATA%\Medialog`; исполняемые файлы и файлы среды Flutter нельзя размещать в Roaming.
-
-> Важно: перечисленные действия мастера настройки описывают целевое поведение. Текущая реализация установщика пока не выполняет настройку адреса сервера, установку доверия к Root CA и регистрацию CSR.
+Build and acceptance instructions: [Installer README](../README.md) and [Installer 2.0 audit](../INSTALLER_2_0_AUDIT.md).
