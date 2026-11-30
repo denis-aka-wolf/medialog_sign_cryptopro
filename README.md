@@ -1,6 +1,6 @@
 # Medialog Sign CryptoPro
 
-Единая система криптографического подписания документов на базе CryptoPro CSP и CAdES SDK для интеграции с Medialog. Репозиторий содержит Windows Signing Service, Flutter Windows client, Native Bridge, API и bootstrapper-установщики.
+Единая система криптографического подписания документов на базе CryptoPro CSP и CAdES SDK для интеграции с Medialog. Репозиторий содержит службу подписания Windows, клиент Flutter для Windows, Native Bridge, API и bootstrapper-установщики.
 
 ## Назначение и схема работы
 
@@ -29,7 +29,7 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 Начните с [индекса документации](docs/INDEX.md).
 
 Ключевые документы:
-- [Полный API reference](docs/API_REFERENCE.md)
+- [Полный справочник API](docs/API_REFERENCE.md)
 - [Руководство клиента](docs/CLIENT_GUIDE.md)
 - [Windows installers: сборка и установка](docs/WINDOWS_INSTALLERS.md)
 - [Архитектура](docs/ARCHITECTURE.md)
@@ -38,7 +38,7 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 - [Flutter Client README](client/README.md)
 - [Native Bridge protocol](docs/BRIDGE_PROTOCOL.md)
 - [Практический CAdES-BES test](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md)
-- [Roadmap](docs/ROADMAP.md)
+- [план развития](docs/ROADMAP.md)
 - [План тестирования](docs/TESTING.md)
 
 ## Сборка установщиков
@@ -58,10 +58,10 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 - CryptoPro CSP/CAdES Runtime устанавливаются отдельно из официальных дистрибутивов и не встраиваются в установщики.
 - Пароли service identity, PIN и закрытые ключи не должны попадать в командную строку, конфиги, логи или API.
 - Закрытые ключи не экспортируются и не передаются между клиентом и сервером.
-- Health endpoint подтверждает доступность HTTP service/PKI, но не готовность CSP или приватного ключа для signing.
-- Установщики успешно собираются, но пока не прошли полную Windows installation acceptance, не подписаны Authenticode и не готовы к production deployment.
-- Client Setup пока не выполняет автоматическую настройку endpoint, Root CA trust и CSR enrollment.
+- Метод проверки доступности подтверждает доступность HTTP service/PKI, но не готовность CSP или приватного ключа для signing.
+- Установщики успешно собираются, но пока не прошли полную приёмочные испытания установки Windows, не подписаны Authenticode и не готовы к производственное развёртывание.
+- Client Setup пока не выполняет автоматическую настройку endpoint, доверие к корневому УЦ и регистрация по CSR.
 - Server Setup пока не проверяет CryptoPro key access и не выполняет sign/verify acceptance под service identity.
-- Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или production readiness.
+- Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или готовность к производственной эксплуатации.
 
 См. [Security](docs/SECURITY.md), [API Reference](docs/API_REFERENCE.md) и [Windows Installer Guide](docs/WINDOWS_INSTALLERS.md).
