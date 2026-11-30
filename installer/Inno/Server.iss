@@ -16,6 +16,7 @@ AppVersion={#AppVersion}
 AppPublisher=Medialog
 AppPublisherURL=https://github.com/denis-aka-wolf/medialog_sign_cryptopro
 DefaultDirName={autopf}\Medialog\SigningService
+DisableDirPage=yes
 DefaultGroupName=Medialog Sign
 DisableProgramGroupPage=yes
 PrivilegesRequired=admin
