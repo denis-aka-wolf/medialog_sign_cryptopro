@@ -108,14 +108,21 @@ internal static class Program
         if (!File.Exists(serviceExe) || !File.Exists(configPath) || !File.Exists(bridgePath))
             throw new FileNotFoundException("Пакет сервера неполон: отсутствует EXE, appsettings.json или Native Bridge.");
 
+        using var portProbe = new Socket(bindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
+        try { portProbe.Bind(new IPEndPoint(bindAddress, port)); }
+        catch (SocketException ex)
+        {
+            throw new InvalidOperationException($"Порт {port} на адресе {bind} недоступен. Возможно, он уже занят другой службой.", ex);
+        }
+
         using var form = new CredentialForm(account);
-        if (form.ShowDialog() != DialogResult.OK) return;
+        if (form.ShowDialog() != DialogResult.OK)
+            throw new OperationCanceledException("Настройка службы отменена пользователем.");
         using var password = form.Password;
         if (password.Length == 0)
             throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
 
         var sid = ResolveSid(account);
-        ValidateCredentials(account, password, 2);
         EnsureServiceLogonRight(sid);
         ValidateCredentials(account, password, 5);
 
