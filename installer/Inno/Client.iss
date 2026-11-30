@@ -66,7 +66,7 @@ end;
 function InitializeUninstall(): Boolean;
 begin
   Result := True;
-  if ExpandConstant('{param:FULLCLEANUP|0}') = '1' then
+  if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
     Result := MsgBox(
       'Будут удалены приложение и локальные пользовательские настройки Medialog Sign. Серверные данные и сертификаты не затрагиваются.' + #13#10 + #13#10 +
       'Это действие нельзя отменить. Продолжить?',
@@ -77,7 +77,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   UserDataDir: string;
 begin
-  if (CurUninstallStep = usPostUninstall) and (ExpandConstant('{param:FULLCLEANUP|0}') = '1') then
+  if (CurUninstallStep = usPostUninstall) and (Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0) then
   begin
     UserDataDir := ExpandConstant('{userappdata}\\Medialog\\SigningClient');
     if DirExists(UserDataDir) then
