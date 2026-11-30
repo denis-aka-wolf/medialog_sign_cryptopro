@@ -630,7 +630,7 @@ internal static class Program
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType,
             uint errorControl, string binaryPath, string? loadGroup, IntPtr tagId, string? dependencies,
-            string serviceStartName, IntPtr password, string displayName);
+            string? serviceStartName, IntPtr password, string displayName);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr CreateService(IntPtr manager, string name, string display, uint access,
             uint serviceType, uint startType, uint errorControl, string binaryPath, string? loadGroup,
