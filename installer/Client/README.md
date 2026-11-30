@@ -1,12 +1,14 @@
-# Client Setup
+# Установщик клиента
 
-Client Setup supports two install scopes:
+Установщик клиента предусматривает два режима установки:
 
-- Per-user: binaries under `%LOCALAPPDATA%\Programs\Medialog`, no elevation.
-- Per-machine: binaries under Program Files, elevated installation.
+- Для текущего пользователя: файлы приложения размещаются в `%LOCALAPPDATA%\Programs\Medialog`, повышение привилегий не требуется.
+- Для всех пользователей компьютера: файлы приложения размещаются в Program Files, установка выполняется с правами администратора.
 
-When invoked by Server Setup, it must run unelevated as the original interactive user and select per-user scope. It must not install a client profile for the service identity or the elevated administrator account.
+При запуске из установщика сервера установщик клиента должен работать без повышения привилегий от имени исходного интерактивного пользователя и выбирать установку только для текущего пользователя. Нельзя создавать профиль клиента для учётной записи службы или учётной записи администратора, запустившего установщик с повышенными привилегиями.
 
-The wizard collects the Signing Service URL/port, establishes Root CA trust through an explicit verifiable action, and performs the existing CSR enrollment flow. It never grants the Admin role. The user's private key remains in the Windows/CryptoPro-managed key store and is never exported.
+Мастер настройки должен запрашивать адрес и порт службы подписания, устанавливать доверие к Root CA только после явного действия пользователя с возможностью проверки сертификата и выполнять существующий сценарий регистрации CSR. Роль Admin автоматически не назначается. Закрытый ключ пользователя остаётся в хранилище ключей под управлением Windows/CryptoPro и никогда не экспортируется.
 
-Roaming preferences may be stored in `%APPDATA%\Medialog`; executables and Flutter runtime files must not be installed in Roaming.
+Пользовательские настройки могут храниться в `%APPDATA%\Medialog`; исполняемые файлы и файлы среды Flutter нельзя размещать в Roaming.
+
+> Важно: перечисленные действия мастера настройки описывают целевое поведение. Текущая реализация установщика пока не выполняет настройку адреса сервера, установку доверия к Root CA и регистрацию CSR.
