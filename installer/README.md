@@ -61,6 +61,7 @@ The wizard collects:
 - Dedicated Windows service account
 
 The service helper:
+- preserves the registered service identity during upgrades and repairs; it only asks for the password on first install or if Windows rejects the stored service credentials;
 - validates the account SID;
 - assigns and checks \`SeServiceLogonRight\`;
 - detects a direct \`SeDenyServiceLogonRight\` assignment;
@@ -81,7 +82,7 @@ Normal server uninstall:
 
 Full server uninstall is a separate Start Menu action. It requires destructive confirmation and removes ProgramData. Private keys in Windows certificate/key stores are not automatically deleted.
 
-Do not run full cleanup until a verified backup exists. The installer does not claim to export CurrentUser certificate stores or CryptoPro private-key containers.
+Do not run full cleanup until a verified backup exists. The installer does not claim to export CurrentUser certificate stores or CryptoPro private-key containers. The granted `SeServiceLogonRight` is not automatically revoked on uninstall because that account right may be shared by other services.
 
 ## Known acceptance gates
 
