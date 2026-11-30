@@ -1,14 +1,14 @@
 Add-Type -AssemblyName System.Drawing
 
 $size = 256
-$bitmap = New-Object System.Drawing.Bitmap($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+$bitmap = [System.Drawing.Bitmap]::new($size, $size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
 $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
 $graphics.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
 $graphics.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
 $graphics.Clear([System.Drawing.Color]::Transparent)
 
 try {
-    $shieldPath = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $shieldPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
     $shieldPath.AddPolygon([System.Drawing.Point[]]@(
         [System.Drawing.Point]::new(128, 16),
         [System.Drawing.Point]::new(218, 56),
@@ -19,17 +19,17 @@ try {
         [System.Drawing.Point]::new(44, 145),
         [System.Drawing.Point]::new(38, 56)
     ))
-    $shieldBrush = New-Object System.Drawing.Drawing2D.LinearGradientBrush(
+    $shieldBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
         [System.Drawing.Rectangle]::new(35, 15, 190, 230),
         [System.Drawing.Color]::FromArgb(18,165,255),
         [System.Drawing.Color]::FromArgb(6,27,104),
-        45
+        [System.Drawing.Drawing2D.LinearGradientMode]::ForwardDiagonal
     )
     $graphics.FillPath($shieldBrush, $shieldPath)
-    $edgePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(56,191,255), 4)
+    $edgePen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(56,191,255), 4)
     $graphics.DrawPath($edgePen, $shieldPath)
 
-    $nib = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $nib = [System.Drawing.Drawing2D.GraphicsPath]::new()
     $nib.AddPolygon([System.Drawing.Point[]]@(
         [System.Drawing.Point]::new(128, 55),
         [System.Drawing.Point]::new(91, 126),
@@ -39,34 +39,34 @@ try {
         [System.Drawing.Point]::new(165, 126)
     ))
     $graphics.FillPath([System.Drawing.Brushes]::White, $nib)
-    $spinePen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(8,116,232), 6)
+    $spinePen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(8,116,232), 6)
     $spinePen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $spinePen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
     $graphics.DrawLine($spinePen, 128, 57, 128, 193)
-    $graphics.FillEllipse((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(7,85,200))), 116, 116, 24, 24)
-    $graphics.DrawEllipse((New-Object System.Drawing.Pen([System.Drawing.Color]::White, 2)), 116, 116, 24, 24)
+    $centerBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(7,85,200))
+    $centerPen = [System.Drawing.Pen]::new([System.Drawing.Color]::White, 2)
+    $graphics.FillEllipse($centerBrush, 116, 116, 24, 24)
+    $graphics.DrawEllipse($centerPen, 116, 116, 24, 24)
 
-    $orbit = New-Object System.Drawing.Drawing2D.GraphicsPath
+    $orbit = [System.Drawing.Drawing2D.GraphicsPath]::new()
     $orbit.AddBezier(26, 164, 70, 207, 151, 185, 218, 109)
     $orbit.AddBezier(218, 109, 245, 78, 239, 51, 212, 43)
-    $orbitPen = New-Object System.Drawing.Pen(
-        (New-Object System.Drawing.Drawing2D.LinearGradientBrush(
-            [System.Drawing.Point]::new(20, 180),
-            [System.Drawing.Point]::new(238, 45),
-            [System.Drawing.Color]::FromArgb(0,212,255),
-            [System.Drawing.Color]::FromArgb(6,47,186)
-        )),
-        13
+    $orbitBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
+        [System.Drawing.Point]::new(20, 180),
+        [System.Drawing.Point]::new(238, 45),
+        [System.Drawing.Color]::FromArgb(0,212,255),
+        [System.Drawing.Color]::FromArgb(6,47,186)
     )
+    $orbitPen = [System.Drawing.Pen]::new($orbitBrush, 13)
     $orbitPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
     $orbitPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
     $graphics.DrawPath($orbitPen, $orbit)
 
-    $pngStream = New-Object System.IO.MemoryStream
+    $pngStream = [System.IO.MemoryStream]::new()
     $bitmap.Save($pngStream, [System.Drawing.Imaging.ImageFormat]::Png)
     $png = $pngStream.ToArray()
-    $icoStream = New-Object System.IO.MemoryStream
-    $writer = New-Object System.IO.BinaryWriter($icoStream)
+    $icoStream = [System.IO.MemoryStream]::new()
+    $writer = [System.IO.BinaryWriter]::new($icoStream)
     $writer.Write([UInt16]0)
     $writer.Write([UInt16]1)
     $writer.Write([UInt16]1)
