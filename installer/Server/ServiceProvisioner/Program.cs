@@ -36,6 +36,11 @@ internal static class Program
                 }
                 return 0;
             }
+            if (options.ContainsKey("export-settings"))
+            {
+                ExportSettings(Required(options, "install-root"), Required(options, "output"));
+                return 0;
+            }
             if (options.ContainsKey("diagnostics"))
             {
                 ShowDiagnostics();
@@ -82,7 +87,7 @@ internal static class Program
         {
             var key = args[i].TrimStart('-', '/');
             if (key.Length == 0) continue;
-            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "install")
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "install")
                 result[key] = "true";
             else if (i + 1 < args.Length)
                 result[key] = args[++i];
@@ -108,9 +113,10 @@ internal static class Program
         var root = Path.GetFullPath(installRoot);
         var serviceExe = Path.Combine(root, "Medialog.SigningService.exe");
         var configPath = Path.Combine(root, "appsettings.json");
+        var defaultsPath = Path.Combine(root, "appsettings.defaults.json");
         var bridgePath = Path.Combine(root, "cryptopro_native_bridge.exe");
-        if (!File.Exists(serviceExe) || !File.Exists(configPath) || !File.Exists(bridgePath))
-            throw new FileNotFoundException("Пакет сервера неполон: отсутствует EXE, appsettings.json или Native Bridge.");
+        if (!File.Exists(serviceExe) || !File.Exists(defaultsPath) || !File.Exists(bridgePath))
+            throw new FileNotFoundException("Пакет сервера неполон: отсутствует EXE, appsettings.defaults.json или Native Bridge.");
 
         using var portProbe = new Socket(bindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         try { portProbe.Bind(new IPEndPoint(bindAddress, port)); }
@@ -136,7 +142,7 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
-        ConfigureServiceJson(configPath, bindAddress, advertised, port);
+        ConfigureServiceJson(configPath, defaultsPath, bindAddress, advertised, port);
         ApplyAcl(DataRoot, sid, "(OI)(CI)M");
         ApplyAcl(root, sid, "(OI)(CI)RX");
 
@@ -199,10 +205,53 @@ internal static class Program
         }
     }
 
-    private static void ConfigureServiceJson(string path, IPAddress bind, string advertised, int port)
+    private static void ExportSettings(string installRoot, string outputPath)
     {
-        var config = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
-            ?? throw new InvalidDataException("Не удалось прочитать конфигурацию сервера.");
+        var configPath = Path.Combine(Path.GetFullPath(installRoot), "appsettings.json");
+        if (!File.Exists(configPath)) return;
+
+        var config = JsonNode.Parse(File.ReadAllText(configPath))?.AsObject()
+            ?? throw new InvalidDataException("Не удалось прочитать текущую конфигурацию сервера.");
+        var signing = config["SigningService"]?.AsObject();
+        var https = signing?["Https"]?.AsObject();
+        var pki = signing?["Pki"]?.AsObject();
+        var bind = https?["BindAddress"]?.ToString() ?? "0.0.0.0";
+        var port = https?["Port"]?.ToString() ?? "8443";
+        var advertised = pki?["ServerDnsNames"] is JsonArray names && names.Count > 0
+            ? names[0]?.ToString() ?? Environment.MachineName
+            : Environment.MachineName;
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+        File.WriteAllLines(outputPath, new[]
+        {
+            "[Network]",
+            $"BindAddress={bind}",
+            $"AdvertisedName={advertised}",
+            $"Port={port}"
+        }, new System.Text.UTF8Encoding(false));
+    }
+
+    private static void ConfigureServiceJson(string path, string defaultsPath, IPAddress bind, string advertised, int port)
+    {
+        var defaults = JsonNode.Parse(File.ReadAllText(defaultsPath))?.AsObject()
+            ?? throw new InvalidDataException("Не удалось прочитать appsettings.defaults.json.");
+
+        JsonObject config;
+        if (File.Exists(path))
+        {
+            config = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
+                ?? throw new InvalidDataException("Существующий appsettings.json повреждён или имеет неверный формат. Файл сохранён без изменений.");
+            var backup = Path.Combine(DataRoot, "backups",
+                $"appsettings-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
+            File.Copy(path, backup, overwrite: false);
+        }
+        else
+        {
+            config = new JsonObject();
+        }
+
+        MergeDefaults(config, defaults);
         var signing = config["SigningService"]?.AsObject()
             ?? throw new InvalidDataException("В конфигурации отсутствует SigningService.");
         var https = signing["Https"]?.AsObject()
@@ -223,6 +272,21 @@ internal static class Program
         var lifecycle = pki["Lifecycle"]?.AsObject();
         if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(DataRoot, "data", "pki-lifecycle.json");
         File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static void MergeDefaults(JsonObject target, JsonObject defaults)
+    {
+        foreach (var item in defaults)
+        {
+            if (!target.ContainsKey(item.Key) || target[item.Key] is null)
+            {
+                target[item.Key] = item.Value?.DeepClone();
+                continue;
+            }
+
+            if (target[item.Key] is JsonObject targetObject && item.Value is JsonObject defaultObject)
+                MergeDefaults(targetObject, defaultObject);
+        }
     }
 
     private static SecurityIdentifier ResolveSid(string account)
