@@ -1,42 +1,105 @@
-# Рабочая область установщиков Windows
+# Windows installers: Medialog Sign Installer 2.0
 
-В этом каталоге находятся проекты установщиков Windows и сценарий подготовки комплекта для выпуска.
+**Status: implementation in progress. Do not distribute as a production installer until the Windows acceptance matrix is complete.**
 
-## Политика учётной записи службы
+Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup 6 packages:
 
-Служба подписания ни при каких обстоятельствах не должна запускаться от LocalSystem. По умолчанию установщик сервера использует отдельно указанную учётную запись Windows. Администратор может явно выбрать текущую интерактивную учётную запись, если она подходит для стабильной работы, имеет загруженный профиль и право запуска служб. Вариант LocalSystem и переход на него при ошибке отсутствуют.
+- \`Medialog-Client-Setup.exe\` — Flutter Windows client.
+- \`Medialog-Server-Setup.exe\` — self-contained Signing Service, Native Bridge, and a dedicated Windows service provisioning helper.
 
-Пароль учётной записи службы должен запрашиваться в защищённом интерфейсе установщика и передаваться непосредственно в API настройки службы Windows. Его запрещено сохранять в appsettings, файлах ответов, журналах MSI, командной строке процессов или выпускных файлах.
+## Technology decision
 
-## Сборка выпускных файлов и установщика клиента
+- Inno Setup 6 for both graphical setup wizards, version registration, file deployment, upgrades and uninstall entry points.
+- Existing Medialog application icon and Russian-language wizard pages.
+- A separate .NET 10 Windows helper performs service-account validation and Windows Service Control Manager operations. It is not a second installer.
+- CryptoPro CSP and CAdES Runtime remain vendor prerequisites and are not bundled.
 
-Из корневого каталога репозитория выполните команды:
+## Build
+
+On Windows x64, install:
+- .NET 10 SDK
+- Flutter SDK
+- Inno Setup 6
+- Visual Studio Build Tools/CMake and the CryptoPro SDK required by Native Bridge
+
+From the repository root:
 
 ~~~powershell
 .\scripts\build-bridge.ps1
 .\installer\scripts\build-release-artifacts.ps1
 ~~~
 
-Сценарий подготавливает автономную публикацию службы .NET для win-x64, собирает выпускную версию клиента Flutter для Windows и добавляет ранее собранный Native Bridge. Затем файлы клиента Flutter встраиваются в автономный исполняемый файл установщика клиента.
+The build script publishes the self-contained server, builds the Flutter client, includes Native Bridge, publishes the service provisioning helper, compiles both Inno scripts and writes \`release-manifest.json\` with SHA-256 hashes.
 
-Результат сохраняется в artifacts\installer-staging\. Текущий установщик клиента:
+Expected output:
 
 ~~~text
-artifacts\installer-staging\Installers\Client\Medialog-Client-Setup.exe
+artifacts/installer-staging/
+├── Server/Service/
+├── Client/Application/
+├── Installers/
+│   ├── Client/Medialog-Client-Setup.exe
+│   └── Server/Medialog-Server-Setup.exe
+└── release-manifest.json
 ~~~
 
-Установщик клиента поддерживает установку для текущего пользователя в %LOCALAPPDATA%\Programs\Medialog\SigningClient и для всех пользователей в Program Files. Он создаёт ярлык в меню «Пуск» и запись об установке в списке установленных программ Windows. Пока он не настраивает адрес сервера, доверие к корневому УЦ и регистрацию по CSR. Эти функции ещё предстоит реализовать в процессе первоначальной настройки клиента.
+## Client setup
 
-## Состояние установщика сервера
+- Per-user installation by default, with an Inno privilege-mode choice for per-machine installation.
+- Program files go to LocalAppData or Program Files, not Roaming.
+- Start Menu shortcut and optional desktop shortcut.
+- Standard uninstall removes application files and shortcuts.
+- Explicit “remove with settings” action requests \`/FULLCLEANUP\` and deletes only the client-owned settings directory.
+- Server endpoint selection, Root CA trust and CSR enrollment are not yet part of this installer. Do not imply those onboarding features are included.
 
-Первый вариант установщика сервера сформирован по пути Installers/Server/Medialog-Server-Setup.exe. Установщик содержит автономный комплект службы. В мастере запрашиваются IP-адрес прослушивания, внешний DNS/IP, HTTPS-порт и отдельная учётная запись Windows. Выбранные адрес и SAN записываются в конфигурацию службы; создаются каталоги ProgramData; назначаются базовые разрешения NTFS; через API SCM регистрируется автоматическая служба Windows. Пароль передаётся через защищённый нативный буфер, а не через командную строку. Затем добавляется правило брандмауэра для локальной подсети и запускается служба. Существующая регистрация службы не перезаписывается.
+## Server setup
 
-Это базовая реализация, а не готовый к производственной эксплуатации установщик. Выбранная учётная запись Windows должна быть создана заранее и иметь право Log on as a service; LocalSystem отклоняется. Текущая версия установщика пока не назначает это право LSA, не запускает установщик клиента без повышения привилегий в исходной пользовательской сессии, не обнаруживает необходимые компоненты CryptoPro, не проверяет загруженный профиль и разрешения доступа к закрытым ключам, не выполняет тест подписания под учётной записью службы и не проверяет успешность диагностики после запуска. Обновление, восстановление, удаление и откат пока не реализованы. Не разворачивайте систему в производственной среде до завершения этих этапов и успешного прохождения локальных приёмочных испытаний Windows.
+The wizard collects:
+- Bind IP address
+- Advertised DNS name/IP used for TLS SAN and client endpoint
+- HTTPS port
+- Dedicated Windows service account
 
-CryptoPro CSP и CAdES Runtime являются обязательными предварительными компонентами. Этот репозиторий не распространяет их дистрибутивы. Установщик должен обнаруживать их отсутствие и направлять администратора к утверждённым установочным пакетам поставщика.
+The service helper:
+- preserves the registered service identity during upgrades and repairs; it only asks for the password on first install or if Windows rejects the stored service credentials;
+- runs Native Bridge `status` as a machine-level preflight and checks that CAdES Runtime and at least one CryptoPro CSP provider are present;
+- validates the account SID;
+- assigns and checks \`SeServiceLogonRight\`;
+- detects a direct \`SeDenyServiceLogonRight\` assignment;
+- validates service logon credentials without putting the password on a process command line;
+- applies Program Files and ProgramData ACLs using the account SID;
+- configures the service and the product-owned firewall rule;
+- starts the service and waits for HTTPS \`/api/v1/health\`.
 
-## Сохранность данных
+A successful machine-level Bridge preflight confirms that CAdES Runtime and a CryptoPro CSP provider are installed for the elevated installer context. A successful health check means the ASP.NET Core service started and answered HTTPS. Neither proves that the service identity can access its CurrentUser certificate store/private-key containers or perform an actual signature. That requires a separate diagnostic and test-signature acceptance step.
 
-Исполняемые файлы приложения размещаются в Program Files или каталоге Programs текущего пользователя. Изменяемые данные службы хранятся в ProgramData. Пользовательские настройки клиента, когда они будут реализованы, следует размещать в %APPDATA%\Medialog; исполняемые файлы нельзя устанавливать в Roaming.
+## Uninstall and data retention
 
-Удаление клиента затрагивает только файлы самого приложения, его ярлык и запись в списке установленных программ. При обновлении и штатном удалении сервера необходимо сохранять базу службы, ключи и сертификаты PKI, TLS-идентичность, журналы и резервные копии.
+Normal server uninstall:
+- stops and removes \`MedialogSigningService\`;
+- removes the Medialog firewall rule;
+- removes application binaries and shortcuts;
+- preserves \`%ProgramData%\\Medialog\\SigningService\`, including SQLite registry, PKI lifecycle state, logs and backups.
+
+Full server uninstall is a separate Start Menu action. It requires destructive confirmation and removes ProgramData. Private keys in Windows certificate/key stores are not automatically deleted.
+
+Do not run full cleanup until a verified backup exists. The installer does not claim to export CurrentUser certificate stores or CryptoPro private-key containers. The granted `SeServiceLogonRight` is not automatically revoked on uninstall because that account right may be shared by other services.
+
+## Known acceptance gates
+
+- Validate helper compilation and both Inno scripts in Windows CI.
+- Test per-user and per-machine client installation, upgrade and both uninstall modes.
+- Test server install with valid and invalid credentials, service-logon deny policy, occupied port, service startup failure, upgrade, normal uninstall and full cleanup.
+- Test on Windows 10/11 x64 at 100%, 125% and 150% display scaling.
+- Verify that service identity/profile can access CryptoPro CSP, CAdES Runtime and the intended private-key container.
+- Run Bridge diagnostics and a real CAdES-BES sign/verify test under the actual service identity.
+- Verify health after reboot.
+- Authenticode-sign release files when a signing certificate is available.
+
+A successful Inno compilation or health endpoint response alone is not production acceptance.
+
+## Audit
+
+See [Installer 2.0 audit and architecture](INSTALLER_2_0_AUDIT.md) for the repository findings, service-identity design gate, migration policy and full acceptance checklist.
+
+The old WinForms setup projects are retained temporarily for reference. They are no longer part of the Installer 2.0 release path and should be removed only after the new packages pass acceptance.
