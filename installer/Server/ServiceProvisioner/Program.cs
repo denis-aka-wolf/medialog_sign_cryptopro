@@ -115,16 +115,19 @@ internal static class Program
             throw new InvalidOperationException($"Порт {port} на адресе {bind} недоступен. Возможно, он уже занят другой службой.", ex);
         }
 
-        using var form = new CredentialForm(account);
-        if (form.ShowDialog() != DialogResult.OK)
-            throw new OperationCanceledException("Настройка службы отменена пользователем.");
-        using var password = form.Password;
-        if (password.Length == 0)
-            throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
+        var existingAccount = GetServiceAccount();
+        var serviceAccount = existingAccount ?? account;
+        if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
+            serviceAccount.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
+            serviceAccount.Equals(@"NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Существующая служба настроена на LocalSystem. Это запрещено политикой Medialog Sign; удалите старую регистрацию или выберите отдельную учётную запись.");
 
-        var sid = ResolveSid(account);
+        var sid = ResolveSid(serviceAccount);
         EnsureServiceLogonRight(sid);
-        ValidateCredentials(account, password, 5);
+
+        using var password = existingAccount is null ? PromptPassword(serviceAccount) : null;
+        if (password is not null)
+            ValidateCredentials(serviceAccount, password, 5);
 
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
@@ -133,14 +136,63 @@ internal static class Program
         ApplyAcl(DataRoot, sid, "(OI)(CI)M");
         ApplyAcl(root, sid, "(OI)(CI)RX");
 
-        CreateOrUpdateAndStartService(serviceExe, account, password);
+        CreateOrUpdateAndStartService(serviceExe, serviceAccount, password);
         ConfigureFirewall(port);
         WaitForHealth(bindAddress, port);
-        WriteLog($"Service started and HTTPS health check passed. Identity={account}; endpoint={advertised}:{port}.");
+        WriteLog($"Service started and HTTPS health check passed. Identity={serviceAccount}; endpoint={advertised}:{port}.");
         MessageBox.Show(
             "Служба Windows запущена, HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешное тестовое подписание. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private static SecureString PromptPassword(string account)
+    {
+        using var form = new CredentialForm(account);
+        if (form.ShowDialog() != DialogResult.OK)
+            throw new OperationCanceledException("Настройка службы отменена пользователем.");
+        var password = form.Password;
+        if (password.Length == 0)
+        {
+            password.Dispose();
+            throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
+        }
+        return password;
+    }
+
+    private static string? GetServiceAccount()
+    {
+        var manager = Native.OpenSCManager(null, null, 0x0001);
+        if (manager == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб для проверки существующей установки.");
+        IntPtr service = IntPtr.Zero;
+        IntPtr buffer = IntPtr.Zero;
+        try
+        {
+            service = Native.OpenService(manager, ServiceName, 0x0001);
+            if (service == IntPtr.Zero)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error == 1060) return null;
+                throw new Win32Exception(error, "Не удалось прочитать конфигурацию существующей службы.");
+            }
+
+            Native.QueryServiceConfig(service, IntPtr.Zero, 0, out var required);
+            if (required == 0)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось определить размер конфигурации существующей службы.");
+            buffer = Marshal.AllocHGlobal((int)required);
+            if (!Native.QueryServiceConfig(service, buffer, required, out _))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось прочитать учётную запись существующей службы.");
+            var config = Marshal.PtrToStructure<Native.QueryServiceConfigData>(buffer);
+            var account = Marshal.PtrToStringUni(config.ServiceStartName);
+            return string.IsNullOrWhiteSpace(account) ? null : account;
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
+            Native.CloseServiceHandle(manager);
+        }
     }
 
     private static void ConfigureServiceJson(string path, IPAddress bind, string advertised, int port)
@@ -285,7 +337,7 @@ internal static class Program
             throw new InvalidOperationException($"Не удалось назначить разрешения для «{directory}». Код icacls: {result.ExitCode}.");
     }
 
-    private static void CreateOrUpdateAndStartService(string exe, string account, SecureString password)
+    private static void CreateOrUpdateAndStartService(string exe, string account, SecureString? password)
     {
         var manager = Native.OpenSCManager(null, null, 0x0002);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
@@ -293,17 +345,22 @@ internal static class Program
         IntPtr passwordPtr = IntPtr.Zero;
         try
         {
-            passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
+            if (password is not null)
+                passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
+
             service = Native.OpenService(manager, ServiceName, 0xF01FF);
             if (service != IntPtr.Zero)
             {
                 StopService();
+                var startName = password is null ? null : account;
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\\"{exe}\\"", null, IntPtr.Zero, null, account, passwordPtr, ServiceDisplayName))
+                    $"\\"{exe}\\"", null, IntPtr.Zero, null, startName, passwordPtr, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
             {
+                if (password is null)
+                    throw new InvalidOperationException("Служба не зарегистрирована, но пароль для её первой установки не был запрошен.");
                 service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
                     0x10, 0x2, 0x1, $"\\"{exe}\\"", null, IntPtr.Zero, null, account, passwordPtr);
                 if (service == IntPtr.Zero)
@@ -313,7 +370,24 @@ internal static class Program
             if (!Native.StartService(service, 0, IntPtr.Zero))
             {
                 var error = Marshal.GetLastWin32Error();
-                if (error != 1056) throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась.");
+                if (error == 1069 && password is null)
+                {
+                    using var correctionPassword = PromptPassword(account);
+                    ValidateCredentials(account, correctionPassword, 5);
+                    var correctionPtr = Marshal.SecureStringToGlobalAllocUnicode(correctionPassword);
+                    try
+                    {
+                        if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
+                            $"\\"{exe}\\"", null, IntPtr.Zero, null, account, correctionPtr, ServiceDisplayName))
+                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows не приняла новые учётные данные службы.");
+                    }
+                    finally { Marshal.ZeroFreeGlobalAllocUnicode(correctionPtr); }
+
+                    if (!Native.StartService(service, 0, IntPtr.Zero))
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Служба не запустилась даже после повторной проверки пароля.");
+                }
+                else if (error != 1056)
+                    throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась.");
             }
         }
         finally
@@ -516,6 +590,20 @@ internal static class Program
 
     private static class Native
     {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct QueryServiceConfigData
+        {
+            public uint ServiceType;
+            public uint StartType;
+            public uint ErrorControl;
+            public IntPtr BinaryPathName;
+            public IntPtr LoadOrderGroup;
+            public uint TagId;
+            public IntPtr Dependencies;
+            public IntPtr ServiceStartName;
+            public IntPtr DisplayName;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct LsaObjectAttributes
         {
@@ -537,6 +625,8 @@ internal static class Program
         internal static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool QueryServiceConfig(IntPtr service, IntPtr config, uint bufferSize, out uint bytesNeeded);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType,
             uint errorControl, string binaryPath, string? loadGroup, IntPtr tagId, string? dependencies,
