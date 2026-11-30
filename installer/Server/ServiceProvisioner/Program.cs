@@ -127,6 +127,8 @@ internal static class Program
             throw new InvalidOperationException($"Порт {port} на адресе {bind} недоступен. Возможно, он уже занят другой службой.", ex);
         }
 
+        RunBridgePreflight(bridgePath);
+
         var existingAccount = GetServiceAccount();
         var serviceAccount = existingAccount ?? account;
         if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
@@ -156,6 +158,68 @@ internal static class Program
             "Служба Windows запущена, HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешное тестовое подписание. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private static void RunBridgePreflight(string bridgePath)
+    {
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo(bridgePath)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8
+            }
+        };
+
+        try
+        {
+            process.Start();
+            process.StandardInput.WriteLine("{\\"action\\":\\"status\\"}");
+            process.StandardInput.Close();
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            process.WaitForExit();
+            Task.WaitAll(stdoutTask, stderrTask);
+
+            if (process.ExitCode != 0)
+                throw new InvalidOperationException(
+                    $"Native Bridge не прошёл системную проверку (код {process.ExitCode}). {stderrTask.Result.Trim()}");
+
+            using var document = JsonDocument.Parse(stdoutTask.Result);
+            var root = document.RootElement;
+            if (!root.TryGetProperty("ok", out var ok) || !ok.GetBoolean())
+                throw new InvalidOperationException("Native Bridge вернул ошибку при проверке CryptoPro CSP/CAdES.");
+            var data = root.GetProperty("data");
+            var cadesLoaded = data.GetProperty("cadesDllLoaded").GetBoolean();
+            var providerCount = data.GetProperty("cryptoProProviderCount").GetInt32();
+            var providers = data.GetProperty("cryptoProProviders").EnumerateArray()
+                .Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
+
+            if (!cadesLoaded || providerCount == 0)
+            {
+                var missing = new List<string>();
+                if (!cadesLoaded) missing.Add("CAdES Runtime (cades.dll)");
+                if (providerCount == 0) missing.Add("провайдер CryptoPro CSP");
+                throw new InvalidOperationException(
+                    $"Не обнаружены обязательные компоненты: {string.Join(", ", missing)}. Установите официальные x64-дистрибутивы CryptoPro CSP и CAdES Runtime, затем повторите установку.");
+            }
+
+            WriteLog($"Machine-level CryptoPro preflight passed. CAdES loaded; providers={string.Join("; ", providers)}. This check runs under the elevated installer identity, not the service identity.");
+        }
+        catch (Win32Exception ex)
+        {
+            throw new InvalidOperationException(
+                "Не удалось запустить Native Bridge. Проверьте наличие CryptoPro CSP, CAdES Runtime и необходимых системных библиотек x64.", ex);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidOperationException("Native Bridge вернул некорректный ответ при проверке CryptoPro.", ex);
+        }
     }
 
     private static SecureString PromptPassword(string account)
