@@ -19,7 +19,7 @@
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Архитектура Signing Service |
 | [SERVICE_SECURITY_DESIGN.md](SERVICE_SECURITY_DESIGN.md) | PKI, mTLS, выпуск сертификатов, журналы и admin surface |
 | [BRIDGE_PROTOCOL.md](BRIDGE_PROTOCOL.md) | JSON-протокол Native Bridge |
-| [API_REFERENCE.md](API_REFERENCE.md) | Полный HTTP API reference |
+| [API_REFERENCE.md](API_REFERENCE.md) | Полный HTTP справочник API |
 | [CADES_API.md](CADES_API.md) | CAdES API и управление памятью |
 | [CADES_PROFILES.md](CADES_PROFILES.md) | Профили BES, T и X Long Type 1 |
 | [CADES_IMPLEMENTATION_SPEC.md](CADES_IMPLEMENTATION_SPEC.md) | Техническая спецификация реализации |
@@ -29,7 +29,7 @@
 
 | Документ | Содержание |
 |---|---|
-| [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Flutter Windows client, API Console, mTLS и диагностика |
+| [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | клиент Flutter для Windows, API Console, mTLS и диагностика |
 | [API_REFERENCE.md](API_REFERENCE.md) | Методы, которые вызывает клиент |
 
 ## Сборка, тестирование и эксплуатация
@@ -54,9 +54,9 @@
 - [Installer workspace](../installer/README.md)
 - [Server Setup](../installer/Server/README.md)
 - [Client Setup](../installer/Client/README.md)
-- [First administrator bootstrap](../service/Medialog.SigningService.AdminBootstrap/README.md)
+- [Первичное создание администратора](../service/Medialog.SigningService.AdminBootstrap/README.md)
 
-## SDK reference
+## Справочные материалы SDK
 
 Официальные материалы CryptoPro SDK находятся в docs/pki_sdk_docs. При расхождениях приоритет имеет документация установленной версии SDK.
 
