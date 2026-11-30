@@ -155,8 +155,10 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
 CryptoPro CSP and CAdES Runtime are machine-level licensed components. They are intentionally
-not copied from the SDK or bundled with this application. The CryptoPro SDK is needed only
-to build cryptopro_native_bridge.exe.
+not copied from the SDK or bundled with this application. The MSVC x64 runtime DLLs are copied
+when found in the Visual Studio Build Tools redistributable directory. If they are absent from
+this folder, install the Microsoft Visual C++ x64 Redistributable on the target machine.
+The CryptoPro SDK is needed only to build cryptopro_native_bridge.exe.
 
 Default HTTPS port: 8443.
 Native Bridge path: .\cryptopro_native_bridge.exe
