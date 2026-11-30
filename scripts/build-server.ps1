@@ -29,7 +29,7 @@ $OutputRoot = Join-Path $ProjectRoot 'artifacts\local\server'
 $StagingRoot = Join-Path $ProjectRoot 'artifacts\local\server.building'
 $BridgeExe = Join-Path $BuildDir "$Configuration\cryptopro_native_bridge.exe"
 
-if (-not $IsWindows) {
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'The server bundle must be built on Windows x64.'
 }
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
@@ -75,8 +75,6 @@ try {
     if (-not (Test-Path -LiteralPath $BridgeExe)) {
         throw "Native Bridge executable was not produced: $BridgeExe"
     }
-    Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe')
-
     Write-Host '[2/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
     Invoke-Checked -FilePath 'dotnet' -Arguments @(
         'publish', $ServiceProject,
@@ -96,6 +94,29 @@ try {
         '--output', (Join-Path $StagingRoot 'admin-bootstrap'),
         '-p:UseAppHost=true'
     )
+
+    Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe')
+
+    # The Bridge is built with the dynamic MSVC runtime (/MD). Include the matching
+    # x64 runtime DLLs when Visual Studio Build Tools exposes its redistributable folder.
+    $VsWhere = Join-Path $env:ProgramFiles(x86) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $VsWhere) {
+        $VsInstall = & $VsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
+        if ($LASTEXITCODE -eq 0 -and $VsInstall) {
+            $RedistRoot = Join-Path $VsInstall 'VC\Redist\MSVC'
+            if (Test-Path -LiteralPath $RedistRoot) {
+                $RuntimeDirs = Get-ChildItem -LiteralPath $RedistRoot -Directory -Recurse -Filter 'x64' |
+                    ForEach-Object { Join-Path $_.FullName 'Microsoft.VC143.CRT' } |
+                    Where-Object { Test-Path -LiteralPath $_ } |
+                    Sort-Object -Descending
+                $RuntimeDir = $RuntimeDirs | Select-Object -First 1
+                if ($RuntimeDir) {
+                    Get-ChildItem -LiteralPath $RuntimeDir -File -Filter '*.dll' |
+                        Copy-Item -Destination $StagingRoot -Force
+                }
+            }
+        }
+    }
 
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
