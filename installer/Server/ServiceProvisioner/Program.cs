@@ -27,6 +27,8 @@ internal static class Program
             if (options.ContainsKey("stop")) { StopService(); return 0; }
             if (options.ContainsKey("uninstall"))
             {
+                if (!options.ContainsKey("full-cleanup"))
+                    PreserveConfigurationForUninstall();
                 RemoveService();
                 RemoveFirewallRule();
                 if (options.ContainsKey("full-cleanup"))
@@ -205,6 +207,18 @@ internal static class Program
         }
     }
 
+    private static void PreserveConfigurationForUninstall()
+    {
+        var installRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+        var configPath = Path.Combine(installRoot, "appsettings.json");
+        if (!File.Exists(configPath)) return;
+
+        var retainedPath = Path.Combine(DataRoot, "configuration", "appsettings.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(retainedPath)!);
+        File.Copy(configPath, retainedPath, overwrite: true);
+        WriteLog("Server appsettings.json preserved in ProgramData for future reinstall.");
+    }
+
     private static void ExportSettings(string installRoot, string outputPath)
     {
         var configPath = Path.Combine(Path.GetFullPath(installRoot), "appsettings.json");
@@ -235,6 +249,17 @@ internal static class Program
     {
         var defaults = JsonNode.Parse(File.ReadAllText(defaultsPath))?.AsObject()
             ?? throw new InvalidDataException("Не удалось прочитать appsettings.defaults.json.");
+
+        if (!File.Exists(path))
+        {
+            var retainedConfig = Path.Combine(DataRoot, "configuration", "appsettings.json");
+            if (File.Exists(retainedConfig))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.Copy(retainedConfig, path, overwrite: true);
+                WriteLog("Restored server configuration from ProgramData.");
+            }
+        }
 
         JsonObject config;
         if (File.Exists(path))
