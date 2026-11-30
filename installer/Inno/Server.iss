@@ -69,6 +69,12 @@ begin
     MsgBox('Medialog Signing Service поддерживает только Windows x64.', mbCriticalError, MB_OK);
 end;
 
+function GetComputerNameString: string;
+begin
+  Result := GetEnv('COMPUTERNAME');
+  if Result = '' then Result := 'localhost';
+end;
+
 procedure InitializeWizard;
 begin
   NetworkPage := CreateInputQueryPage(wpWelcome,
@@ -92,12 +98,6 @@ begin
   InstallLogPath := ExpandConstant('{commonappdata}\Medialog\SigningService\logs\installer.log');
 end;
 
-function GetComputerNameString: string;
-begin
-  Result := GetEnv('COMPUTERNAME');
-  if Result = '' then Result := 'localhost';
-end;
-
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
   PortValue: Integer;
@@ -117,7 +117,8 @@ begin
       Result := False;
       exit;
     end;
-    if (not TryStrToInt(Trim(NetworkPage.Values[2]), PortValue)) or (PortValue < 1) or (PortValue > 65535) then
+    PortValue := StrToIntDef(Trim(NetworkPage.Values[2]), 0);
+    if (PortValue < 1) or (PortValue > 65535) then
     begin
       MsgBox('HTTPS-порт должен быть числом от 1 до 65535.', mbError, MB_OK);
       Result := False;
