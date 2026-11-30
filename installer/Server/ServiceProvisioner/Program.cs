@@ -242,7 +242,7 @@ internal static class Program
             config = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
                 ?? throw new InvalidDataException("Существующий appsettings.json повреждён или имеет неверный формат. Файл сохранён без изменений.");
             var backup = Path.Combine(DataRoot, "backups",
-                $"appsettings-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+                $"appsettings-{DateTime.Now:yyyyMMdd-HHmmssfff}.json");
             Directory.CreateDirectory(Path.GetDirectoryName(backup)!);
             File.Copy(path, backup, overwrite: false);
         }
@@ -260,7 +260,15 @@ internal static class Program
         https["Port"] = port;
         var pki = signing["Pki"]?.AsObject()
             ?? throw new InvalidDataException("В конфигурации отсутствует SigningService:Pki.");
-        pki["ServerDnsNames"] = new JsonArray(JsonValue.Create(advertised));
+        if (pki["ServerDnsNames"] is JsonArray serverNames)
+        {
+            if (!serverNames.Any(name => string.Equals(name?.ToString(), advertised, StringComparison.OrdinalIgnoreCase)))
+                serverNames.Add(JsonValue.Create(advertised));
+        }
+        else
+        {
+            pki["ServerDnsNames"] = new JsonArray(JsonValue.Create(advertised));
+        }
         var logging = signing["Logging"]?.AsObject();
         if (logging is not null) logging["RootPath"] = Path.Combine(DataRoot, "logs");
         var registry = signing["Registry"]?.AsObject();
