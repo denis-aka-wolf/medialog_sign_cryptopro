@@ -47,6 +47,9 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Создать ярлык на рабочем столе"; GroupDescription: "Дополнительные параметры:"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{app}\Uninstall-Medialog.exe"
+
 [Files]
 Source: "{#ClientPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
@@ -66,6 +69,32 @@ begin
     Result := ExpandConstant('{autopf}\Medialog\SigningClient')
   else
     Result := ExpandConstant('{localappdata}\Programs\Medialog\SigningClient');
+end;
+
+procedure RemoveLegacyUninstallEntry(RootKey: Integer);
+var
+  LegacyLocation: string;
+  CurrentLocation: string;
+begin
+  CurrentLocation := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
+  if RegQueryStringValue(RootKey,
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient',
+    'InstallLocation', LegacyLocation) then
+  begin
+    LegacyLocation := RemoveBackslashUnlessRoot(LegacyLocation);
+    if CompareText(LegacyLocation, CurrentLocation) = 0 then
+      RegDeleteKeyIncludingSubkeys(RootKey,
+        'Software\Microsoft\Windows\CurrentVersion\Uninstall\MedialogSignCryptoProClient');
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    RemoveLegacyUninstallEntry(HKLM);
+    RemoveLegacyUninstallEntry(HKCU);
+  end;
 end;
 
 function InitializeUninstall(): Boolean;
