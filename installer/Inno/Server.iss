@@ -56,7 +56,6 @@ Name: "{group}\Удалить сервер и все данные"; Filename: "{
 var
   NetworkPage: TInputQueryWizardPage;
   ServiceAccountPage: TInputQueryWizardPage;
-  InstallLogPath: string;
 
 function InitializeSetup(): Boolean;
 begin
