@@ -1,40 +1,40 @@
-## Unreleased - PKI lifecycle foundation
+## В разработке: основа жизненного цикла PKI
 
-- Added persistent PKI lifecycle state and rotation history under ProgramData.
-- Added a background monitor that checks Server TLS expiry every 6 hours by default and starts renewal 30 days before expiry.
-- Added automatic Server TLS re-issuance under the existing Issuing CA, retaining the existing non-exportable CNG key and keeping the previous certificate in the Windows store.
-- Kestrel now selects the active Server TLS certificate for new TLS handshakes without requiring a service restart.
-- Added Admin endpoints to inspect PKI lifecycle state and trigger a Server TLS rotation.
-- Issued Server TLS certificates are capped at the Issuing CA NotAfter date.
-- Issuing CA and Root CA automated rollover, client manifest distribution/acknowledgement, and client-side trust installation are not yet implemented. This commit is the first server-side lifecycle slice and must not be treated as complete CA rollover.
+- Добавлено постоянное хранение состояния жизненного цикла PKI и истории ротаций в ProgramData.
+- Добавлен фоновый монитор: по умолчанию он проверяет срок действия TLS-сертификата сервера каждые 6 часов и начинает продление за 30 дней до окончания срока.
+- Добавлен автоматический перевыпуск TLS-сертификата сервера действующим Issuing CA. Используется прежний неэкспортируемый ключ CNG, а предыдущий сертификат сохраняется в хранилище Windows.
+- Теперь Kestrel выбирает действующий TLS-сертификат сервера для новых TLS-соединений без перезапуска службы.
+- Добавлены административные методы API для просмотра состояния жизненного цикла PKI и принудительной ротации TLS-сертификата сервера.
+- Срок действия выпускаемого TLS-сертификата сервера не может превышать срок действия Issuing CA.
+- Автоматическая смена Issuing CA и Root CA, распространение манифеста клиентам и подтверждение его установки, а также установка доверия на стороне клиента пока не реализованы. Это первый серверный этап жизненного цикла, а не завершённая процедура смены УЦ.
 
-## Unreleased - first administrator bootstrap foundation\n\n- Added a local-only bootstrap utility that issues the first Admin clientAuth certificate from a PKCS#10 CSR generated on the administrator's machine.\n- Added an atomic SQLite operation that creates the first Admin client and registers its certificate only while the Clients table is empty; subsequent bootstrap attempts are rejected.\n- Added a Windows CNG CSR generation script using Microsoft Software Key Storage Provider with a non-exportable RSA 3072 key.\n- Documented the out-of-band Root CA fingerprint verification, certificate-chain installation and certreq acceptance procedure.\n- Local build and integration test results for the new bootstrap utility are pending.\n\n## Unreleased - verified HTTPS enrollment foundation
+## В разработке: основа первоначальной регистрации администратора\n\n- Добавлена локальная утилита первоначальной регистрации, выпускающая первый сертификат clientAuth с ролью Admin на основании CSR PKCS#10, созданного на компьютере администратора.\n- Добавлена атомарная операция SQLite: она создаёт первую запись Admin и регистрирует сертификат, только пока таблица Clients пуста. Последующие попытки первоначальной регистрации отклоняются.\n- Добавлен сценарий создания CSR средствами Windows CNG с использованием Microsoft Software Key Storage Provider и неэкспортируемого ключа RSA 3072.\n- Документированы независимая проверка отпечатка Root CA, установка цепочки сертификатов и принятие сертификата командой certreq.\n- Локальная сборка и интеграционные испытания новой утилиты первоначальной регистрации ещё ожидаются.\n\n## В разработке: основа регистрации по HTTPS
 
 - Локально подтверждены 44/44 изолированные проверки `ClientRegistryStore` и `ClientCertificateIssuer`, включая CSR proof-of-possession, ограничения профиля CSR, одноразовые enrollment invitations, ротацию токенов, атомарное потребление, регистрацию/отзыв сертификатов и аудит.
 - `Medialog.SigningService.csproj` успешно собран в Release после подключения HTTP enrollment: 0 warnings, 0 errors (2026-11-29).
 - Полный HTTP end-to-end сценарий через Kestrel, включая Admin mTLS и публичный CSR enrollment, ещё не проверен.
 
-## Unreleased - HTTPS client CSR enrollment workflow
+## В разработке: регистрация клиента по CSR через HTTPS
 
-- Added one-time 256-bit enrollment invitations with 5..60 minute lifetime, SHA-256-only token storage, previous-token invalidation and audit.
-- Added Admin API to create invitations and public HTTPS enrollment endpoint to submit PKCS#10 CSR.
-- Connected ClientCertificateIssuer to SQLite certificate registration and atomic invitation consumption.
-- Added per-IP rate limit (5 requests/minute) and 128 KiB request body limit for the enrollment API.
-- Enrollment response returns only public client/CA certificates and warns that the Medialog Root fingerprint must be verified independently.
-- Expanded isolated tests for invitation rotation, one-time consumption, client revocation, token secrecy and audit attribution. The complete isolated harness subsequently passed 44/44 checks locally on 2026-11-29.
+- Добавлены одноразовые приглашения регистрации с 256-битным токеном и сроком действия 5–60 минут. В хранилище сохраняется только SHA-256 токена; предыдущее приглашение аннулируется, событие фиксируется в аудите.
+- Добавлен административный метод API для создания приглашений и публичный HTTPS-метод регистрации для передачи CSR PKCS#10.
+- Связан ClientCertificateIssuer с регистрацией сертификата в SQLite и атомарным использованием приглашения.
+- Добавлено ограничение частоты запросов для каждого IP-адреса (5 запросов в минуту) и максимального размера тела запроса регистрации 128 КиБ.
+- Ответ регистрации содержит только публичные сертификаты клиента и УЦ и предупреждает о необходимости независимой проверки отпечатка Medialog Root.
+- Расширены изолированные испытания ротации приглашений, однократного использования, отзыва клиента, защиты токена и атрибуции аудита. Полный изолированный набор впоследствии прошёл локально: 44 из 44 проверок 29.11.2026.
 
-## Unreleased - client CSR issuer foundation
+## В разработке: основа выпуска клиентских сертификатов по CSR
 
-- Added a constrained RSA PKCS#10 client TLS certificate issuer.
-- Validates CSR proof-of-possession and accepts RSA public keys from 3072 to 4096 bits.
-- Ignores CSR-supplied subject and extensions; assigns the subject from the registered clientId and issues a clientAuth-only leaf certificate.
-- Validates the issued certificate against the configured Medialog Root/Issuing CA chain.
-- Documented that the issuer primitive is not yet connected to one-time enrollment invitations or HTTP endpoints. Renewal, CRL/OCSP and production key-storage validation remain pending.
-- Updated the local registry integration test baseline to 28 passing checks.
+- Добавлен механизм выпуска клиентских TLS-сертификатов по CSR PKCS#10 с ограниченным профилем RSA.
+- Проверяется владение закрытым ключом, соответствующим CSR; допускаются открытые ключи RSA размером от 3072 до 4096 бит.
+- Поля subject и расширения из CSR игнорируются. Subject назначается по зарегистрированному clientId; выпускается конечный сертификат только для клиентской аутентификации.
+- Выпущенный сертификат проверяется по настроенной цепочке Medialog Root/Issuing CA.
+- Документировано, что механизм выпуска пока не связан с одноразовыми приглашениями и HTTP-методами. Продление, CRL/OCSP и проверка хранилища ключей в производственной среде ещё не реализованы.
+- Обновлена базовая версия локальных интеграционных испытаний реестра: 28 успешных проверок.
 
-# Changelog
+# История изменений
 
-## Unreleased - SQLite certificate registry lifecycle
+## В разработке: жизненный цикл сертификатов в реестре SQLite
 
 - Добавлена внутренняя регистрация метаданных сертификата после его выпуска и проверки: thumbprint, serial, subject/issuer, validity.
 - Добавлен индивидуальный отзыв сертификата с причиной и audit event в одной транзакции.
@@ -44,72 +44,72 @@
 - CSR enrollment, проверка CSR, криптографический выпуск X.509 и публикация CRL/OCSP ещё не реализованы.
 
 
-## Unreleased - Signing Service foundation and CAdES test matrix
+## В разработке: основа службы подписания и матрица испытаний CAdES
 
-- Добавлен SERVICE_SECURITY_DESIGN.md: внутренняя PKI, CSR enrollment, server/client certificates, mTLS, прикладная подпись и шифрование сообщений, anti-replay, API, logging и административная Flutter-панель.
-- Уточнена модель закрытых ключей: каждая сторона генерирует ключевую пару локально; через API передаются CSR и публичные сертификаты, private keys не передаются.
-- Зафиксировано разделение сертификатов TLS, подписи и шифрования с проверкой Key Usage/EKU и CryptoPro GOST compatibility.
-- Добавлен начальный .NET 10 Windows Service host с HTTPS, необязательным клиентским сертификатом на TLS-уровне, certificate allowlists, admin status, certificate inventory и дневными JSONL logs.
-- Усилена PKI bootstrap validation: проверяются ожидаемые Subject, цепочка до конкретного Medialog Root CA, роль CA/leaf, Basic Constraints, Key Usage, EKU serverAuth, SAN, RSA key size, CNG provider/key name и non-exportable private key. Неоднозначные или несовместимые существующие сертификаты приводят к остановке запуска вместо автоматической замены.
-- Добавлен runtime switch для interaction logging и API чтения дневных логов.
+- Добавлен документ SERVICE_SECURITY_DESIGN.md: внутренняя PKI, регистрация по CSR, сертификаты сервера и клиентов, mTLS, прикладное подписание и шифрование сообщений, защита от повторного воспроизведения запросов, API, журналирование и административная панель Flutter.
+- Уточнена модель закрытых ключей: каждая сторона генерирует ключевую пару локально; через API передаются CSR и публичные сертификаты, закрытые ключи не передаются.
+- Зафиксировано разделение сертификатов TLS, подписания и шифрования с проверкой Key Usage/EKU и совместимости с CryptoPro/GOST.
+- Добавлен начальный узел службы Windows на .NET 10 с HTTPS, необязательным клиентским сертификатом на уровне TLS, списками разрешённых сертификатов, административным статусом, перечнем сертификатов и ежедневными журналами JSONL.
+- Усилена проверка первоначальной настройки PKI: проверяются ожидаемый Subject, цепочка до конкретного Medialog Root CA, роль УЦ или конечного сертификата, Basic Constraints, Key Usage, EKU serverAuth, SAN, размер ключа RSA, провайдер и имя ключа CNG, а также запрет экспорта закрытого ключа. Неоднозначные или несовместимые существующие сертификаты приводят к остановке запуска вместо автоматической замены.
+- Добавлен переключатель журналирования взаимодействий во время работы и API для чтения дневных журналов.
 - GitHub Actions не используются и не входят в процесс сборки/проверки проекта; все проверки выполняются локально на целевых Windows-машинах.
-- Добавлен scripts/test-cades-profiles.ps1 для attached/detached BES/T/X Long Type 1 и upgrade BES → T/X Long Type 1. Реальные результаты ещё не получены.
-- Roadmap переписан как release plan самостоятельного Signing Service; интеграция НетрИки отложена до прохождения release gate.
+- Добавлен сценарий scripts/test-cades-profiles.ps1 для проверки присоединённых и отсоединённых подписей BES/T/X Long Type 1 и повышения профиля BES → T/X Long Type 1. Фактические результаты пока не получены.
+- План развития переписан как план выпуска самостоятельной службы подписания; интеграция НетрИки отложена до прохождения критериев выпуска.
 - Обновлены SECURITY.md, WINDOWS_SERVER.md, INDEX.md, README.md, TESTING.md и статусы CADES_PROFILES.md.
 
-## Unreleased - verified CAdES-BES integration
+## В разработке: проверенная интеграция CAdES-BES
 
-- Добавлена практическая инструкция docs/NATIVE_BRIDGE_PRACTICAL_TEST.md с командами PowerShell для status, list-certificates, проверки сертификата и цепочки, создания тестового файла, detached CAdES-BES signing/verification и негативного теста после изменения документа.
+- Добавлена практическая инструкция docs/NATIVE_BRIDGE_PRACTICAL_TEST.md с командами PowerShell для проверки состояния, получения списка сертификатов, проверки сертификата и цепочки, создания тестового файла, подписания и проверки отсоединённой подписи CAdES-BES, а также отрицательного испытания после изменения документа.
 - Зафиксирован успешный интеграционный тест Native Bridge на реальном ГОСТ Р 34.10-2012 сертификате Дикало Екатерины Максимовны на USB-носителе (thumbprint 55A229B307443FD3250F06A3E75A0A1AC5D5EDD6).
-- Подтверждено создание detached CAdES-BES (1218 байт) и успешная проверка неизменённого документа (valid=true, status=success).
+- Подтверждено создание отсоединённой подписи CAdES-BES (1218 байт) и успешная проверка неизменённого документа (`valid=true`, `status=success`).
 - Документирована проблема no_chain / 0x800B010A из-за отсутствовавшего корневого сертификата Минцифры России и успешная повторная проверка той же подписи после установки корневого сертификата.
 - Подтверждено обнаружение изменения исходного файла: bad_signature / 0x80091007, valid=false.
-- CAdES-T, CAdES-X Long Type 1, upgrade и production readiness остаются непроверенными.
+- CAdES-T, CAdES-X Long Type 1, повышение профиля и готовность к производственной эксплуатации остаются непроверенными.
 
-## Unreleased - Windows x64 runtime validation
+## В разработке: проверка выполнения на Windows x64
 
 - Устранён конфликт параметров кодировки MSVC с #pragma setlocale из заголовков CryptoPro SDK.
-- Скрипты scripts/build-bridge.ps1 и scripts/test-bridge.ps1 приведены к ASCII-only формату для Windows PowerShell 5.1.
+- Скрипты scripts/build-bridge.ps1 и scripts/test-bridge.ps1 приведены к формату ASCII без не-ASCII символов для Windows PowerShell 5.1.
 - Уточнена проверка SDK при сборке: cades.h и x64 import library cades.lib.
 - Установлен CryptoPro CAdES Runtime x64 из C:\Program Files (x86)\Crypto Pro\SDK\bin\cades-x64.msi.
 - Подтверждены локальная сборка Native Bridge, загрузка CAdES DLL и перечисление сертификатов. На тот момент реальное подписание ещё не проверялось.
 
-## Unreleased - CAdES implementation specification
+## В разработке: спецификация реализации CAdES
 
-- Добавлена техническая спецификация CAdES C API: BES signing, enhancement до T/X Long Type 1, verification и управление памятью.
-- Зафиксирован pipeline BES → T/X Long Type 1 через CadesEnhanceMessage.
-- Добавлены требования к TSP, OCSP, CRL, лицензиям и серверному security context.
+- Добавлена техническая спецификация CAdES C API: создание подписи BES, повышение до T/X Long Type 1, проверка и управление памятью.
+- Зафиксирован алгоритм повышения BES → T/X Long Type 1 через CadesEnhanceMessage.
+- Добавлены требования к TSP, OCSP, CRL, лицензиям и контексту безопасности серверного процесса.
 - Roadmap дополнен этапом реализации и проверки профилей.
 - Уточнено, что CAdES-X Long Type 1 не является CAdES-A.
 
-## Unreleased - target architecture and production roadmap
+## В разработке: целевая архитектура и план выхода в эксплуатацию
 
-- Зафиксирована концепция единого CryptoPro Signing Service API для Desktop (loopback) и Server-side (HTTPS).
-- Добавлена целевая архитектура с диаграммами контекста, компонентов, потоков подписания и security boundaries.
+- Зафиксирована концепция единого API службы подписания CryptoPro для настольного режима (loopback) и серверного режима (HTTPS).
+- Добавлена целевая архитектура с диаграммами контекста, компонентов, потоков подписания и границ безопасности.
 - Добавлен план реализации CAdES-BES, CAdES-T и CAdES-X Long Type 1.
-- Зафиксировано различие security context Desktop user session и Windows Service / Session 0.
+- Зафиксировано различие контекстов безопасности пользовательского сеанса настольного приложения и службы Windows / Session 0.
 
-## 0.1.0 - initial native bridge implementation preview
+## 0.1.0: предварительная версия Native Bridge
 
-- Добавлен C++17 x64 process-per-request Bridge.
-- Добавлены CAdES-BES detached/attached sign и verify вызовы.
+- Добавлен Bridge на C++17 x64 с отдельным процессом для каждого запроса.
+- Добавлены вызовы создания и проверки присоединённых и отсоединённых подписей CAdES-BES.
 - Добавлено перечисление сертификатов CurrentUser\\MY.
-- Добавлены CMake и PowerShell build/smoke scripts.
+- Добавлены сценарии сборки и быстрой проверки на CMake и PowerShell.
 - Добавлена документация архитектуры, API, протокола, сборки, безопасности, тестирования и Windows Server.
 
-## Unreleased - SQLite registry runtime validation and documentation
+## В разработке: проверка реестра SQLite и документация
 
-- Документированы схема SQLite Registry, параметры конфигурации, WAL, foreign keys, транзакции и правила авторизации по реестру.
-- Добавлены требования Windows ACL для каталога базы, backup/restore WAL, ограничения локального размещения и отсутствие шифрования SQLite-файла на диске.
-- Зафиксирована локальная проверка: Release build без предупреждений, успешный запуск службы, создание базы, `PRAGMA integrity_check = ok`, три основные таблицы, внешний ключ и ожидаемые индексы, успешный health endpoint.
-- CRUD API, запись аудита через HTTP, конкурентная нагрузка, backup/restore и production ACL пока не подтверждены.
+- Документированы схема реестра SQLite, параметры конфигурации, WAL, внешние ключи, транзакции и правила авторизации по реестру.
+- Добавлены требования к ACL Windows для каталога базы, резервному копированию и восстановлению WAL, ограничениям локального размещения и отсутствию шифрования файла SQLite на диске.
+- Зафиксирована локальная проверка: выпускная сборка без предупреждений, успешный запуск службы, создание базы, `PRAGMA integrity_check = ok`, три основные таблицы, внешний ключ и ожидаемые индексы, успешный ответ метода проверки доступности.
+- CRUD API, запись аудита через HTTP, испытания конкурентной нагрузки, резервное копирование и восстановление, а также ACL для производственной среды пока не подтверждены.
 
-## Unreleased - persistent client registry foundation
+## В разработке: основа постоянного реестра клиентов
 
-- Added a SQLite-backed persistent client registry with client, certificate metadata and administrative audit tables.
-- Added administrator API endpoints to create clients, change client roles/status, inspect registered certificates and read registry audit events.
-- mTLS authorization now checks the persistent registry after TLS certificate-chain validation; suspended/revoked clients and inactive/expired registry certificates are denied.
-- Retained configured thumbprints only as a temporary bootstrap path for the initial administrator and migration; registry-denied certificates cannot fall back to it.
-- Added registry database path configuration under SigningService:Registry.
-- CSR enrollment and server-side certificate issuance are not yet implemented; no certificate can be registered through a manual import endpoint in this stage.
-- SQLite ACL, backup/restore, service-identity permissions and local Windows build/runtime validation remain outstanding.
+- Добавлен постоянный реестр клиентов на базе SQLite с таблицами клиентов, метаданных сертификатов и административного аудита.
+- Добавлены административные методы API для создания клиентов, изменения ролей и статусов, просмотра зарегистрированных сертификатов и событий аудита реестра.
+- После проверки цепочки TLS-сертификата авторизация mTLS проверяет постоянный реестр. Приостановленные и отозванные клиенты, а также неактивные или просроченные сертификаты не допускаются.
+- Настроенные отпечатки сохранены только как временный механизм первоначальной регистрации администратора и миграции. Сертификаты, отклонённые реестром, не могут получить доступ через этот механизм.
+- Добавлена настройка пути к базе реестра в разделе SigningService:Registry.
+- Регистрация по CSR и выпуск сертификатов на сервере на этом этапе ещё не реализованы; ручной импорт сертификата через API также недоступен.
+- Настройка ACL для SQLite, резервное копирование и восстановление, разрешения учётной записи службы, а также локальная проверка сборки и выполнения на Windows ещё не завершены.

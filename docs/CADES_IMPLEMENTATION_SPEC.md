@@ -1,6 +1,6 @@
 # Техническая спецификация реализации CAdES на CryptoPro C API
 
-> Статус: implementation specification, основана на официальной документации CryptoPro CAdES C API и опубликованных примерах. Основные typedef, enum и прототипы enhancement сверены с локальными `docs/pki_sdk_docs/SDK/include/cades.h` SDK 2.0.15273; compile-time ABI guards добавлены в Native Bridge.
+> Статус: спецификация реализации, основана на официальной документации CryptoPro CAdES C API и опубликованных примерах. Основные typedef, enum и прототипы enhancement сверены с локальными `docs/pki_sdk_docs/SDK/include/cades.h` SDK 2.0.15273; compile-time ABI guards добавлены в Native Bridge.
 >
 > Статус: исходники Native Bridge теперь создают BES и повышают его до CAdES-T / CAdES-X Long Type 1 через `CadesEnhanceMessage`. Flutter Workbench передаёт выбранный профиль и необязательный TSP URL. Проверка принимает ожидаемый профиль. Компиляция MSVC x64 и криптографические acceptance-тесты на целевой Windows-машине ещё не выполнены.
 
@@ -109,7 +109,7 @@ tsp.wszUri = SERVICE_URL_2012;
 - `dwCadesType` — тип, соответствие которому нужно проверить;
 - `dwFlags` — дополнительные флаги, если соответствующие поля включены в заголовок.
 
-Для server-side сценария документация описывает `CADES_SKIP_IE_PROXY_CONFIGURATION` (0x00000004), чтобы не запрашивать настройки proxy из IE. Поле `dwFlags` доступно при сборке с `CADES_PARA_HAS_EXTRA_FIELDS`; наличие и способ определения этого макроса проверить в поставленном заголовке.
+Для серверного сценария документация описывает `CADES_SKIP_IE_PROXY_CONFIGURATION` (0x00000004), чтобы не запрашивать настройки прокси из Internet Explorer. Поле `dwFlags` доступно при сборке с `CADES_PARA_HAS_EXTRA_FIELDS`; наличие и способ определения этого макроса проверить в поставленном заголовке.
 
 При проверке X Long Type 1 внутренние данные сертификатов и отзыва содержатся в подписи; `hStore` используется для проверки внешнего timestamp.
 
@@ -189,7 +189,7 @@ BOOL ok = CadesEnhanceMessage(
 3. Заполнить `CADES_VERIFY_MESSAGE_PARA`.
 4. Вызвать `CadesVerifyMessage` для attached либо `CadesVerifyDetachedMessage` для detached.
 5. Считать `CADES_VERIFICATION_INFO.dwStatus`.
-6. Проверить, что API call успешен и статус равен `CADES_VERIFY_SUCCESS`.
+6. Проверить, что вызов API завершился успешно и статус равен `CADES_VERIFY_SUCCESS`.
 7. Сохранить диагностические поля signer, signing time, timestamp и код статуса, если они доступны.
 8. Освободить decoded content через `CadesFreeBlob`, verification info через `CadesFreeVerificationInfo`.
 
@@ -217,17 +217,17 @@ BOOL ok = CadesEnhanceMessage(
 }
 ```
 
-Значения иллюстративны. Каждое поле должно поддерживать `valid`, `invalid`, `unknown`, `not_checked`, `not_applicable`. Не превращать сетевой timeout или отсутствие OCSP ответа в статус `good`.
+Значения иллюстративны. Каждое поле должно поддерживать `valid`, `invalid`, `unknown`, `not_checked`, `not_applicable`. Не превращать тайм-аут сети или отсутствие OCSP ответа в статус `good`.
 
 ## 6. TSP, OCSP, CRL и лицензии
 
 - CAdES-T требует получения и проверки signature timestamp через TSP.
 - CAdES-X Long Type 1 дополнительно собирает и включает сертификатную цепочку и доказательства статуса отзыва, а также timestamp на доказательства.
-- CryptoPro CAdES SDK использует CryptoPro TSP Client и OCSP Client для timestamp и статусов; прикладному коду не следует вручную собирать ASN.1 атрибуты, если штатный SDK выполняет эту работу.
+- CryptoPro CAdES SDK использует CryptoPro TSP Client и OCSP Client для меток времени и статусов; прикладному коду не следует вручную собирать ASN.1 атрибуты, если штатный SDK выполняет эту работу.
 - На целевых машинах должны быть установлены и лицензированы TSP Client и OCSP Client в соответствии с лицензией продукта и правилами поставки.
 - Если TSP/OCSP лицензия отсутствует или истекла, SDK документирует соответствующие ошибки (например, 0xC2100140 / 0xC2110140).
-- Нужно проверить сетевой доступ к TSP/OCSP/CRL из security context процесса Signing Service. Рабочая станция и Windows Service могут иметь разные proxy, GPO, сертификаты и доступ в сеть.
-- Не зашивать публичный тестовый TSP URL как production default. Endpoint задаётся конфигурацией окружения и проходит health/acceptance test.
+- Нужно проверить сетевой доступ к TSP/OCSP/CRL из контекста безопасности процесса службы подписания. Рабочая станция и Windows Service могут иметь разные настройки прокси и групповых политик GPO, сертификаты и доступ в сеть.
+- Не зашивать публичный тестовый TSP URL в качестве значения по умолчанию для производственной среды. Адрес задаётся конфигурацией окружения и проходит проверку доступности и приёмочные испытания.
 
 ## 7. Обработка ошибок
 
@@ -236,9 +236,9 @@ BOOL ok = CadesEnhanceMessage(
 | Категория | Примеры | Поведение |
 |---|---|---|
 | SDK/API | CAdES call failed, invalid parameters | Возвратить SDK/Win32 code и correlation ID |
-| TSP | timeout, недоступен endpoint, плохой TSA response | Не выдавать результат как T/X Long Type 1 |
+| TSP | timeout, недоступен endpoint, плохой ответ TSA | Не выдавать результат как T/X Long Type 1 |
 | OCSP/CRL | revoked, unknown, responder unavailable, stale | Отразить конкретный статус; не подменять unknown на good |
-| Certificate | нет цепочки, истёк сертификат, нет EKU/Key Usage | Применить policy и вернуть подробный report |
+| Сертификат | нет цепочки, истёк сертификат, нет EKU/Key Usage | Применить политику и вернуть подробный отчёт |
 | Profile | фактический тип ниже запрошенного | Отказать в успешном завершении |
 | Output | не удалось записать результат | Не публиковать частичный файл как готовую подпись |
 
@@ -275,7 +275,7 @@ VerificationReport VerifyCades(
 }
 ```
 
-Bridge сам выполняет BES → enhancement → verification. Клиент не должен управлять внутренними вызовами SDK. Добавить отдельную операцию `upgrade-signature` для повышения уже существующего BES/T без повторного подписания документа.
+Bridge сам выполняет BES → повышение профиля → проверка. Клиент не должен управлять внутренними вызовами SDK. Добавить отдельную операцию `upgrade-signature` для повышения уже существующего BES/T без повторного подписания документа.
 
 ## 9. Acceptance tests
 
@@ -283,7 +283,7 @@ Bridge сам выполняет BES → enhancement → verification. Клие�
 - Attached и detached подпись.
 - Проверка целостности и независимым валидатором.
 - Повреждение документа и CMS.
-- Сертификат без доступного private key, токен отключён, неверный PIN.
+- Сертификат без доступного закрытый ключ, токен отключён, неверный PIN.
 
 ### T
 - BES → T.
@@ -306,7 +306,7 @@ Bridge сам выполняет BES → enhancement → verification. Клие�
 - Разрыв сети во время enhancement.
 - Повтор операции и защита от частичного результата.
 - Проверка больших документов и пределов DWORD/буферов.
-- Тестирование в Desktop user context и Windows Service identity.
+- Тестирование в контекст интерактивного пользователя и учётная запись службы Windows.
 
 ## 10. Ссылки на официальные материалы
 
@@ -340,7 +340,7 @@ Bridge сам выполняет BES → enhancement → verification. Клие�
 - [x] Сверить C API prototype для `CadesEnhanceMessage` и `CadesEnhanceMessageAll`.
 - [x] Проверить enum constants из `cades.h` SDK 2.0.15273.
 - [x] Зафиксировать отсутствие `CADES_PARA_HAS_EXTRA_FIELDS` в текущей конфигурации Native Bridge; дополнительные поля не включаются.
-- [ ] Проверить использование `CADES_SKIP_IE_PROXY_CONFIGURATION` в server-host конфигурации.
+- [ ] Проверить использование `CADES_SKIP_IE_PROXY_CONFIGURATION` в конфигурации серверного узла.
 - [ ] Зафиксировать TSP/OCSP license prerequisites и тестовые endpoint.
 - [ ] Выполнить build и реальные тесты на Windows с CryptoPro CSP/CAdES runtime.
 

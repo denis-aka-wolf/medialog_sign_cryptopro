@@ -1,51 +1,67 @@
 # Medialog Sign CryptoPro
 
-Единый сервис криптографического подписания документов на базе CryptoPro CSP и CAdES SDK для интеграции с Medialog.
+Единая система криптографического подписания документов на базе CryptoPro CSP и CAdES SDK для интеграции с Medialog. Репозиторий содержит службу подписания Windows, клиент Flutter для Windows, Native Bridge, API и bootstrapper-установщики.
 
-## Цель продукта
+## Назначение и схема работы
 
-Medialog подключается к одному CryptoPro Signing Service API в двух вариантах размещения:
+Клиент обращается к единому API службы подписания по HTTPS. Сервер выполняет операции через Native Bridge, CryptoPro CSP и CAdES Runtime. Клиентский сертификат mTLS идентифицирует приложение или рабочую станцию при обращении к API; сертификат подписанта выбирается отдельно в хранилище процесса службы.
 
-- **Desktop:** клиент обращается к локальному endpoint на localhost.
-- **Server-side:** доверенный клиент обращается к endpoint сервиса по HTTPS.
+Основной сценарий размещения текущей версии: отдельный узел Windows с HTTPS-точкой подключения и службой Windows. Сценарий с рабочим столом и localhost описан архитектурно, но его нельзя считать полностью реализованным режимом производственной эксплуатации. Служба Windows в Session 0 не должна рассчитывать на интерактивный диалог ввода PIN-кода.
 
-Это единый продукт, API и криптографическое ядро. Различаются endpoint, host deployment и security context. Desktop сценарий с USB-токеном/PIN может требовать интерактивный пользовательский agent: Windows-служба в Session 0 не должна рассчитывать на показ пользовательских диалогов.
+## Состояние криптографии
 
-## Обязательные профили подписи
+Создание отсоединённых и присоединённых подписей CAdES-BES и их проверка подтверждены на Windows x64 с CryptoPro CSP 5.0.13003, CAdES Runtime x64 и USB-сертификатом ГОСТ в конкретной интерактивной конфигурации. Это не подтверждает доступ к ключам от имени произвольной учётной записи службы.
 
-До промышленного релиза необходимо реализовать и проверить:
+CAdES-T и CAdES-X Long Type 1 требуют отдельного завершения и интеграционной приёмки, включая TSP/OCSP и независимую проверку. Криптографическая целостность подписи не тождественна проверке доверия цепочки, отзыва сертификата и timestamp.
 
-- CAdES-BES;
-- CAdES-T;
-- CAdES-X Long Type 1.
+## Структура репозитория
 
-**CAdES-BES:** подтверждены реальное detached-подписание и проверка на Windows x64 с CryptoPro CSP 5.0.13003, CAdES Runtime x64 и USB ГОСТ-сертификатом. Подробные команды и результаты приведены в [практическом руководстве Native Bridge](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md).
-
-**CAdES-T и CAdES-X Long Type 1:** остаются следующими этапами интеграционного тестирования, включая TSP/OCSP и независимую проверку.
-
-## Структура
-
-- app/ — Flutter-клиент.
-- native/ — C++ Native Bridge / криптографический слой.
-- docs/ — архитектура, API, безопасность, тестирование и roadmap.
-- docs/pki_sdk_docs/ — локальная официальная документация и дистрибутив CryptoPro SDK.
+- service/ — служба подписания на ASP.NET Core/.NET, узел службы Windows, PKI и реестр.
+- client/ — Flutter Windows application и API Console.
+- native/ — C++ Native Bridge и криптографический слой.
+- windows_bridge/ — вспомогательный managed bridge/runtime integration.
+- installer/ — установщики сервера и клиента, подготовка комплекта выпуска.
+- docs/ — архитектура, API, безопасность, тестирование и эксплуатация.
+- scripts/ — сборка и тестовые сценарии.
 
 ## Документация
 
-Начните с [индекса документации](docs/INDEX.md). Практический сценарий реального подписания: [NATIVE_BRIDGE_PRACTICAL_TEST.md](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md).
+Начните с [индекса документации](docs/INDEX.md).
 
-Другие основные документы:
+Ключевые документы:
+- [Полный справочник API](docs/API_REFERENCE.md)
+- [Руководство клиента](docs/CLIENT_GUIDE.md)
+- [Установщики Windows: сборка и установка](docs/WINDOWS_INSTALLERS.md)
+- [Архитектура](docs/ARCHITECTURE.md)
+- [Безопасность сервиса и PKI](docs/SERVICE_SECURITY_DESIGN.md)
+- [Узел службы Windows](service/README.md)
+- [Руководство клиента Flutter](client/README.md)
+- [Протокол взаимодействия с Native Bridge](docs/BRIDGE_PROTOCOL.md)
+- [Практическое испытание CAdES-BES](docs/NATIVE_BRIDGE_PRACTICAL_TEST.md)
+- [план развития](docs/ROADMAP.md)
+- [План тестирования](docs/TESTING.md)
 
-- [Целевая архитектура](docs/ARCHITECTURE.md)\n- [Безопасность Signing Service и PKI](docs/SERVICE_SECURITY_DESIGN.md)\n- [Windows Service host: текущее состояние и запуск](service/README.md)
-- [JSON-протокол Native Bridge](docs/BRIDGE_PROTOCOL.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Профили CAdES](docs/CADES_PROFILES.md)
-- [Сборка и установка](docs/BUILD_AND_INSTALL.md)
-- [План тестирования и результаты](docs/TESTING.md)
+## Сборка установщиков
 
-## Важные ограничения
+Из корня репозитория на Windows x64 с .NET 10 SDK, Flutter SDK и собранным Native Bridge:
 
-- Среда разработки и целевая Windows-конфигурация должны проверяться отдельно.
-- Криптографическая проверка подписи не тождественна проверке доверия к цепочке, отзыва сертификата и timestamp.
-- PIN-коды и закрытые ключи не должны передаваться через API или попадать в логи.
-- Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или production readiness.
+~~~powershell
+.\scripts\build-bridge.ps1
+.\installer\scripts\build-release-artifacts.ps1
+~~~
+
+Артефакты staging появляются в artifacts/installer-staging. Подробности и ограничения: [WINDOWS_INSTALLERS.md](docs/WINDOWS_INSTALLERS.md).
+
+## Важные ограничения и безопасность
+
+- Служба подписания требует отдельную учётную запись Windows. LocalSystem запрещён, переход на LocalSystem в качестве запасного варианта отсутствует.
+- CryptoPro CSP/CAdES Runtime устанавливаются отдельно из официальных дистрибутивов и не встраиваются в установщики.
+- Пароли service identity, PIN и закрытые ключи не должны попадать в командную строку, конфиги, логи или API.
+- Закрытые ключи не экспортируются и не передаются между клиентом и сервером.
+- Метод проверки доступности подтверждает доступность HTTP-службы и PKI, но не готовность CSP или закрытого ключа к подписанию.
+- Установщики успешно собираются, но пока не прошли полную приёмочные испытания установки Windows, не подписаны Authenticode и не готовы к развёртыванию в производственной среде.
+- Установщик клиента пока не настраивает адрес сервера, доверие к корневому УЦ и регистрацию по CSR.
+- Установщик сервера пока не проверяет доступ к ключам CryptoPro и не выполняет приёмочные испытания подписания и проверки от имени учётной записи службы.
+- Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или готовность к производственной эксплуатации.
+
+См. [Безопасность](docs/SECURITY.md), [Справочник API](docs/API_REFERENCE.md) и [Руководство по установщикам Windows](docs/WINDOWS_INSTALLERS.md).
