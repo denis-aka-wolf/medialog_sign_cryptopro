@@ -29,7 +29,9 @@ Client Setup supports per-user installation under `%LOCALAPPDATA%\Programs\Media
 
 ## Server Setup status
 
-Server Setup is not implemented yet. It must include secure account credential handling, profile loading, LSA service-logon-right management, service ACLs, data ACLs, TLS SAN provisioning, scoped firewall configuration, CryptoPro prerequisite detection, and post-install signing validation.
+A first Server Setup bootstrapper is now packaged as `Installers/Server/Medialog-Server-Setup.exe`. It embeds the self-contained service payload, asks for bind IP, advertised DNS/IP, HTTPS port, and a non-system Windows account, writes the selected endpoint and SAN to the service configuration, creates ProgramData directories, applies basic NTFS ACLs, registers an automatic Windows service using the SCM API (password is passed through a protected native buffer, not a command line), adds a LocalSubnet-scoped firewall rule, and starts the service. Existing service registrations are not overwritten.
+
+This is an implementation baseline, not a production-ready installer. The selected Windows account must already exist and have `Log on as a service`; LocalSystem is rejected. The current bootstrapper does not yet provision that LSA right, launch Client Setup unelevated in the original user's session, detect CryptoPro prerequisites, validate the loaded profile/private-key ACLs, run a signing test under the service identity, or verify successful health/diagnostics after startup. Upgrade/repair/uninstall and rollback are not implemented. Do not deploy to production until those gates are completed and the local Windows acceptance tests pass.
 
 CryptoPro CSP and CAdES Runtime are vendor prerequisites and are not redistributed by this repository. The installer must detect their absence and direct the administrator to approved vendor installers.
 
