@@ -1,81 +1,83 @@
-# Windows Installer Design
+# Проектирование установщиков Windows
 
-Status: implementation in progress; not a production deployment claim.
+<badge>Состояние: реализация в процессе</badge>
 
-## 1. Goals
+Документ описывает целевое поведение и не является заявлением о готовности к производственному развёртыванию.
 
-Deliver two Windows x64 setup packages:
+## 1. Цели
 
-- `Medialog-Server-Setup.exe`: elevated server deployment. Installs the Signing Service as a Windows Service and then launches the Client setup in per-user mode for the interactive user who started the installer.
-- `Medialog-Client-Setup.exe`: supports per-machine installation in Program Files and per-user installation under the user's local application programs directory.
+Подготовить два установочных пакета для Windows x64:
 
-CryptoPro CSP and CAdES Runtime remain separately licensed prerequisites. The setup detects and validates them; it does not redistribute vendor installers unless redistribution rights are explicitly established.
+- `Medialog-Server-Setup.exe`: установщик сервера с повышением привилегий. Устанавливает Signing Service как службу Windows, затем запускает установщик клиента в режиме установки для текущего пользователя, который запустил мастер.
+- `Medialog-Client-Setup.exe`: поддерживает установку для всех пользователей в Program Files и установку для текущего пользователя в локальный каталог программ пользователя.
 
-## 2. Fixed defaults
+CryptoPro CSP и CAdES Runtime остаются отдельно лицензируемыми обязательными компонентами. Установщик обнаруживает и проверяет их наличие, но не распространяет дистрибутивы поставщика без явно подтверждённых прав на распространение.
 
-| Setting | Default | User/admin override |
+## 2. Зафиксированные значения по умолчанию
+
+| Параметр | Значение по умолчанию | Возможность изменения |
 |---|---|---|
-| Service listen address | `0.0.0.0` | Yes |
-| Windows service identity | Another explicitly specified Windows user account | Current interactive user may be selected when appropriate. **LocalSystem is prohibited and is never an option or fallback.** |
-| Client install scope when launched by Server Setup | Current user only | Yes, by rerunning Client Setup in machine-wide mode |
-| HTTPS port | No assumed fixed value | Required selection; suggest the currently documented default only if available, and reject occupied ports |
+| Адрес прослушивания службы | `0.0.0.0` | Да |
+| Учётная запись службы Windows | Отдельная явно указанная учётная запись Windows | Можно выбрать текущего интерактивного пользователя, если это допустимо. **LocalSystem запрещён и не может использоваться как вариант или запасной режим.** |
+| Область установки клиента при запуске из Server Setup | Только текущий пользователь | Да, повторным запуском Client Setup в режиме установки для всех пользователей |
+| Порт HTTPS | Не предполагается фиксированное значение | Требуется выбор; занятый порт должен отклоняться |
 
-The listen address and the advertised server identity are different settings. `0.0.0.0` is a bind wildcard and must never be placed in a TLS certificate SAN or advertised to clients. The wizard separately collects/chooses the DNS name or IP address clients will use. That name/IP is placed in the server certificate SAN and written to the client endpoint configuration. For a localhost-only deployment, use loopback binding and a localhost SAN.
+Адрес прослушивания и внешний адрес сервера являются разными настройками. Значение `0.0.0.0` означает прослушивание на всех интерфейсах и не должно попадать в SAN TLS-сертификата или передаваться клиентам. Мастер отдельно запрашивает DNS-имя или IP-адрес, по которому клиенты будут подключаться. Это имя или адрес включается в SAN серверного сертификата и записывается в конфигурацию адреса клиента. Для установки только на localhost используйте loopback-адрес и SAN с localhost.
 
-## 3. Server setup flow
+## 3. Сценарий установки сервера
 
-1. Elevation and OS/architecture checks.
-2. Detect .NET runtime requirements (prefer self-contained service publish), CryptoPro CSP x64, CAdES Runtime x64, and Native Bridge prerequisites. Show exact missing prerequisites and vendor installation guidance.
-3. Collect:
-   - bind address (default `0.0.0.0`);
-   - advertised DNS name or server IP for TLS SAN and client connection;
-   - HTTPS port (mandatory, validate range and availability);
-   - service identity: another user account (default), or current interactive user. `LocalSystem` is not an available or supported option.
-4. Collect credentials only through a secure Windows credential UI/secure buffer; never place the password in command-line arguments, MSI properties that are logged, config files, response files, or logs. Grant/verify Log on as a service and required filesystem/key-container permissions. Do not silently weaken domain policy.
-5. Install service binaries under Program Files. Install mutable data under ProgramData. Configure service recovery, startup, service ACLs, NTFS ACLs, and firewall rule.
-6. Initialize or migrate configuration and PKI without overwriting existing state. The certificate SAN must match the advertised DNS/IP. Do not treat wildcard bind address as SAN.
-7. Validate service startup, health endpoint, bridge availability, CryptoPro provider/runtime, and private-key operation under the actual configured service identity.
-8. Configure firewall ingress for the selected port. Default scope should be the local subnet or an administrator-selected trusted range, not unrestricted Internet access.
-9. Launch Client Setup in per-user mode in the original interactive user's security context, not as LocalSystem and not as an elevated per-user install. Client onboarding must then configure the endpoint and complete explicit Root CA trust and CSR enrollment.
-10. Show a final report with completed, warning, and failed checks. Do not report production-ready if cryptographic signing under service identity has not passed.
+1. Проверить наличие прав администратора, версию Windows и архитектуру системы.
+2. Обнаружить необходимые компоненты .NET (предпочтительна автономная публикация службы), CryptoPro CSP x64, CAdES Runtime x64 и Native Bridge. Показать точный перечень отсутствующих компонентов и инструкции по установке от поставщика.
+3. Запросить:
+   - адрес прослушивания (по умолчанию `0.0.0.0`);
+   - внешний DNS-адрес или IP-адрес сервера для TLS SAN и подключения клиента;
+   - порт HTTPS с обязательной проверкой диапазона и доступности;
+   - учётную запись службы: отдельная учётная запись Windows по умолчанию или текущий интерактивный пользователь. `LocalSystem` не является допустимым вариантом.
+4. Запрашивать учётные данные только через защищённый интерфейс Windows или защищённый буфер. Запрещено помещать пароль в аргументы командной строки, журналируемые свойства MSI, конфигурационные файлы, файлы ответов или журналы. Назначить и проверить право запуска службы и необходимые разрешения на файловую систему и контейнеры ключей. Не ослаблять доменную политику незаметно для администратора.
+5. Установить файлы службы в Program Files, изменяемые данные в ProgramData. Настроить восстановление службы после сбоя, автоматический запуск, ACL службы и NTFS, а также правило брандмауэра.
+6. Инициализировать или перенести конфигурацию и PKI, не перезаписывая существующее состояние. SAN сертификата должен соответствовать внешнему DNS/IP. Не использовать wildcard-адрес прослушивания в SAN.
+7. Проверить запуск службы, метод проверки доступности, работу Bridge, CryptoPro provider/runtime и операцию с закрытым ключом от имени фактической учётной записи службы.
+8. Настроить входящие подключения брандмауэра для выбранного порта. По умолчанию ограничить область локальной подсетью или выбранным администратором доверенным диапазоном, не открывать порт всему Интернету.
+9. Запустить Client Setup в режиме установки для текущего пользователя и в контексте безопасности исходного интерактивного пользователя. Не запускать его от LocalSystem или от имени повышенной учётной записи администратора. Первоначальная настройка клиента должна затем задать адрес сервера, явно установить доверие к Root CA и завершить регистрацию по CSR.
+10. Показать итоговый отчёт с пройденными проверками, предупреждениями и ошибками. Не объявлять установку готовой к производственной эксплуатации, если криптографическое подписание под учётной записью службы не прошло проверку.
 
-## 4. Service identity and CryptoPro
+## 4. Учётная запись службы и CryptoPro
 
-The service must run under a dedicated, explicitly selected non-system Windows user account by default. An administrator may select the current interactive account only after confirming that it is stable, has a loaded profile, and has service logon rights. **LocalSystem is prohibited: it must not appear in UI, configuration, command-line options, service creation calls, or fallback logic.** The installer must ensure the selected profile is available and must run diagnostics and a real test signing operation as the actual service identity.
+По умолчанию служба должна работать от имени отдельной явно выбранной непривилегированной учётной записи Windows. Администратор может выбрать текущую интерактивную учётную запись, только предварительно убедившись, что она подходит для постоянной работы, имеет загруженный профиль и право запуска служб. **LocalSystem запрещён: он не должен появляться в интерфейсе, конфигурации, параметрах командной строки, вызовах создания службы или логике резервного переключения.** Установщик должен обеспечить доступность выбранного профиля и выполнить диагностику и реальную тестовую операцию подписания от имени фактической учётной записи службы.
 
-The selected account must receive only the minimum ACLs needed for ProgramData, logs, database, PKI material, Bridge execution, and the intended CryptoPro key container. Do not copy or export private keys to make deployment easier.
+Выбранной учётной записи назначаются только минимально необходимые разрешения для ProgramData, журналов, базы данных, материалов PKI, запуска Bridge и доступа к предусмотренному контейнеру ключей CryptoPro. Не копируйте и не экспортируйте закрытые ключи ради упрощения установки.
 
-If CryptoPro cannot use the chosen service identity or token non-interactively, stop and explain the limitation. Do not silently fall back to another identity or claim that a certificate visible to an administrator is usable by the service. No installer mode, command-line switch, configuration value, or recovery path may select `LocalSystem`.
+Если CryptoPro не может работать с выбранной учётной записью службы или токеном в неинтерактивном режиме, установку следует остановить и объяснить ограничение. Нельзя незаметно переключаться на другую учётную запись или считать сертификат, видимый администратору, доступным службе. Ни один режим установщика, параметр командной строки, настройка или сценарий восстановления не должен выбирать `LocalSystem`.
 
-## 5. Client setup flow
+## 5. Сценарий установки клиента
 
-- Per-machine: install application binaries under Program Files; requires elevation.
-- Per-user: install binaries under `%LOCALAPPDATA%\Programs\Medialog`; no elevation.
-- Store roaming user preferences under `%APPDATA%\Medialog` only when those settings are suitable for roaming. Do not put executables in Roaming.
-- The initial Client Setup installs the Flutter bundle, creates a Start Menu shortcut, and registers a scoped uninstall entry. Server URL selection, explicit Root CA trust, and CSR enrollment remain separate client onboarding work; this installer does not claim to perform them yet.
-- Never grant Admin role as part of ordinary client enrollment. Initial Admin remains a separate, explicit server-side bootstrap operation.
-- Keep client private keys in the user's Windows/CNG or CryptoPro-managed key store. Never export them.
+- Для всех пользователей: установить файлы приложения в Program Files; требуются права администратора.
+- Для текущего пользователя: установить файлы в `%LOCALAPPDATA%\Programs\Medialog`; повышение привилегий не требуется.
+- Пользовательские настройки, которые допускают перемещение между компьютерами, хранить в `%APPDATA%\Medialog`. Исполняемые файлы в Roaming не размещать.
+- Текущий Client Setup устанавливает комплект Flutter, создаёт ярлык в меню «Пуск» и запись удаления с соответствующей областью действия. Выбор адреса сервера, явная установка доверия к Root CA и регистрация CSR остаются отдельными задачами первоначальной настройки клиента. Текущий установщик пока не выполняет эти действия.
+- Не назначать роль Admin при обычной регистрации клиента. Первоначальный Admin создаётся отдельной явно запускаемой серверной процедурой.
+- Закрытые ключи клиента хранить в хранилище ключей Windows/CNG или CryptoPro пользователя. Не экспортировать их.
 
-When invoked by Server Setup, Client Setup must run unelevated as the original interactive user and use per-user scope. The server setup must not install a client profile for LocalSystem.
+При запуске из Server Setup установщик клиента должен работать без повышения привилегий от имени исходного интерактивного пользователя и устанавливать приложение только для этого пользователя. Установщик сервера не должен создавать профиль клиента для LocalSystem.
 
-## 6. Upgrade, repair, and uninstall
+## 6. Обновление, восстановление и удаление
 
-- Keep immutable application binaries separate from mutable state.
-- Preserve ProgramData database, PKI CA keys/certificates, TLS identity, audit logs, configuration secrets, and backups during upgrade, repair, and ordinary uninstall.
-- Uninstall may remove binaries, service registration, and installer-owned firewall rules only after confirmation and only when safe.
-- Never delete PKI or registry data as an implicit side effect. Provide a separate, explicit data destruction procedure with backup/export safeguards.
-- Define stable UpgradeCode/ProductCode/versioning and rollback behavior before shipping MSI packages.
-- Upgrade must stop/restart the service safely and preserve SQLite WAL consistency.
+- Хранить неизменяемые файлы приложения отдельно от изменяемых данных.
+- При обновлении, восстановлении и обычном удалении сохранять базу ProgramData, ключи и сертификаты УЦ PKI, TLS-идентичность, журналы аудита, секреты конфигурации и резервные копии.
+- Удаление может затрагивать файлы приложения, регистрацию службы и созданные установщиком правила брандмауэра только после подтверждения и при условии безопасности операции.
+- Не удалять данные PKI или реестра как побочный эффект. Для уничтожения данных нужна отдельная явно подтверждаемая процедура с резервным копированием и защитой от случайного удаления.
+- До выпуска MSI-пакетов определить стабильные UpgradeCode/ProductCode, версионирование и поведение при откате.
+- При обновлении корректно останавливать и запускать службу, сохраняя согласованность SQLite WAL.
 
-## 7. Packaging direction
+## 7. Направление упаковки
 
-Client Setup is a self-contained .NET Windows GUI executable that embeds the staged Flutter bundle and supports per-user and per-machine file placement. This avoids applying WiX harvested per-user components to a per-user MSI package. Server Setup still requires a separate elevated bootstrapper and protected service-credential handoff; it is not implemented by the current Client Setup project.
+Client Setup представляет собой автономное графическое приложение Windows на .NET, содержащее подготовленный комплект Flutter и поддерживающее установку для текущего пользователя и для всех пользователей. Это позволяет не применять собранные для установки всем пользователям компоненты WiX к пакету MSI для текущего пользователя. Для Server Setup по-прежнему требуется отдельный установщик с повышением привилегий и защищённой передачей учётных данных службы; текущий проект Client Setup эту задачу не решает.
 
-Pin the WiX toolset version and build prerequisites in the repository. Do not introduce CI as a prerequisite; package validation and signing are performed in the documented local Windows release workflow.
+Зафиксируйте версию набора инструментов WiX и требования к сборке в репозитории. CI не является обязательным условием: проверка пакетов и подписание выполняются в документированном локальном процессе выпуска для Windows.
 
-## 8. Proposed repository layout
+## 8. Предлагаемая структура репозитория
 
-```text
+~~~text
 installer/
   README.md
   Directory.Build.props
@@ -92,26 +94,26 @@ installer/
     build-installers.ps1
     detect-prerequisites.ps1
     validate-installation.ps1
-```
+~~~
 
-The exact project split may change after inspecting the current publish outputs and Flutter Windows packaging. Installer custom actions should be minimal, deterministic, idempotent, and preferably implemented as small signed helper executables rather than PowerShell embedded in MSI.
+Точное разделение проектов может измениться после проверки результатов публикации службы и упаковки Flutter для Windows. Пользовательские действия установщика должны быть минимальными, предсказуемыми и повторяемыми; предпочтительнее небольшие подписанные вспомогательные приложения вместо PowerShell, встроенного в MSI.
 
-## 9. Acceptance gates
+## 9. Условия приёмки
 
-1. Clean Windows x64 machine with prerequisites: server setup installs and starts service.
-2. Port conflict and invalid advertised SAN input are detected before service activation.
-3. Bind wildcard works while TLS SAN contains only the advertised DNS/IP values.
-4. The selected non-system service account passes Bridge status, certificate access, and real signing/verification tests under that identity.
-5. Custom-account deployment never leaks credentials and validates service logon and ACLs.
-6. Firewall rule is scoped and removable without affecting unrelated rules.
-7. Server setup installs client only for the invoking user, unelevated.
-8. Client per-user and per-machine modes both work; enrollment and Root CA trust are explicit.
-9. Upgrade/uninstall preserve database, CA material, TLS identity, logs, and backups.
-10. Missing CryptoPro prerequisites produce actionable instructions and no false success.
+1. На чистой Windows x64 с необходимыми компонентами установщик сервера устанавливает и запускает службу.
+2. Конфликт порта и некорректный внешний адрес для SAN обнаруживаются до запуска службы.
+3. Wildcard-адрес прослушивания работает, а TLS SAN содержит только заданные DNS-имена и IP-адреса.
+4. Выбранная непривилегированная учётная запись службы проходит проверку Bridge, доступа к сертификату и реальные испытания подписания/проверки.
+5. При использовании отдельной учётной записи пароль не раскрывается, право запуска службы и ACL проверяются.
+6. Правило брандмауэра имеет ограниченную область действия и удаляется без влияния на посторонние правила.
+7. Установщик сервера устанавливает клиент только для запустившего его пользователя и без повышения привилегий.
+8. Оба режима установки клиента работают; регистрация и доверие к Root CA настраиваются явно.
+9. Обновление и удаление сохраняют базу данных, материалы УЦ, TLS-идентичность, журналы и резервные копии.
+10. Отсутствие CryptoPro приводит к понятным инструкциям и не маскируется сообщением об успешной установке.
 
-## 10. Known blockers before production
+## 10. Известные препятствия перед производственной эксплуатацией
 
-- The service's PKI bootstrap currently creates Root/Issuing CA material in the process identity's CurrentUser store. Production design still needs a reviewed CA lifecycle, preferably offline Root CA and a separately protected Issuing CA.
-- Service identity access to CryptoPro private-key containers and hardware tokens is environment-specific and must be proven on target hardware.
-- The current service documentation explicitly states that installer, production ACLs, and full deployment lifecycle are not implemented.
-- CAdES-T and CAdES-X Long Type 1 remain separate cryptographic acceptance gates; installer completion does not imply those profiles are production-ready.
+- Текущая инициализация PKI службы создаёт материалы Root/Issuing CA в хранилище CurrentUser учётной записи процесса. Для производственной схемы требуется проверенный жизненный цикл УЦ, предпочтительно автономный Root CA и отдельно защищённый Issuing CA.
+- Доступ учётной записи службы к закрытым контейнерам CryptoPro и аппаратным токенам зависит от окружения и должен быть доказан на целевом оборудовании.
+- В текущей документации службы прямо указано, что установщик, производственные ACL и полный жизненный цикл развёртывания ещё не реализованы.
+- CAdES-T и CAdES-X Long Type 1 остаются отдельными этапами криптографической приёмки. Завершение установщиков не означает готовность этих профилей к производственной эксплуатации.
