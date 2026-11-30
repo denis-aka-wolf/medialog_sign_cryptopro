@@ -158,9 +158,9 @@ JSON содержит valid, apiSucceeded, requestedProфайл, statusCode, sta
 | PUT /api/v1/admin/clients/{clientId}/roles | Полная замена ролей: {"roles":["Client","SigningOperator"]} |
 | GET /api/v1/admin/clients/{clientId}/certificates | Сертификаты клиента, отпечаток сертификата, serial, subject/центр выдачи сертификатов, validity и статус |
 | GET /api/v1/admin/registry/audit?limit=100 | Аудит реестра; limit по умолчанию 100, диапазон 1–500 |
-| POST /api/v1/admin/registry/backup | Резервная копия реестра SQLite и проверка целостности |
+| POST /api/v1/admin/registry/backup | Создание резервной копии реестра SQLite и проверка целостности |
 | GET /api/v1/admin/pki/lifecycle | Состояние lifecycle и серверного TLS сертификата |
-| POST /api/v1/admin/pki/server-certificate/rotate | Принудительная ротация TLS сертификата для новых TLS handshake |
+| POST /api/v1/admin/pki/server-certificate/rotate | Принудительная ротация TLS-сертификата для новых TLS-соединений |
 | GET /api/v1/admin/diagnostics | Windows identity, Bridge path/status, CAdES DLL, CSP providers, CurrentUser\MY readability/count |
 | GET /api/v1/admin/status | Краткий статус сервиса и Native Bridge; 503 если runtime Bridge не готов |
 | GET /api/v1/admin/certificates | Сертификаты, видимые в CurrentUser\MY процесса сервиса |
@@ -180,7 +180,7 @@ Interaction logging switch действует в памяти процесса �
 4. Клиент локально создаёт ключевую пару и CSR; приватный ключ остаётся у клиента.
 5. Клиент вызывает POST /enrollment/complete.
 6. Root CA отпечаток сверяется независимо и только затем устанавливается доверие.
-7. Клиент использует клиентский сертификат для mTLS.
+7. Клиент использует клиентский сертификат для взаимной TLS-аутентификации (mTLS).
 8. Admin проверяет статус, роли и сертификаты клиента.
 9. SigningOperator вызывает подписания/проверки endpoints.
 
