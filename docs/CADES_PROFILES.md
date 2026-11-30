@@ -17,8 +17,8 @@ flowchart TB
 | Профиль | Смысл | Внешние зависимости | Статус текущего Bridge |
 |---|---|---|---|
 | CAdES-BES | Базовая CAdES подпись | CSP/CAdES SDK | Реализованы вызовы BES для attached/detached; сборка и тесты не подтверждены |
-| CAdES-T | BES с signature timestamp | TSP Client, TSA | Не реализован |
-| CAdES-X Long Type 1 | T + сертификатная цепочка и revocation evidence + timestamp на evidence | TSP Client, OCSP Client, CRL/PKI | Не реализован |
+| CAdES-T | BES с меткой времени подписи | TSP Client, TSA | Не реализован |
+| CAdES-X Long Type 1 | T + сертификатная цепочка и доказательства статуса отзыва + метка времени для доказательств | TSP Client, OCSP Client, CRL/PKI | Не реализован |
 
 ## 2. Принятая реализация через C API
 
@@ -45,8 +45,8 @@ flowchart TB
 
 - Исходная BES подпись.
 - Enhancement через `CadesEnhanceMessage` с `CADES_SIGN_PARA.dwCadesType = CADES_T`.
-- Настроенный TSP endpoint через `CADES_SERVICE_CONNECTION_PARA` либо согласованную GPO конфигурацию.
-- Проверка TSA response и TSA certificate chain.
+- Настроенный адрес службы TSP через `CADES_SERVICE_CONNECTION_PARA` либо согласованную GPO конфигурацию.
+- Проверка ответа TSA и цепочки сертификатов TSA.
 - При обязательной политике timestamp ошибка TSP должна завершать операцию ошибкой, а не возвращать результат как T.
 
 **Готовность:** signature timestamp реально встроен, валиден и проверяется SDK/независимым валидатором.
@@ -83,7 +83,7 @@ flowchart TB
 
 ## 7. Зависимости и лицензии
 
-Для CAdES-T нужен TSP Client и доступ к TSA. Для X Long Type 1 также нужны источники сведений об отзыве и работа OCSP Client/CRL. На целевой машине должны быть установлены действующие лицензии CryptoPro TSP Client и OCSP Client согласно условиям CryptoPro. Отсутствующая/истёкшая лицензия должна отображаться как ошибка окружения, не как ошибка документа.
+Для CAdES-T необходимы TSP Client и доступ к TSA. Для X Long Type 1 также нужны источники сведений об отзыве и работа OCSP Client/CRL. На целевой машине должны быть установлены действующие лицензии CryptoPro TSP Client и OCSP Client согласно условиям CryptoPro. Отсутствующая/истёкшая лицензия должна отображаться как ошибка окружения, не как ошибка документа.
 
 ## 8. Тесты
 
