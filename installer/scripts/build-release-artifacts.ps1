@@ -115,7 +115,11 @@ if (-not (Test-Path -LiteralPath $ProvisionerExe)) {
     throw 'Medialog.ServiceProvisioner.exe was not produced.'
 }
 
-Write-Host '[4/6] Compiling branded Inno Setup packages...' -ForegroundColor Cyan
+Write-Host '[4/6] Generating branded wizard artwork...' -ForegroundColor Cyan
+$ArtworkScript = Join-Path $RepositoryRoot 'installer\scripts\generate-wizard-assets.ps1'
+Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ArtworkScript)
+
+Write-Host '[5/6] Compiling branded Inno Setup packages...' -ForegroundColor Cyan
 Invoke-Checked -FilePath $Iscc -Arguments @(
     "/DClientPayloadDir=$ClientOutput",
     "/DInstallerOutputDir=$OutputDirectory",
@@ -135,7 +139,7 @@ foreach ($Installer in @($ClientSetupExe, $ServerSetupExe)) {
     }
 }
 
-Write-Host '[5/6] Calculating release hashes...' -ForegroundColor Cyan
+Write-Host '[6/6] Calculating release hashes...' -ForegroundColor Cyan
 $Manifest = [ordered]@{
     product = 'Medialog Sign CryptoPro'
     installerGeneration = '2.0'
@@ -172,7 +176,7 @@ $Manifest = [ordered]@{
 $ManifestPath = Join-Path $OutputDirectory 'release-manifest.json'
 $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestPath -Encoding UTF8
 
-Write-Host '[6/6] Installer 2.0 packages staged.' -ForegroundColor Green
+Write-Host '[7/7] Installer 2.0 packages staged.' -ForegroundColor Green
 Write-Host "Server Setup: $ServerSetupExe"
 Write-Host "Client Setup: $ClientSetupExe"
 Write-Host "Manifest: $ManifestPath"
