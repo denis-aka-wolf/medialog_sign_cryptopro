@@ -12,33 +12,129 @@ internal sealed class ClientSetupForm : Form
     private readonly RadioButton _perUser = new() { Text = "Только для текущего пользователя", Checked = true, AutoSize = true };
     private readonly RadioButton _perMachine = new() { Text = "Для всех пользователей (требуются права администратора)", AutoSize = true };
     private readonly TextBox _folder = new() { ReadOnly = true, Dock = DockStyle.Fill };
-    private readonly Button _browse = new() { Text = "Изменить…", AutoSize = true };
-    private readonly Button _install = new() { Text = "Установить", AutoSize = true };
-    private readonly Label _status = new() { AutoSize = true, Text = "Выберите область установки." };
+    private readonly Button _browse = new() { Text = "Изменить…", AutoSize = true, MinimumSize = new Size(100, 32) };
+    private readonly Button _install = new() { Text = "Установить", AutoSize = true, MinimumSize = new Size(120, 36) };
+    private readonly Label _status = new() { AutoSize = true, Text = "Выберите область установки.", Anchor = AnchorStyles.Left };
 
     public ClientSetupForm()
     {
         Text = "Установка Medialog Sign";
-        Width = 620;
-        Height = 330;
-        MinimumSize = new Size(620, 330);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(760, 420);
+        MinimumSize = new Size(700, 400);
         StartPosition = FormStartPosition.CenterScreen;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = false;
+        FormBorderStyle = FormBorderStyle.Sizable;
+        MaximizeBox = true;
+        MinimizeBox = true;
 
-        var heading = new Label { Text = "Medialog Sign CryptoPro", Font = new Font("Segoe UI", 18, FontStyle.Bold), AutoSize = true, Location = new Point(24, 20) };
-        var description = new Label { Text = "Установка клиентского приложения для Windows x64.", AutoSize = true, Location = new Point(26, 62) };
-        _perUser.Location = new Point(28, 110);
-        _perMachine.Location = new Point(28, 145);
-        var pathLabel = new Label { Text = "Папка приложения:", AutoSize = true, Location = new Point(28, 190) };
-        _folder.Location = new Point(28, 216);
-        _folder.Width = 430;
-        _browse.Location = new Point(468, 213);
-        _install.Location = new Point(468, 255);
-        _status.Location = new Point(28, 263);
-        _status.MaximumSize = new Size(420, 42);
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(26),
+            ColumnCount = 1,
+            RowCount = 5,
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        Controls.AddRange([heading, description, _perUser, _perMachine, pathLabel, _folder, _browse, _install, _status]);
+        var heading = new Label
+        {
+            Text = "Medialog Sign CryptoPro",
+            Font = new Font("Segoe UI", 18, FontStyle.Bold),
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 6),
+        };
+        var description = new Label
+        {
+            Text = "Установка клиентского приложения для Windows x64.",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 22),
+        };
+
+        var scope = new GroupBox
+        {
+            Text = "Область установки",
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(12, 10, 12, 10),
+            Margin = new Padding(0, 0, 0, 18),
+        };
+        var scopeLayout = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            Margin = Padding.Empty,
+        };
+        _perUser.Margin = new Padding(3, 3, 3, 8);
+        _perMachine.Margin = new Padding(3);
+        scopeLayout.Controls.AddRange([_perUser, _perMachine]);
+        scope.Controls.Add(scopeLayout);
+
+        var pathSection = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = new Padding(0, 0, 0, 14),
+        };
+        pathSection.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pathSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pathSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        pathSection.Controls.Add(new Label
+        {
+            Text = "Папка приложения:",
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, 7),
+        }, 0, 0);
+
+        var folderRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = Padding.Empty,
+        };
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        folderRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _folder.Margin = new Padding(0, 0, 10, 0);
+        _browse.Margin = Padding.Empty;
+        folderRow.Controls.Add(_folder, 0, 0);
+        folderRow.Controls.Add(_browse, 1, 0);
+        pathSection.Controls.Add(folderRow, 0, 1);
+
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Bottom,
+            AutoSize = true,
+            ColumnCount = 2,
+            RowCount = 1,
+            Margin = new Padding(0, 18, 0, 0),
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _status.MaximumSize = new Size(480, 0);
+        _status.Margin = new Padding(0, 0, 14, 0);
+        _install.Anchor = AnchorStyles.Right;
+        _install.Margin = Padding.Empty;
+        footer.Controls.Add(_status, 0, 0);
+        footer.Controls.Add(_install, 1, 0);
+
+        root.Controls.Add(heading, 0, 0);
+        root.Controls.Add(description, 0, 1);
+        root.Controls.Add(scope, 0, 2);
+        root.Controls.Add(pathSection, 0, 3);
+        root.Controls.Add(footer, 0, 4);
+        Controls.Add(root);
+
         _perUser.CheckedChanged += (_, _) => UpdateFolder();
         _perMachine.CheckedChanged += (_, _) => UpdateFolder();
         _browse.Click += (_, _) => Browse();
