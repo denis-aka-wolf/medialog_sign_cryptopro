@@ -1,11 +1,11 @@
-# Windows installers: build, deployment and acceptance
+# Установщики Windows: сборка, развёртывание и приёмка
 
-> Статус: описывает реализацию ветки feature/windows-installers. Сборка обоих setup EXE и staging подтверждена локальным пользователем 30.11.2026. Windows installation acceptance, code signing и production readiness не подтверждены.
+> Статус: описывает реализацию ветки feature/windows-installers. Сборка обоих setup EXE и staging подтверждена локальным пользователем 30.11.2026. Windows installation acceptance, code signing и готовность к производственной эксплуатации не подтверждены.
 
 ## Состав
 
-Два self-contained .NET 10 WinForms setup executable для Windows x64:
-- Medialog-Server-Setup.exe: разворачивает Signing Service payload и регистрирует Windows Service.
+Два автономный .NET 10 WinForms setup executable для Windows x64:
+- Medialog-Server-Setup.exe: разворачивает Signing Service комплект файлов и регистрирует Windows Service.
 - Medialog-Client-Setup.exe: устанавливает Flutter Windows client.
 
 Это bootstrapper-приложения проекта, не MSI/WiX packages. Коммерческие дистрибутивы CryptoPro не встраиваются.
@@ -21,7 +21,7 @@
 .\installer\scripts\build-release-artifacts.ps1
 ~~~
 
-Скрипт публикует Signing Service self-contained win-x64, собирает Flutter Windows Release bundle, копирует Native Bridge в серверный payload, упаковывает оба payload, публикует оба setup EXE и создаёт release-manifest.json.
+Скрипт публикует Signing Service автономный win-x64, собирает Flutter Windows Комплект выпуска, копирует Native Bridge в серверный комплект файлов, упаковывает оба комплект файлов, публикует оба setup EXE и создаёт release-manifest.json.
 
 Параметры: -Configuration (Release), -Runtime (win-x64), -OutputDirectory (по умолчанию artifacts/installer-staging).
 
@@ -30,47 +30,47 @@
 ~~~text
 artifacts/installer-staging/
 ├── Server/Service/
-├── Server/server-payload.zip
+├── Server/server-комплект файлов.zip
 ├── Client/Application/
-├── Client/client-payload.zip
+├── Client/client-комплект файлов.zip
 ├── Installers/Server/Medialog-Server-Setup.exe
 ├── Installers/Client/Medialog-Client-Setup.exe
 └── release-manifest.json
 ~~~
 
-Успешный publish подтверждает компиляцию и упаковку, но не проверяет запуск setup на чистой Windows, service identity, CryptoPro или реальную подпись.
+Успешный publish подтверждает компиляцию и упаковку, но не проверяет запуск setup на чистой Windows, учётная запись службы, CryptoPro или реальную подпись.
 
-## Client Setup
+## Установщик клиента
 
-| Scope | Каталог по умолчанию | Elevation |
+| Scope | Каталог по умолчанию | Повышение привилегий |
 |---|---|---|
 | Per-user | %LOCALAPPDATA%\Programs\Medialog\SigningClient | Не требуется |
 | Per-machine | %ProgramFiles%\Medialog\SigningClient | UAC/Admin |
 
-Мастер позволяет выбрать каталог; по умолчанию выбран per-user. Установщик распаковывает payload, создаёт ярлык Medialog Sign, uninstall registry entry и копирует setup executable как Uninstall-Medialog.exe. При удалении удаляются файлы из install manifest, ярлык и uninstall registry entry; self-delete планируется на reboot.
+Мастер позволяет выбрать каталог; по умолчанию выбран для текущего пользователя. Установщик распаковывает комплект файлов, создаёт ярлык Medialog Sign, удаление registry entry и копирует setup executable как Uninstall-Medialog.exe. При удалении удаляются файлы из install manifest, ярлык и удаление registry entry; self-delete планируется на reboot.
 
 Ограничения:
 - Не спрашивает URL сервера.
 - Не устанавливает и не закрепляет Root CA.
 - Не создаёт клиентскую ключевую пару/CSR и не выполняет enrollment.
 - Не назначает роль Admin.
-- Не реализует upgrade/rollback.
-- Не подписан Authenticode и не прошёл installation/uninstall acceptance.
+- Не реализует обновление/откат.
+- Не подписан Authenticode и не прошёл installation/удаление acceptance.
 - Server Setup пока не запускает его unelevated в исходной пользовательской сессии.
 
-## Server Setup
+## Установщик сервера
 
 ### Поля мастера
 
 | Поле | Default | Назначение |
 |---|---|---|
-| Bind address | 0.0.0.0 | IP интерфейс прослушивания, wildcard |
-| Advertised DNS/IP | имя компьютера | Конкретное имя/IP для TLS SAN и клиентского endpoint |
-| HTTPS port | 8443 | TCP порт |
-| Service account | .\MedialogSvc | Отдельная Windows identity |
-| Password | пусто | Пароль identity |
+| Адрес прослушивания | 0.0.0.0 | IP интерфейс прослушивания, wildcard |
+| Внешний DNS/IP | имя компьютера | Конкретное имя/IP для TLS SAN и клиентского endpoint |
+| Порт HTTPS | 8443 | TCP порт |
+| Учётная запись службы | .\MedialogSvc | Отдельная Windows identity |
+| Пароль | пусто | Пароль identity |
 
-Bind address должен быть IP. Для всех IPv4 интерфейсов используется 0.0.0.0. Advertised DNS/IP должен быть конкретным DNS или IP. Он записывается в SigningService:Pki:ServerDnsNames. Wildcard 0.0.0.0 нельзя помещать в SAN или выдавать клиентам.
+Адрес прослушивания должен быть IP. Для всех IPv4 интерфейсов используется 0.0.0.0. Внешний DNS/IP должен быть конкретным DNS или IP. Он записывается в SigningService:Pki:ServerDnsNames. Wildcard 0.0.0.0 нельзя помещать в SAN или выдавать клиентам.
 
 ### Реальные действия текущего bootstrapper
 
@@ -79,16 +79,16 @@ Bind address должен быть IP. Для всех IPv4 интерфейсо
 3. Пробует bind выбранного адреса/порта временным сокетом.
 4. Отклоняет LocalSystem, SYSTEM и NT AUTHORITY\SYSTEM.
 5. Не перезаписывает уже зарегистрированную службу.
-6. Распаковывает payload в %ProgramFiles%\Medialog\SigningService.
+6. Распаковывает комплект файлов в %ProgramFiles%\Medialog\SigningService.
 7. Создаёт %ProgramData%\Medialog\SigningService\data, logs и backups.
 8. Настраивает bind, port, advertised SAN, registry DB/backup, PKI lifecycle state и log paths.
 9. Назначает identity Modify на ProgramData и Read/Execute на Program Files через icacls.
 10. Регистрирует automatic own-process Windows Service через SCM API.
 11. Передаёт пароль SCM через временный unmanaged SecureString buffer, очищаемый после вызова; пароль не помещается в command line или appsettings.
-12. Создаёт inbound firewall rule TCP port, remote scope LocalSubnet, профили Domain/Private.
+12. Создаёт inbound firewall rule TCP port, remote scope локальная подсеть, профили доменный/частный профили.
 13. Запускает службу.
 
-### Политика service identity
+### Политика учётная запись службы
 
 - LocalSystem запрещён. Fallback на LocalSystem запрещён.
 - Указывается отдельная учётная запись, например .\MedialogSvc или DOMAIN\MedialogSvc.
@@ -109,7 +109,7 @@ Bind address должен быть IP. Для всех IPv4 интерфейсо
 | Logs | %ProgramData%\Medialog\SigningService\logs |
 | Backups | %ProgramData%\Medialog\SigningService\backups |
 
-Program Files содержит payload. ProgramData содержит mutable state, который нельзя терять при upgrade/uninstall. PKI key material текущей реализации находится в certificate store CurrentUser выбранной service identity, а не в этих каталогах. Backup ProgramData не является полной резервной копией PKI.
+Program Files содержит комплект файлов. ProgramData содержит mutable state, который нельзя терять при обновление/удаление. PKI key material текущей реализации находится в certificate store CurrentUser выбранной учётная запись службы, а не в этих каталогах. Backup ProgramData не является полной резервной копией PKI.
 
 ### Что не реализовано
 
@@ -119,32 +119,32 @@ Server Setup пока не:
 - проверяет загруженный user profile;
 - обнаруживает версии CryptoPro CSP/CAdES Runtime;
 - проверяет доступ identity к CryptoPro private key containers;
-- выполняет реальное тестовое подписание и проверку под service identity;
-- ожидает успешный health/admin diagnostics после запуска;
+- выполняет реальное тестовое подписание и проверку под учётная запись службы;
+- ожидает успешный проверку доступности и административную диагностику после запуска;
 - запускает Client Setup unelevated в исходной пользовательской сессии;
 - выполняет Root CA trust onboarding или CSR enrollment клиента;
-- реализует upgrade, repair, uninstall, rollback или recovery;
+- реализует обновление, восстановление, удаление, откат или recovery;
 - подписывает setup binaries Authenticode.
 
-Не устанавливайте на production до завершения перечисленного и Windows acceptance tests.
+Не устанавливайте на production до завершения перечисленного и Windows приёмочные испытания.
 
-## CryptoPro prerequisites
+## Предварительные требования CryptoPro
 
-CryptoPro CSP x64 и CAdES Runtime x64 устанавливаются отдельно из официальных, лицензированных и утверждённых организацией дистрибутивов. Они не входят в payload. Проверяйте разрядность, версии, лицензирование и совместимость Native Bridge.
+CryptoPro CSP x64 и CAdES Runtime x64 устанавливаются отдельно из официальных, лицензированных и утверждённых организацией дистрибутивов. Они не входят в комплект файлов. Проверяйте разрядность, версии, лицензирование и совместимость Native Bridge.
 
-Установка CryptoPro под интерактивным администратором не означает, что CSP provider, CAdES DLL и контейнеры ключей доступны service identity. Проверяйте из фактического service context.
+Установка CryptoPro под интерактивным администратором не означает, что CSP provider, CAdES DLL и контейнеры ключей доступны учётная запись службы. Проверяйте из фактического service context.
 
 ## Ручная приёмка на тестовой Windows
 
 1. Подготовьте service account заранее, назначьте Log on as a service.
 2. Установите CryptoPro CSP/CAdES Runtime из доверенных vendor packages.
-3. Запустите Server Setup elevated; укажите bind IP, реальный DNS/IP для SAN, порт и service identity.
+3. Запустите Server Setup elevated; укажите bind IP, реальный DNS/IP для SAN, порт и учётная запись службы.
 4. Проверьте SCM: account, Automatic start, Running.
 5. Проверьте firewall scope и доступность порта из разрешённой сети.
 6. Проверьте Event Viewer и service logs.
 7. Вызовите GET /api/v1/health с клиента с доверенной Root CA.
 8. Вызовите GET /api/v1/admin/diagnostics с Admin mTLS сертификатом; проверьте processIdentity, Bridge runtime и CurrentUser store.
-9. Выполните detached и attached CAdES-BES sign/verify именно под выбранной service identity.
+9. Выполните detached и attached CAdES-BES sign/verify именно под выбранной учётная запись службы.
 10. Измените байт исходного документа и убедитесь, что detached verify возвращает valid=false.
 11. Перезагрузите Windows и повторите health, diagnostics, sign/verify.
 12. Отдельно проверьте backup/restore SQLite и PKI key material.
@@ -159,7 +159,7 @@ CryptoPro CSP x64 и CAdES Runtime x64 устанавливаются отдел
 - Firewall rule может остаться после неудачной установки.
 - Перед ручной очисткой зафиксируйте состояние службы, конфигурацию, registry DB, PKI certificates/keys и logs; destructive cleanup выполняйте только по утверждённой процедуре.
 
-## Release bundle
+## Комплект выпуска
 
 Планируемая структура:
 
