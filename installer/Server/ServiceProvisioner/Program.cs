@@ -54,6 +54,10 @@ internal static class Program
             Install(installRoot, bind, advertised, port, account);
             return 0;
         }
+        catch (OperationCanceledException)
+        {
+            return 2;
+        }
         catch (Exception ex)
         {
             try { WriteLog($"ERROR {ex.GetType().Name}: {ex.Message}"); } catch { }
@@ -408,13 +412,15 @@ internal static class Program
 
     private static void WaitForHealth(IPAddress bind, int port)
     {
-        var host = bind.Equals(IPAddress.Any) || bind.Equals(IPAddress.IPv6Any) ? "127.0.0.1" : bind.ToString();
+        var host = bind.Equals(IPAddress.Any) ? "127.0.0.1" :
+            bind.Equals(IPAddress.IPv6Any) ? "::1" : bind.ToString();
+        var authority = bind.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{host}]" : host;
         using var handler = new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
-        var endpoint = $"https://{host}:{port}/api/v1/health";
+        var endpoint = $"https://{authority}:{port}/api/v1/health";
         Exception? last = null;
         for (var i = 0; i < 40; i++)
         {
