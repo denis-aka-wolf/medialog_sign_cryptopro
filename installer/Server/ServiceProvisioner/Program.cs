@@ -1,0 +1,519 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Medialog.ServiceProvisioner;
+
+internal static class Program
+{
+    private const string ServiceName = "MedialogSigningService";
+    private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
+    private const string FirewallRuleName = "Medialog Signing Service HTTPS";
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        ApplicationConfiguration.Initialize();
+        try
+        {
+            var options = Parse(args);
+            if (options.ContainsKey("stop")) { StopService(); return 0; }
+            if (options.ContainsKey("uninstall"))
+            {
+                RemoveService();
+                RemoveFirewallRule();
+                if (options.ContainsKey("full-cleanup"))
+                {
+                    var data = DataRoot;
+                    if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
+                }
+                return 0;
+            }
+            if (options.ContainsKey("diagnostics"))
+            {
+                ShowDiagnostics();
+                return 0;
+            }
+            if (!options.ContainsKey("install"))
+                throw new ArgumentException("Неизвестный режим помощника установки.");
+
+            var installRoot = Required(options, "install-root");
+            var bind = Required(options, "bind");
+            var advertised = Required(options, "advertised");
+            var portText = Required(options, "port");
+            var account = Required(options, "account");
+            if (!int.TryParse(portText, out var port) || port is < 1 or > 65535)
+                throw new ArgumentException("Некорректный HTTPS-порт.");
+            Install(installRoot, bind, advertised, port, account);
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Medialog Sign: ошибка настройки службы",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            return 1;
+        }
+    }
+
+    private static string DataRoot => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "Medialog", "SigningService");
+
+    private static string Required(Dictionary<string, string> options, string name) =>
+        options.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value)
+            ? value : throw new ArgumentException($"Не указан обязательный параметр --{name}.");
+
+    private static Dictionary<string, string> Parse(string[] args)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < args.Length; i++)
+        {
+            var key = args[i].TrimStart('-', '/');
+            if (key.Length == 0) continue;
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "install")
+                result[key] = "true";
+            else if (i + 1 < args.Length)
+                result[key] = args[++i];
+            else
+                throw new ArgumentException($"Для параметра --{key} не задано значение.");
+        }
+        return result;
+    }
+
+    private static void Install(string installRoot, string bind, string advertised, int port, string account)
+    {
+        EnsureAdministrator();
+        if (!IPAddress.TryParse(bind, out var bindAddress))
+            throw new InvalidOperationException("Адрес прослушивания должен быть IP-адресом.");
+        if (advertised == "0.0.0.0" || advertised.Contains('*') ||
+            (!IPAddress.TryParse(advertised, out _) && Uri.CheckHostName(advertised) != UriHostNameType.Dns))
+            throw new InvalidOperationException("Внешний адрес должен быть конкретным DNS-именем или IP-адресом.");
+        if (account.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
+
+        var root = Path.GetFullPath(installRoot);
+        var serviceExe = Path.Combine(root, "Medialog.SigningService.exe");
+        var configPath = Path.Combine(root, "appsettings.json");
+        var bridgePath = Path.Combine(root, "cryptopro_native_bridge.exe");
+        if (!File.Exists(serviceExe) || !File.Exists(configPath) || !File.Exists(bridgePath))
+            throw new FileNotFoundException("Пакет сервера неполон: отсутствует EXE, appsettings.json или Native Bridge.");
+
+        using var form = new CredentialForm(account);
+        if (form.ShowDialog() != DialogResult.OK) return;
+        var password = form.Password;
+        if (string.IsNullOrEmpty(password))
+            throw new InvalidOperationException("Пароль учётной записи не может быть пустым.");
+
+        var sid = ResolveSid(account);
+        EnsureServiceLogonRight(sid);
+        ValidateServiceCredentials(account, password);
+
+        Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
+        Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
+        Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
+        ConfigureServiceJson(configPath, bindAddress, advertised, port);
+        ApplyAcl(DataRoot, sid, "(OI)(CI)M");
+        ApplyAcl(root, sid, "(OI)(CI)RX");
+
+        DeleteExistingServiceIfPresent();
+        CreateAndStartService(serviceExe, account, password);
+        ConfigureFirewall(port);
+        WaitForHealth(bindAddress, port);
+        WriteLog($"Service started and HTTPS health check passed. Identity={account}; endpoint={advertised}:{port}.");
+        MessageBox.Show(
+            "Служба Windows запущена, HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешное тестовое подписание. Эти проверки выполняются отдельно в административной диагностике.",
+            "Medialog Sign: установка службы завершена",
+            MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private static void ConfigureServiceJson(string path, IPAddress bind, string advertised, int port)
+    {
+        var config = JsonNode.Parse(File.ReadAllText(path))?.AsObject()
+            ?? throw new InvalidDataException("Не удалось прочитать конфигурацию сервера.");
+        var signing = config["SigningService"]?.AsObject()
+            ?? throw new InvalidDataException("В конфигурации отсутствует SigningService.");
+        var https = signing["Https"]?.AsObject()
+            ?? throw new InvalidDataException("В конфигурации отсутствует SigningService:Https.");
+        https["BindAddress"] = bind.ToString();
+        https["Port"] = port;
+        var pki = signing["Pki"]?.AsObject()
+            ?? throw new InvalidDataException("В конфигурации отсутствует SigningService:Pki.");
+        pki["ServerDnsNames"] = new JsonArray(JsonValue.Create(advertised));
+        var logging = signing["Logging"]?.AsObject();
+        if (logging is not null) logging["RootPath"] = Path.Combine(DataRoot, "logs");
+        var registry = signing["Registry"]?.AsObject();
+        if (registry is not null)
+        {
+            registry["DatabasePath"] = Path.Combine(DataRoot, "data", "client-registry.db");
+            registry["BackupDirectoryPath"] = Path.Combine(DataRoot, "backups");
+        }
+        var lifecycle = pki["Lifecycle"]?.AsObject();
+        if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(DataRoot, "data", "pki-lifecycle.json");
+        File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static SecurityIdentifier ResolveSid(string account)
+    {
+        var normalized = account.StartsWith(@".\", StringComparison.Ordinal)
+            ? Environment.MachineName + account[1..] : account;
+        try { return (SecurityIdentifier)new NTAccount(normalized).Translate(typeof(SecurityIdentifier)); }
+        catch (IdentityNotMappedException ex)
+        {
+            throw new InvalidOperationException(
+                $"Windows не нашла учётную запись «{account}». Проверьте её в оснастке «Локальные пользователи и группы».", ex);
+        }
+    }
+
+    private static void ValidateServiceCredentials(string account, string password)
+    {
+        string domain;
+        string user;
+        var normalized = account.StartsWith(@".\", StringComparison.Ordinal)
+            ? Environment.MachineName + account[1..] : account;
+        var separator = normalized.IndexOf('\\');
+        if (separator >= 0)
+        {
+            domain = normalized[..separator];
+            user = normalized[(separator + 1)..];
+        }
+        else
+        {
+            domain = string.Empty;
+            user = normalized;
+        }
+
+        if (!Native.LogonUser(user, domain, password, 5, 0, out var token))
+        {
+            var error = Marshal.GetLastWin32Error();
+            var explanation = error == 1385
+                ? "Учетной записи запрещён тип входа «служба». Проверьте локальную и доменную политики «Вход в качестве службы» и «Запретить вход в качестве службы»."
+                : error == 1326
+                    ? "Windows отклонила имя пользователя или пароль."
+                    : new Win32Exception(error).Message;
+            throw new InvalidOperationException($"Проверка учётных данных «{account}» не пройдена. {explanation} (код {error}).");
+        }
+        Native.CloseHandle(token);
+    }
+
+    private static void EnsureServiceLogonRight(SecurityIdentifier sid)
+    {
+        const string requiredRight = "SeServiceLogonRight";
+        const string deniedRight = "SeDenyServiceLogonRight";
+        var sidBytes = new byte[sid.BinaryLength];
+        sid.GetBinaryForm(sidBytes, 0);
+        var sidPtr = Marshal.AllocHGlobal(sidBytes.Length);
+        Marshal.Copy(sidBytes, 0, sidPtr, sidBytes.Length);
+        IntPtr policy = IntPtr.Zero;
+        try
+        {
+            var attributes = new Native.LsaObjectAttributes { Length = Marshal.SizeOf<Native.LsaObjectAttributes>() };
+            var status = Native.LsaOpenPolicy(IntPtr.Zero, ref attributes, 0x00000800 | 0x00000010, out policy);
+            if (status != 0) throw new Win32Exception((int)Native.LsaNtStatusToWinError(status), "Не удалось открыть локальную политику безопасности Windows.");
+            var rights = ReadRights(policy, sidPtr);
+            if (rights.Contains(deniedRight, StringComparer.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Для «{sid.Value}» назначено право «Запретить вход в качестве службы». Удалите конфликт в локальной или доменной политике безопасности.");
+            if (!rights.Contains(requiredRight, StringComparer.OrdinalIgnoreCase))
+            {
+                var rightPtr = Marshal.StringToHGlobalUni(requiredRight);
+                try
+                {
+                    var right = new Native.LsaUnicodeString
+                    {
+                        Length = (ushort)(requiredRight.Length * 2),
+                        MaximumLength = (ushort)((requiredRight.Length + 1) * 2),
+                        Buffer = rightPtr
+                    };
+                    status = Native.LsaAddAccountRights(policy, sidPtr, ref right, 1);
+                    if (status != 0)
+                        throw new Win32Exception((int)Native.LsaNtStatusToWinError(status), "Не удалось назначить право «Вход в качестве службы».");
+                }
+                finally { Marshal.FreeHGlobal(rightPtr); }
+            }
+        }
+        finally
+        {
+            if (policy != IntPtr.Zero) Native.LsaClose(policy);
+            Marshal.FreeHGlobal(sidPtr);
+        }
+    }
+
+    private static HashSet<string> ReadRights(IntPtr policy, IntPtr sid)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var status = Native.LsaEnumerateAccountRights(policy, sid, out var buffer, out var count);
+        if (status == unchecked((int)0xC0000034)) return result; // STATUS_OBJECT_NAME_NOT_FOUND
+        if (status != 0) throw new Win32Exception((int)Native.LsaNtStatusToWinError(status), "Не удалось прочитать права учётной записи.");
+        try
+        {
+            var itemSize = Marshal.SizeOf<Native.LsaUnicodeString>();
+            for (var i = 0; i < count; i++)
+            {
+                var item = Marshal.PtrToStructure<Native.LsaUnicodeString>(IntPtr.Add(buffer, i * itemSize));
+                result.Add(Marshal.PtrToStringUni(item.Buffer, item.Length / 2) ?? string.Empty);
+            }
+        }
+        finally { Native.LsaFreeMemory(buffer); }
+        return result;
+    }
+
+    private static void ApplyAcl(string directory, SecurityIdentifier sid, string permissions)
+    {
+        var result = RunProcess("icacls.exe", $"\"{directory}\" /grant *{sid.Value}:{permissions} /T /C");
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"Не удалось назначить разрешения для «{directory}». Код icacls: {result.ExitCode}.");
+    }
+
+    private static void DeleteExistingServiceIfPresent()
+    {
+        var query = RunProcess("sc.exe", $"query {ServiceName}");
+        if (query.ExitCode != 0) return;
+        StopService();
+        var delete = RunProcess("sc.exe", $"delete {ServiceName}");
+        if (delete.ExitCode != 0) throw new InvalidOperationException("Не удалось удалить прежнюю регистрацию службы перед обновлением.");
+        for (var i = 0; i < 20; i++)
+        {
+            if (RunProcess("sc.exe", $"query {ServiceName}").ExitCode != 0) return;
+            Thread.Sleep(250);
+        }
+        throw new InvalidOperationException("Windows не освободила регистрацию старой службы. Перезагрузите компьютер и повторите обновление.");
+    }
+
+    private static void CreateAndStartService(string exe, string account, string password)
+    {
+        var manager = Native.OpenSCManager(null, null, 0x0002);
+        if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
+        IntPtr service = IntPtr.Zero;
+        IntPtr passwordPtr = IntPtr.Zero;
+        try
+        {
+            passwordPtr = Marshal.StringToHGlobalUni(password);
+            service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
+                0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, account, passwordPtr);
+            if (service == IntPtr.Zero)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу Windows.");
+            if (!Native.StartService(service, 0, IntPtr.Zero))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error != 1056) throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась.");
+            }
+        }
+        finally
+        {
+            if (passwordPtr != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(passwordPtr);
+            if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
+            Native.CloseServiceHandle(manager);
+        }
+    }
+
+    private static void ConfigureFirewall(int port)
+    {
+        RunProcess("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
+        var result = RunProcess("netsh.exe",
+            $"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=domain,private");
+        if (result.ExitCode != 0) throw new InvalidOperationException($"Не удалось создать правило брандмауэра. Код netsh: {result.ExitCode}.");
+    }
+
+    private static void WaitForHealth(IPAddress bind, int port)
+    {
+        var host = bind.Equals(IPAddress.Any) || bind.Equals(IPAddress.IPv6Any) ? "127.0.0.1" : bind.ToString();
+        using var handler = new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
+        var endpoint = $"https://{host}:{port}/api/v1/health";
+        Exception? last = null;
+        for (var i = 0; i < 40; i++)
+        {
+            try
+            {
+                var response = client.GetAsync(endpoint).GetAwaiter().GetResult();
+                if (response.IsSuccessStatusCode)
+                {
+                    var body = response.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+                    if (body.Contains("\"status\":\"ok\"", StringComparison.OrdinalIgnoreCase)) return;
+                }
+            }
+            catch (Exception ex) { last = ex; }
+            Thread.Sleep(1500);
+        }
+        throw new InvalidOperationException(
+            $"Служба зарегистрирована и запущена, но HTTPS health check не прошёл за 60 секунд. Endpoint: {endpoint}. Последняя ошибка: {last?.Message ?? "неизвестно"}. Данные ProgramData сохранены.");
+    }
+
+    private static void StopService()
+    {
+        var result = RunProcess("sc.exe", $"stop {ServiceName}");
+        if (result.ExitCode != 0 && !result.Output.Contains("1062", StringComparison.OrdinalIgnoreCase))
+        {
+            // A stopped service is an acceptable state; query confirms it.
+            var query = RunProcess("sc.exe", $"query {ServiceName}");
+            if (query.ExitCode == 0 && query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
+            if (query.ExitCode != 0) return;
+            throw new InvalidOperationException("Не удалось остановить службу перед обслуживанием.");
+        }
+        for (var i = 0; i < 40; i++)
+        {
+            var query = RunProcess("sc.exe", $"query {ServiceName}");
+            if (query.ExitCode != 0 || query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
+            Thread.Sleep(500);
+        }
+        throw new InvalidOperationException("Служба не остановилась за 20 секунд.");
+    }
+
+    private static void RemoveService()
+    {
+        var query = RunProcess("sc.exe", $"query {ServiceName}");
+        if (query.ExitCode != 0) return;
+        StopService();
+        var result = RunProcess("sc.exe", $"delete {ServiceName}");
+        if (result.ExitCode != 0) throw new InvalidOperationException("Не удалось удалить регистрацию Windows-службы.");
+    }
+
+    private static void RemoveFirewallRule() =>
+        RunProcess("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
+
+    private static void ShowDiagnostics()
+    {
+        var query = RunProcess("sc.exe", $"queryex {ServiceName}");
+        var config = RunProcess("sc.exe", $"qc {ServiceName}");
+        MessageBox.Show($"Состояние службы:\n{query.Output}\n\nКонфигурация:\n{config.Output}\n\nКаталог данных:\n{DataRoot}",
+            "Medialog Sign: диагностика", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private static void EnsureAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new UnauthorizedAccessException("Для установки серверной службы нужны права администратора.");
+    }
+
+    private static (int ExitCode, string Output) RunProcess(string file, string arguments)
+    {
+        using var process = new Process
+        {
+            StartInfo = new ProcessStartInfo(file, arguments)
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                RedirectStandardOutput = true, RedirectStandardError = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+                StandardErrorEncoding = System.Text.Encoding.UTF8
+            }
+        };
+        process.Start();
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        process.WaitForExit();
+        Task.WaitAll(stdout, stderr);
+        return (process.ExitCode, stdout.Result + stderr.Result);
+    }
+
+    private static void WriteLog(string message)
+    {
+        var path = Path.Combine(DataRoot, "logs", "installer.log");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.AppendAllText(path, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+    }
+
+    private sealed class CredentialForm : Form
+    {
+        private readonly TextBox _account;
+        private readonly TextBox _password;
+        public string Password => _password.Text;
+
+        public CredentialForm(string account)
+        {
+            Text = "Учётные данные службы Medialog Sign";
+            Width = 520; Height = 250; MinimumSize = new Size(520, 250);
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false; MinimizeBox = false;
+            AutoScaleMode = AutoScaleMode.Dpi;
+
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill, Padding = new Padding(22),
+                ColumnCount = 2, RowCount = 4
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+            layout.Controls.Add(new Label { Text = "Учётная запись", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+            _account = new TextBox { Text = account, Dock = DockStyle.Fill, ReadOnly = true };
+            layout.Controls.Add(_account, 1, 0);
+            layout.Controls.Add(new Label { Text = "Пароль", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
+            _password = new TextBox { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
+            layout.Controls.Add(_password, 1, 1);
+
+            var note = new Label
+            {
+                Text = "Пароль используется только для проверки входа и регистрации службы Windows. Он не сохраняется в конфигурации, файлах ответов или журнале.",
+                AutoSize = true, MaximumSize = new Size(450, 0), Margin = new Padding(0, 16, 0, 12)
+            };
+            layout.Controls.Add(note, 0, 2); layout.SetColumnSpan(note, 2);
+
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
+            var ok = new Button { Text = "Продолжить", DialogResult = DialogResult.OK, AutoSize = true };
+            var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true };
+            buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
+            layout.Controls.Add(buttons, 0, 3); layout.SetColumnSpan(buttons, 2);
+            Controls.Add(layout);
+            AcceptButton = ok; CancelButton = cancel;
+        }
+    }
+
+    private static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaObjectAttributes
+        {
+            public int Length; public IntPtr RootDirectory; public IntPtr ObjectName;
+            public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaUnicodeString
+        {
+            public ushort Length; public ushort MaximumLength; public IntPtr Buffer;
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool LogonUser(string user, string domain, string password, int logonType, int logonProvider, out IntPtr token);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern bool CloseHandle(IntPtr handle);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr CreateService(IntPtr manager, string name, string display, uint access,
+            uint serviceType, uint startType, uint errorControl, string binaryPath, string? loadGroup,
+            IntPtr tagId, string? dependencies, string account, IntPtr password);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        internal static extern bool StartService(IntPtr service, int argc, IntPtr argv);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        internal static extern bool CloseServiceHandle(IntPtr handle);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaOpenPolicy(IntPtr systemName, ref LsaObjectAttributes attributes, uint access, out IntPtr policy);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaAddAccountRights(IntPtr policy, IntPtr sid, ref LsaUnicodeString rights, uint count);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaEnumerateAccountRights(IntPtr policy, IntPtr sid, out IntPtr rights, out uint count);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaFreeMemory(IntPtr buffer);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaClose(IntPtr policy);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaNtStatusToWinError(uint status);
+    }
+}
