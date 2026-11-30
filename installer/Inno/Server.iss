@@ -69,12 +69,6 @@ begin
     MsgBox('Medialog Signing Service поддерживает только Windows x64.', mbCriticalError, MB_OK);
 end;
 
-function GetComputerNameString: string;
-begin
-  Result := GetEnv('COMPUTERNAME');
-  if Result = '' then Result := 'localhost';
-end;
-
 procedure InitializeWizard;
 begin
   NetworkPage := CreateInputQueryPage(wpWelcome,
