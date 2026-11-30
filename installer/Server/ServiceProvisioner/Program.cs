@@ -451,7 +451,10 @@ internal static class Program
         public CredentialForm(string account)
         {
             Text = "Учётные данные службы Medialog Sign";
-            Width = 520; Height = 250; MinimumSize = new Size(520, 250);
+            Width = 560; Height = 270; MinimumSize = new Size(560, 270);
+            Font = new Font("Segoe UI", 9F);
+            BackColor = Color.White;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false; MinimizeBox = false;
@@ -484,8 +487,17 @@ internal static class Program
             layout.Controls.Add(note, 0, 2); layout.SetColumnSpan(note, 2);
 
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true };
-            var ok = new Button { Text = "Продолжить", DialogResult = DialogResult.OK, AutoSize = true };
-            var cancel = new Button { Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true };
+            var ok = new Button
+            {
+                Text = "Продолжить", DialogResult = DialogResult.OK, AutoSize = true,
+                BackColor = Color.FromArgb(18, 110, 210), ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat, Padding = new Padding(12, 4, 12, 4)
+            };
+            var cancel = new Button
+            {
+                Text = "Отмена", DialogResult = DialogResult.Cancel, AutoSize = true,
+                FlatStyle = FlatStyle.Flat, Padding = new Padding(12, 4, 12, 4)
+            };
             buttons.Controls.Add(ok); buttons.Controls.Add(cancel);
             layout.Controls.Add(buttons, 0, 3); layout.SetColumnSpan(buttons, 2);
             Controls.Add(layout);
