@@ -46,6 +46,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
 Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
@@ -189,8 +190,6 @@ begin
   if CurStep = ssPostInstall then
   begin
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
-    if not FileCopy(TempHelperPath, HelperPath, False) then
-      RaiseException('Не удалось разместить помощник настройки Windows-службы.');
     Params := '--install --install-root "' + ExpandConstant('{app}') +
       '" --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
