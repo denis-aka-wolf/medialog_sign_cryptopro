@@ -119,7 +119,7 @@ internal static class Program
         var serviceAccount = existingAccount ?? account;
         if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
             serviceAccount.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            serviceAccount.Equals(@"NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            serviceAccount.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Существующая служба настроена на LocalSystem. Это запрещено политикой Medialog Sign; удалите старую регистрацию или выберите отдельную учётную запись.");
 
         var sid = ResolveSid(serviceAccount);
@@ -354,7 +354,7 @@ internal static class Program
                 StopService();
                 var startName = password is null ? null : account;
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\\"{exe}\\"", null, IntPtr.Zero, null, startName, passwordPtr, ServiceDisplayName))
+                    $"\"{exe}\"", null, IntPtr.Zero, null, startName, passwordPtr, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
@@ -362,7 +362,7 @@ internal static class Program
                 if (password is null)
                     throw new InvalidOperationException("Служба не зарегистрирована, но пароль для её первой установки не был запрошен.");
                 service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
-                    0x10, 0x2, 0x1, $"\\"{exe}\\"", null, IntPtr.Zero, null, account, passwordPtr);
+                    0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, account, passwordPtr);
                 if (service == IntPtr.Zero)
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу Windows.");
             }
@@ -378,7 +378,7 @@ internal static class Program
                     try
                     {
                         if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                            $"\\"{exe}\\"", null, IntPtr.Zero, null, account, correctionPtr, ServiceDisplayName))
+                            $"\"{exe}\"", null, IntPtr.Zero, null, account, correctionPtr, ServiceDisplayName))
                             throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows не приняла новые учётные данные службы.");
                     }
                     finally { Marshal.ZeroFreeGlobalAllocUnicode(correctionPtr); }
