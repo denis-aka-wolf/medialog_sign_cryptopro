@@ -46,9 +46,10 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
 Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
+Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
+Name: "{app}\tools"
 Name: "{commonappdata}\Medialog\SigningService\data"
 Name: "{commonappdata}\Medialog\SigningService\logs"
 Name: "{commonappdata}\Medialog\SigningService\backups"
@@ -62,6 +63,7 @@ Name: "{group}\Удалить сервер и все данные"; Filename: "{
 var
   NetworkPage: TInputQueryWizardPage;
   ServiceAccountPage: TInputQueryWizardPage;
+  TempHelperPath: string;
 
 function InitializeSetup(): Boolean;
 begin
@@ -71,6 +73,9 @@ begin
 end;
 
 procedure InitializeWizard;
+var
+  SettingsPath, ExportParams: string;
+  ResultCode: Integer;
 begin
   NetworkPage := CreateInputQueryPage(wpWelcome,
     'Сетевые параметры сервера',
@@ -173,6 +178,8 @@ begin
   if CurStep = ssPostInstall then
   begin
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
+    if not FileCopy(TempHelperPath, HelperPath, False) then
+      RaiseException('Не удалось разместить помощник настройки Windows-службы.');
     Params := '--install --install-root "' + ExpandConstant('{app}') +
       '" --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
