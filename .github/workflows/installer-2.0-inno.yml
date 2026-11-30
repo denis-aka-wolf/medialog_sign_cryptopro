@@ -1,0 +1,78 @@
+name: Installer 2.0 Inno Build
+
+on:
+  push:
+    branches: ["feature/installer-2.0-inno"]
+    paths:
+      - "installer/Inno/**"
+      - "installer/Server/ServiceProvisioner/**"
+      - "installer/scripts/**"
+      - ".github/workflows/installer-2.0-inno.yml"
+  pull_request:
+    paths:
+      - "installer/Inno/**"
+      - "installer/Server/ServiceProvisioner/**"
+      - "installer/scripts/**"
+      - ".github/workflows/installer-2.0-inno.yml"
+  workflow_dispatch:
+
+jobs:
+  compile-inno:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Publish service provisioner
+        shell: pwsh
+        run: |
+          dotnet publish installer/Server/ServiceProvisioner/Medialog.ServiceProvisioner.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o artifacts/installer-staging/Server/ServiceProvisioner
+          if ($LASTEXITCODE -ne 0) { throw "ServiceProvisioner publish failed." }
+
+      - name: Create compile-test payloads
+        shell: pwsh
+        run: |
+          $client = Join-Path $env:RUNNER_TEMP "client-payload"
+          $server = Join-Path $env:RUNNER_TEMP "server-payload"
+          New-Item -ItemType Directory -Force $client, $server | Out-Null
+          Set-Content (Join-Path $client "medialog_signing_client.exe") "compile-only placeholder"
+          Set-Content (Join-Path $server "Medialog.SigningService.exe") "compile-only placeholder"
+          Set-Content (Join-Path $server "Medialog.SigningService.dll") "compile-only placeholder"
+          Set-Content (Join-Path $server "cryptopro_native_bridge.exe") "compile-only placeholder"
+          Set-Content (Join-Path $server "appsettings.defaults.json") '{"SigningService":{}}'
+          "CLIENT_PAYLOAD=$client" >> $env:GITHUB_ENV
+          "SERVER_PAYLOAD=$server" >> $env:GITHUB_ENV
+
+      - name: Generate branded wizard artwork
+        shell: pwsh
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/scripts/generate-wizard-assets.ps1
+
+      - name: Compile Client Setup
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          & $iscc "/DClientPayloadDir=$env:CLIENT_PAYLOAD" "installer/Inno/Client.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Client Inno compilation failed." }
+
+      - name: Compile Server Setup
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          & $iscc "/DServerPayloadDir=$env:SERVER_PAYLOAD" "installer/Inno/Server.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Server Inno compilation failed." }
+
+      - name: Upload compile-test installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-2.0-compile-test
+          path: artifacts/installer-staging/Installers
+          if-no-files-found: error
