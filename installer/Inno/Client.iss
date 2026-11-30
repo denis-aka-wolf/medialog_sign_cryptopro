@@ -71,7 +71,7 @@ begin
     Result := ExpandConstant('{localappdata}\Programs\Medialog\SigningClient');
 end;
 
-procedure RemoveLegacyUninstallEntry(RootKey: Integer);
+procedure RemoveLegacyUninstallEntry(RootKey: HKEY);
 var
   LegacyLocation: string;
   CurrentLocation: string;
