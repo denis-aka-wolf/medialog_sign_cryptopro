@@ -231,18 +231,3 @@ begin
   end;
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  ResultCode: Integer;
-  Params, HelperPath: string;
-begin
-  if CurUninstallStep = usUninstall then
-  begin
-    HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
-    Params := '--uninstall';
-    if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
-      Params := Params + ' --full-cleanup';
-    if FileExists(HelperPath) then
-      Exec(HelperPath, Params, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  end;
-end;
