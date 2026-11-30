@@ -175,9 +175,12 @@ begin
   begin
     if Exec(ScPath, 'query MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
     begin
-      Exec(ScPath, 'stop MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-      if (ResultCode <> 0) and (ResultCode <> 1062) then
-        Result := 'Не удалось остановить ранее установленную службу. Закройте её вручную и повторите обновление.';
+      if not Exec(ScPath, 'stop MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+        Result := 'Не удалось запустить Windows Service Control Manager.'
+      else if (ResultCode <> 0) and (ResultCode <> 1062) then
+        Result := 'Не удалось остановить ранее установленную службу. Закройте её вручную и повторите обновление.'
+      else if ResultCode = 0 then
+        Sleep(3000);
     end;
   end;
 end;
