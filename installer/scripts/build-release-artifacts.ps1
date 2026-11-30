@@ -81,6 +81,13 @@ Invoke-Checked -FilePath 'dotnet' -Arguments @(
     '--runtime', $Runtime, '--self-contained', 'true', '--output', $ServiceOutput
 )
 
+$DefaultConfig = Join-Path $ServiceOutput 'appsettings.json'
+if (-not (Test-Path -LiteralPath $DefaultConfig)) {
+    throw 'The published service appsettings.json template is missing.'
+}
+Copy-Item -LiteralPath $DefaultConfig -Destination (Join-Path $ServiceOutput 'appsettings.defaults.json') -Force
+Remove-Item -LiteralPath $DefaultConfig -Force
+
 Write-Host '[2/6] Building Flutter Windows client...' -ForegroundColor Cyan
 Push-Location $ClientDirectory
 try {
@@ -96,7 +103,7 @@ if (-not (Test-Path -LiteralPath $FlutterBundle)) {
 Copy-Item -Path (Join-Path $FlutterBundle '*') -Destination $ClientOutput -Recurse -Force
 Copy-Item -LiteralPath $BridgeExecutable -Destination (Join-Path $ServiceOutput 'cryptopro_native_bridge.exe') -Force
 
-foreach ($File in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','cryptopro_native_bridge.exe')) {
+foreach ($File in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.defaults.json','cryptopro_native_bridge.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $ServiceOutput $File))) {
         throw "Required server artifact is missing: $File"
     }
