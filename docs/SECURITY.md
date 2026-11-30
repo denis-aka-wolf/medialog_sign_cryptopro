@@ -101,8 +101,8 @@
 - Не считать успешный mTLS достаточным основанием для разрешения операции без RBAC.
 
 
-## Registry administrator lockout and backup
+## Защита от блокировки последнего администратора и резервное копирование
 
-The registry refuses operations that would leave zero Active clients with the Admin role. An administrator must create or activate another administrator before suspending/revoking the current final administrator or removing its Admin role. These conflicts are returned as HTTP 409.
+Реестр отклоняет операции, после которых не останется ни одного активного клиента с ролью Admin. Перед приостановкой или отзывом последнего администратора либо снятием с него роли Admin необходимо создать или активировать другого администратора. При конфликте возвращается HTTP 409.
 
-The admin-only `POST /api/v1/admin/registry/backup` endpoint creates a consistent SQLite online backup and validates it with `PRAGMA integrity_check`. The default directory is `%ProgramData%/Medialog/SigningService/backups`, configurable through `SigningService:Registry:BackupDirectoryPath`. The service does not yet configure NTFS ACLs, schedule backups, replicate them off-host, or expose an online restore operation. Administrators must apply restrictive ACLs, protect off-host copies, and test restore procedures before production.
+Доступный только администратору метод `POST /api/v1/admin/registry/backup` создаёт согласованную резервную копию SQLite без остановки службы и проверяет её командой `PRAGMA integrity_check`. Каталог по умолчанию: `%ProgramData%/Medialog/SigningService/backups`; он настраивается через `SigningService:Registry:BackupDirectoryPath`. Служба пока не настраивает NTFS ACL, не планирует резервное копирование по расписанию, не копирует резервные копии на отдельный узел и не предоставляет метод восстановления без остановки службы. До производственной эксплуатации администратор должен назначить ограничительные ACL, защитить внешние копии и проверить процедуру восстановления.
