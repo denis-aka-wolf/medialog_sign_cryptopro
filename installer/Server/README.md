@@ -6,6 +6,6 @@ The wizard collects bind IP, advertised DNS/IP, HTTPS port and a dedicated Windo
 
 A health response confirms application startup only. It does not prove CryptoPro CSP/CAdES readiness, access to the intended private-key container, or successful signing. Those require target-Windows tests under the service identity.
 
-Normal uninstall removes the service, product firewall rule and binaries while preserving `%ProgramData%\Medialog\SigningService`. Full uninstall is a separate destructive action and removes ProgramData after confirmation. Private keys in Windows/CryptoPro stores are not automatically deleted.
+Normal uninstall removes the service, product firewall rule and binaries while preserving `%ProgramData%\Medialog\SigningService`, including a retained `appsettings.json` copy. Reinstall restores it and merges new defaults. Full uninstall is a separate destructive action and removes ProgramData after confirmation. Private keys in Windows/CryptoPro stores are not automatically deleted.
 
 Do not deploy to production until the service identity/profile has passed CryptoPro and test-signature acceptance. See [Installer README](../README.md) and [Installer 2.0 audit](../INSTALLER_2_0_AUDIT.md).
