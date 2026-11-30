@@ -63,6 +63,7 @@
 ### Critical design gate: service identity
 Do not assume a virtual service account is compatible with CryptoPro private containers or the service's CurrentUser certificate store. Do not assume a manually supplied account is ready either. Implement a dedicated service-configuration helper that:
 - resolves the account to a SID;
+- preserves the existing service identity and stored SCM credentials during upgrades; it only prompts for a password on first installation or when Windows rejects the stored credentials;
 - validates credentials without putting the password on a process command line or in logs;
 - checks and, where policy permits, grants `SeServiceLogonRight`;
 - detects `SeDenyServiceLogonRight` and reports domain/local policy conflicts;
@@ -72,7 +73,7 @@ Do not assume a virtual service account is compatible with CryptoPro private con
 - probes CryptoPro CSP/CAdES and key-container visibility under the service identity;
 - never exports private keys and never falls back to LocalSystem.
 
-A virtual service account may be offered only after a Windows acceptance test proves that CSP, CAdES, CurrentUser store and private-key access work under it. The current service code explicitly reads CurrentUser certificate storage, so this must be proven rather than assumed.
+A virtual service account may be offered only after a Windows acceptance test proves that CSP, CAdES, CurrentUser store and private-key access work under it. The installer does not revoke `SeServiceLogonRight` during uninstall because the account may be shared by other Windows services. The current service code explicitly reads CurrentUser certificate storage, so this must be proven rather than assumed.
 
 ### Release and acceptance gates
 - Compile both Inno scripts with the pinned Inno Setup 6 toolchain in Windows CI.
