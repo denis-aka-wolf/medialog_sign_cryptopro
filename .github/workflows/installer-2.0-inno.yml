@@ -2,7 +2,7 @@ name: Installer 2.0 Inno Build
 
 on:
   push:
-    branches: ["feature/installer-2.0-inno"]
+    branches: ["feature/installer-2.0-inno", "feature/installer-2.0-inno-clean"]
     paths:
       - "installer/Inno/**"
       - "installer/Server/ServiceProvisioner/**"
