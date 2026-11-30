@@ -144,7 +144,7 @@ internal static class ClientInstaller
         uninstall.SetValue("DisplayVersion", "1.0.0");
         uninstall.SetValue("Publisher", "Medialog");
         uninstall.SetValue("InstallLocation", target);
-        uninstall.SetValue("UninstallString", $"\\"{uninstallerPath}\\" --uninstall {(machine ? "--machine" : "--user")}");
+        uninstall.SetValue("UninstallString", $"\"{uninstallerPath}\" --uninstall {(machine ? "--machine" : "--user")}");
         uninstall.SetValue("NoModify", 1, RegistryValueKind.DWord);
         uninstall.SetValue("NoRepair", 1, RegistryValueKind.DWord);
     }
