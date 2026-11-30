@@ -108,7 +108,7 @@ internal static class ServerInstaller
             passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
             service = CreateService(manager, ServiceName, ServiceDisplayName,
                 ServiceAllAccess, ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
-                $"\"{serviceExe}\"", IntPtr.Zero, IntPtr.Zero, null, account, passwordPtr);
+                $"\"{serviceExe}\"", null, IntPtr.Zero, null, account, passwordPtr);
             if (service == IntPtr.Zero)
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу. Проверьте учётную запись и право «Вход в качестве службы».");
 
