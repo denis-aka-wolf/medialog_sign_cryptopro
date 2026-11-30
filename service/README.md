@@ -196,17 +196,17 @@ HTTP API для attached/detached подписания и проверки фа�
 
 ## Защита реестра и резервное копирование
 
-The admin API prevents suspending, revoking, or removing the Admin role from the last active administrator. The operation returns HTTP 409 until another active administrator exists.
+Административный API запрещает приостанавливать, отзывать последнего активного администратора или снимать с него роль Admin, если после операции не останется другого активного администратора. До создания или активации другого администратора операция возвращает HTTP 409.
 
-An administrator can create a consistent SQLite резервная копия без остановки службы:
+Администратор может создать согласованную резервную копию SQLite без остановки службы:
 
 ```http
 POST /api/v1/admin/registry/backup
 ```
 
-The service uses SQLite's резервная копия без остановки службы API, then runs `PRAGMA integrity_check` against the backup before reporting success. The default destination is `%ProgramData%/Medialog/SigningService/backups`; configure it with `SigningService:Registry:BackupDirectoryPath`. Backup files inherit the destination directory's Windows ACL. Configure and verify restrictive ACLs for that directory, copy backups to a separate protected system, and periodically test restore while the service is stopped. This endpoint creates a backup but does not implement automated scheduling, off-host replication, or restore.
+Служба использует штатный API резервного копирования SQLite, а затем выполняет `PRAGMA integrity_check` для созданной копии и только после этого сообщает об успехе. Каталог по умолчанию: `%ProgramData%/Medialog/SigningService/backups`; он настраивается через `SigningService:Registry:BackupDirectoryPath`. Файлы резервных копий наследуют ACL каталога назначения. Настройте и проверьте ограничительные ACL для этого каталога, копируйте резервные копии в отдельное защищённое хранилище и периодически проверяйте восстановление при остановленной службе. Этот метод создаёт резервную копию, но пока не обеспечивает автоматическое расписание, копирование на отдельный узел или восстановление.
 
 
 ## Диагностика во время работы
 
-The admin-only `GET /api/v1/admin/diagnostics` endpoint reports the Windows service identity and session, configured Bridge executable presence, Bridge status probe result, and whether the service identity can read its `CurrentUser\\My` certificate store. It returns HTTP 200 with `status: degraded` when the service is running but the Bridge probe fails, so infrastructure diagnostics remain available while CryptoPro is unavailable. The endpoint reports certificate counts only and does not expose certificate private keys or PINs.
+Доступный только администратору метод `GET /api/v1/admin/diagnostics` возвращает учётную запись и сеанс службы Windows, сведения о наличии настроенного исполняемого файла Bridge, результат проверки Bridge и возможность чтения хранилища сертификатов `CurrentUser\\My` от имени учётной записи службы. Если служба работает, но проверка Bridge завершается ошибкой, метод возвращает HTTP 200 со значением `status: degraded`. Благодаря этому диагностика инфраструктуры остаётся доступной даже при недоступности CryptoPro. Метод возвращает только количество сертификатов и не раскрывает закрытые ключи или PIN-коды.
