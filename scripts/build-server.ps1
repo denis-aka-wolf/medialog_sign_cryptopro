@@ -99,7 +99,11 @@ try {
 
     # The Bridge is built with the dynamic MSVC runtime (/MD). Include the matching
     # x64 runtime DLLs when Visual Studio Build Tools exposes its redistributable folder.
-    $VsWhere = Join-Path $env:ProgramFiles(x86) 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $ProgramFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+    if ([string]::IsNullOrWhiteSpace($ProgramFilesX86)) {
+        $ProgramFilesX86 = $env:ProgramFiles
+    }
+    $VsWhere = Join-Path $ProgramFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'
     if (Test-Path -LiteralPath $VsWhere) {
         $VsInstall = & $VsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
         if ($LASTEXITCODE -eq 0 -and $VsInstall) {
