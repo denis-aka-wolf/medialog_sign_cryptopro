@@ -1,4 +1,7 @@
 #define RepoRoot AddBackslash(SourcePath) + "..\.."
+#ifndef InstallerOutputDir
+  #define InstallerOutputDir RepoRoot + "artifacts\installer-staging"
+#endif
 #ifndef ServerPayloadDir
   #define ServerPayloadDir RepoRoot + "artifacts\installer-staging\Server\Service"
 #endif
@@ -23,7 +26,7 @@ WizardResizable=yes
 WizardSizePercent=100
 SetupIconFile={#RepoRoot}client\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\Medialog.SigningService.exe
-OutputDir={#RepoRoot}artifacts\installer-staging\Installers\Server
+OutputDir={#InstallerOutputDir}\Installers\Server
 OutputBaseFilename=Medialog-Server-Setup
 Compression=lzma2
 SolidCompression=yes
