@@ -1,0 +1,45 @@
+name: Windows Installer Build
+
+on:
+  push:
+    branches: [main, "feature/windows-installers", "fix/installer-responsive-layout"]
+    paths:
+      - "installer/Client/Setup/**"
+      - "installer/Server/Setup/**"
+      - ".github/workflows/windows-installer-build.yml"
+  pull_request:
+    paths:
+      - "installer/Client/Setup/**"
+      - "installer/Server/Setup/**"
+      - ".github/workflows/windows-installer-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build-installers:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Create placeholder embedded payloads
+        shell: pwsh
+        run: |
+          $clientPayload = Join-Path $env:RUNNER_TEMP "client-payload.zip"
+          $serverPayload = Join-Path $env:RUNNER_TEMP "server-payload.zip"
+          $placeholder = Join-Path $env:RUNNER_TEMP "payload-placeholder.txt"
+          Set-Content -LiteralPath $placeholder -Value "Build-only placeholder payload"
+          Compress-Archive -LiteralPath $placeholder -DestinationPath $clientPayload -Force
+          Compress-Archive -LiteralPath $placeholder -DestinationPath $serverPayload -Force
+          "CLIENT_PAYLOAD=$clientPayload" >> $env:GITHUB_ENV
+          "SERVER_PAYLOAD=$serverPayload" >> $env:GITHUB_ENV
+
+      - name: Build Client Setup
+        run: dotnet build installer/Client/Setup/Medialog.ClientSetup.csproj --configuration Release "-p:ClientPayloadPath=$env:CLIENT_PAYLOAD"
+
+      - name: Build Server Setup
+        run: dotnet build installer/Server/Setup/Medialog.ServerSetup.csproj --configuration Release "-p:ServerPayloadPath=$env:SERVER_PAYLOAD"
