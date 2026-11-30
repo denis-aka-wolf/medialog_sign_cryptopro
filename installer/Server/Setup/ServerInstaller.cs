@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO.Compression;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
