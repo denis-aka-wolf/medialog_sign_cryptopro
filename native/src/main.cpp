@@ -502,28 +502,61 @@ static std::string Verify(const std::map<std::string, std::string>& req, bool de
 }
 
 static std::string ProviderStatus() {
-    DWORD count = 0; std::ostringstream out; out << '['; bool first = true;
+    std::vector<std::wstring> allProviders;
+    std::vector<std::wstring> cryptoProProviders;
+    DWORD enumerationError = ERROR_SUCCESS;
+
     for (DWORD i = 0; ; ++i) {
         DWORD requiredBytes = 0, type = 0;
         SetLastError(ERROR_SUCCESS);
-        BOOL sizeOk = CryptEnumProvidersW(i, nullptr, 0, &type, nullptr, &requiredBytes);
-        if (!sizeOk && GetLastError() == ERROR_NO_MORE_ITEMS) break;
-        if (requiredBytes == 0) break;
-        const size_t charCount = (requiredBytes + sizeof(wchar_t) - 1) / sizeof(wchar_t);
-        std::vector<wchar_t> name(charCount + 1, L'\0');
+        if (!CryptEnumProvidersW(i, nullptr, 0, &type, nullptr, &requiredBytes)) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_NO_MORE_ITEMS) break;
+            enumerationError = error;
+            break;
+        }
+        if (requiredBytes == 0) {
+            enumerationError = ERROR_INVALID_DATA;
+            break;
+        }
+
+        std::vector<wchar_t> name((requiredBytes + sizeof(wchar_t) - 1) / sizeof(wchar_t) + 1, L'\0');
         DWORD capacityBytes = static_cast<DWORD>(name.size() * sizeof(wchar_t));
         if (!CryptEnumProvidersW(i, nullptr, 0, &type, name.data(), &capacityBytes)) {
-            if (GetLastError() == ERROR_NO_MORE_ITEMS) break;
-            continue;
+            const DWORD error = GetLastError();
+            if (error == ERROR_NO_MORE_ITEMS) break;
+            enumerationError = error;
+            break;
         }
+
         std::wstring provider(name.data());
-        if (provider.find(L"Crypto-Pro") != std::wstring::npos || provider.find(L"Крипто-Про") != std::wstring::npos || provider.find(L"CryptoPro") != std::wstring::npos) {
-            if (!first) out << ','; first = false; out << JsonEscape(WideToUtf8(provider)); ++count;
+        allProviders.push_back(provider);
+        std::wstring normalized = provider;
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (normalized.find(L"crypto-pro") != std::wstring::npos ||
+            normalized.find(L"крипто-про") != std::wstring::npos ||
+            normalized.find(L"cryptopro") != std::wstring::npos) {
+            cryptoProProviders.push_back(provider);
         }
     }
-    out << ']'; return "{\"cryptoProProviders\":" + out.str() + ",\"cryptoProProviderCount\":" + std::to_string(count) + '}';
-}
 
+    auto toJsonArray = [](const std::vector<std::wstring>& values) {
+        std::ostringstream out;
+        out << '[';
+        for (size_t i = 0; i < values.size(); ++i) {
+            if (i) out << ',';
+            out << JsonEscape(WideToUtf8(values[i]));
+        }
+        out << ']';
+        return out.str();
+    };
+
+    return "{\"cryptoProProviders\":" + toJsonArray(cryptoProProviders) +
+        ",\"cryptoProProviderCount\":" + std::to_string(cryptoProProviders.size()) +
+        ",\"allProviders\":" + toJsonArray(allProviders) +
+        ",\"providerEnumerationError\":" + std::to_string(enumerationError) + '}';
+}
 static std::string Dispatch(const std::map<std::string, std::string>& req, std::string& action) {
     auto it = req.find("action"); if (it == req.end() || it->second.empty()) throw BridgeError("ACTION_REQUIRED", "Не указано поле action.");
     action = it->second;
