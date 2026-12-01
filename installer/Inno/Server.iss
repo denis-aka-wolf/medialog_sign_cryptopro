@@ -212,7 +212,7 @@ begin
   end;
   if ResultCode <> 10 then
   begin
-    FailureMessage := 'Предварительная проверка CryptoPro не пройдена. Код: ' + IntToStr(ResultCode) + '. Подробности: {commonappdata}\\Medialog\\SigningService\\logs\\installer.log. Проверьте регистрацию CryptoPro CSP x64.';
+    FailureMessage := 'Предварительная проверка CryptoPro не пройдена. Код: ' + IntToStr(ResultCode) + '. Подробности: ' + ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\installer.log') + '. Проверьте регистрацию CryptoPro CSP x64.';
     exit;
   end;
 
