@@ -221,7 +221,7 @@ static bool UseCurrentUserSignerStore() {
     return true;
 }
 static std::string SignerStoreLabel() {
-    return UseCurrentUserSignerStore() ? "CurrentUser\\\\MY" : "LocalMachine\\\\MY";
+    return UseCurrentUserSignerStore() ? "CurrentUser\\MY" : "LocalMachine\\MY";
 }
 static HCERTSTORE OpenMyStore() {
     const DWORD location = UseCurrentUserSignerStore()
