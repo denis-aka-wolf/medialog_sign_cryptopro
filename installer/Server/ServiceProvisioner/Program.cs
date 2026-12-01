@@ -635,6 +635,17 @@ internal static class Program
     private static void RemoveFirewallRule() =>
         RunProcess("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
 
+    private static string ClassifyServiceAccount(string account)
+    {
+        if (account.StartsWith(@"NT SERVICE\", StringComparison.OrdinalIgnoreCase))
+            return "Virtual Service Account (NT SERVICE)";
+        if (account.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals(@"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase) ||
+            account.Equals(@"NT AUTHORITY\NetworkService", StringComparison.OrdinalIgnoreCase))
+            return "Встроенная системная учётная запись";
+        return "Обычная пользовательская учётная запись";
+    }
+
     private static void ShowDiagnostics()
     {
         var query = RunProcess("sc.exe", $"queryex {ServiceName}");
