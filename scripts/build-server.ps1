@@ -45,7 +45,7 @@ $BridgeOutputRoot = Join-Path $StagingRoot 'native-bridge'
 # Keep CMake/MSBuild's generated paths short and outside the Windows temp directory.
 # MSBuild emits MSB8029 for intermediate/output paths under %TEMP%; the short
 # LocalAppData path also avoids the deep repository staging paths that caused FTK1011.
-$NativeWorkRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "mlsc-native-$BuildToken"
+$NativeWorkRoot = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)) "mlsc-native-$BuildToken"
 $CadesSdkRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs\SDK'
 $PreviousOutputMoved = $false
 $NewOutputInstalled = $false
