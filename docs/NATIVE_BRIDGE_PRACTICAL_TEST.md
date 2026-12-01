@@ -22,7 +22,7 @@ Test-Path $Bridge
 
 ## 2. Получение списка сертификатов
 
-Bridge перечисляет сертификаты подписантов в машинном хранилище LocalMachine\My. Этот список не доказывает доступность private key для службы. В ответе присутствуют thumbprint, subjectName, issuerName, serialNumber, validFrom, validTo, hasPrivateKey, dateRangeValid и isReadyForSigning.
+Bridge определяет тип identity по SID процесса и перечисляет сертификаты подписантов в соответствующем хранилище: `CurrentUser\MY` для обычной пользовательской учётной записи или `LocalMachine\MY` для `NT SERVICE` и встроенных системных identity. Этот список не доказывает доступность private key для службы. В ответе присутствуют thumbprint, subjectName, issuerName, serialNumber, validFrom, validTo, hasPrivateKey, dateRangeValid и isReadyForSigning.
 
 isReadyForSigning: true является предварительным признаком по наличию связи с ключом и сроку действия. Это не проверка доверия к цепочке, отзыва сертификата или фактической доступности токена. Реальная возможность подписания подтверждается операцией подписания.
 
