@@ -201,8 +201,8 @@ internal static class Program
                 var diagnostic = exitCode switch
                 {
                     0xC0000135 => "Windows не смогла загрузить одну из DLL-зависимостей Native Bridge. В первую очередь проверьте CAdES C API Runtime x64 (cades.dll): установите официальный пакет cades-x64.msi. Пакет cadescom-x64.msi не является его заменой. Native Bridge собирается со статически подключённой библиотекой MSVC; отдельный Visual C++ Redistributable для самого Bridge не требуется. Если ошибка сохраняется, проверьте остальные системные DLL-зависимости.",
-                    0xC000007B => "Windows обнаружила DLL или EXE неверной разрядности либо повреждённый бинарный файл. Проверьте, что Native Bridge, CAdES Runtime и MSVC runtime установлены в вариантах x64.",
-                    0xC0000142 => "Не удалось инициализировать одну из DLL Native Bridge. Проверьте совместимость и установку CAdES Runtime x64 и Microsoft Visual C++ Redistributable x64.",
+                    0xC000007B => "Windows обнаружила DLL или EXE неверной разрядности либо повреждённый бинарный файл. Проверьте, что Native Bridge и CAdES Runtime установлены в вариантах x64.",
+                    0xC0000142 => "Не удалось инициализировать одну из DLL Native Bridge. Проверьте совместимость и установку CAdES Runtime x64.",
                     _ => "Проверьте CryptoPro CSP x64 и CAdES Runtime x64, а также системные зависимости Windows."
                 };
                 throw new InvalidOperationException(
