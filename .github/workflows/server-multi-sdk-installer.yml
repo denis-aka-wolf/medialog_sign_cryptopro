@@ -12,7 +12,7 @@ on:
       - "installer/Inno/Server.iss"
       - "installer/Server/ServiceProvisioner/**"
       - "native/**"
-      - "docs/pki_sdk_docs/sdk_*.zip"
+      - "docs/pki_sdk_docs/SDK/**"
       - "docs/pki_sdk_docs/SDK/bin/cades-x64.msi"
       - ".github/workflows/server-multi-sdk-installer.yml"
   pull_request:
@@ -22,7 +22,7 @@ on:
       - "installer/Inno/Server.iss"
       - "installer/Server/ServiceProvisioner/**"
       - "native/**"
-      - "docs/pki_sdk_docs/sdk_*.zip"
+      - "docs/pki_sdk_docs/SDK/**"
       - "docs/pki_sdk_docs/SDK/bin/cades-x64.msi"
       - ".github/workflows/server-multi-sdk-installer.yml"
   workflow_dispatch:
