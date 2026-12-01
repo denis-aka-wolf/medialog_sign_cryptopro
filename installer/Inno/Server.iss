@@ -5,6 +5,9 @@
 #ifndef ServerPayloadDir
   #define ServerPayloadDir RepoRoot + "artifacts\installer-staging\Server\Service"
 #endif
+#ifndef BridgePayloadDir
+  #define BridgePayloadDir ServerPayloadDir + "\native-bridges"
+#endif
 #define AppId "{{F7F9CFF3-7D55-4D29-9C36-6C3D0C82E43A}}"
 #define AppName "Medialog Sign CryptoPro Server"
 #define AppVersion "1.0.0"
@@ -46,13 +49,13 @@ VersionInfoProductVersion={#AppVersion}
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
-Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Excludes: "native-bridges\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#ServerPayloadDir}\native-bridges\5.0.11455\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.11455.exe"; Flags: dontcopy
-Source: "{#ServerPayloadDir}\native-bridges\5.0.12000\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.12000.exe"; Flags: dontcopy
-Source: "{#ServerPayloadDir}\native-bridges\5.0.13003\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13003.exe"; Flags: dontcopy
-Source: "{#ServerPayloadDir}\native-bridges\5.0.13840\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13840.exe"; Flags: dontcopy
+Source: "{#BridgePayloadDir}\5.0.11455\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.11455.exe"; Flags: dontcopy
+Source: "{#BridgePayloadDir}\5.0.12000\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.12000.exe"; Flags: dontcopy
+Source: "{#BridgePayloadDir}\5.0.13003\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13003.exe"; Flags: dontcopy
+Source: "{#BridgePayloadDir}\5.0.13840\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13840.exe"; Flags: dontcopy
 Source: "{#InstallerOutputDir}\Server\Runtime\cades-x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
