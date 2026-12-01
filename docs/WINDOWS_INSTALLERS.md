@@ -1,9 +1,9 @@
 # Windows installers
 
-This document is superseded by the Inno Setup 6 implementation.
+Актуальная реализация Installer 2.0 использует Inno Setup 6/7.
 
-Current implementation and build instructions: [installer/README.md](../installer/README.md).
+- [Подробная сборка инсталляторов](INSTALLER_BUILD_GUIDE.md)
+- [Развёртывание сервера и клиента на целевых Windows системах](WINDOWS_DEPLOYMENT_GUIDE.md)
+- [Аудит Installer 2.0](../installer/INSTALLER_2_0_AUDIT.md)
 
-Repository audit, service identity requirements, data retention and acceptance matrix: [installer/INSTALLER_2_0_AUDIT.md](../installer/INSTALLER_2_0_AUDIT.md).
-
-Installer 2.0 is under development. The existence of Inno scripts or a successful compiler run does not mean the packages have passed Windows installation, upgrade, removal or CryptoPro acceptance.
+Старые описания WinForms инсталляторов и проектные эскизы не являются инструкцией текущего релизного процесса. Успешная компиляция Setup EXE не подтверждает production acceptance. Необходимо отдельно проверить установку, обновление, удаление, CryptoPro CSP/CAdES, service identity, TLS/mTLS и реальное тестовое подписание.
