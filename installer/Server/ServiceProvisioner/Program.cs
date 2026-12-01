@@ -204,14 +204,14 @@ internal static class Program
         // On upgrades, preserve the identity already configured on the service.
         // On a fresh install, use the account selected in the installer wizard.
         var existingAccount = GetServiceAccount();
-        var targetAccount = existingAccount ?? accountMode switch
+        var targetAccount = existingAccount ?? (accountMode switch
         {
             "virtual" => ServiceAccount,
             "system" => "LocalSystem",
             "user" when !string.IsNullOrWhiteSpace(requestedAccount) => requestedAccount.Trim(),
             "user" => throw new InvalidOperationException("Для пользовательской учётной записи не задано имя."),
             _ => throw new InvalidOperationException("Неизвестный тип учётной записи службы.")
-        };
+        });
         var servicePassword = existingAccount is null && accountMode == "user"
             ? PromptForServicePassword(targetAccount)
             : null;
