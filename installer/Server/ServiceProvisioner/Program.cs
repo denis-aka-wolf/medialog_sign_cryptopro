@@ -144,11 +144,6 @@ internal static class Program
         if (advertised == "0.0.0.0" || advertised.Contains('*') ||
             (!IPAddress.TryParse(advertised, out _) && Uri.CheckHostName(advertised) != UriHostNameType.Dns))
             throw new InvalidOperationException("Внешний адрес должен быть конкретным DNS-именем или IP-адресом.");
-        if (account.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
-            account.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            account.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
-
         var root = Path.GetFullPath(installRoot);
         var serviceExe = Path.Combine(root, "Medialog.SigningService.exe");
         var configPath = Path.Combine(root, "appsettings.json");
