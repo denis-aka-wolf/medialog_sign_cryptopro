@@ -180,7 +180,7 @@ internal static class Program
             serviceAccount.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
 
-        using var password = accountSelection.KeepExistingAccount ? null : PromptPassword(serviceAccount);
+        using var password = accountSelection.KeepExistingAccount ? null : PromptPassword(serviceAccount, createLocalAccount);
         if (password is not null)
         {
             if (createLocalAccount)
@@ -339,9 +339,9 @@ internal static class Program
         }
     }
 
-    private static SecureString PromptPassword(string account)
+    private static SecureString PromptPassword(string account, bool creatingAccount = false)
     {
-        using var form = new CredentialForm(account);
+        using var form = new CredentialForm(account, creatingAccount);
         if (form.ShowDialog() != DialogResult.OK)
             throw new OperationCanceledException("Настройка службы отменена пользователем.");
         var password = form.Password;
@@ -875,7 +875,7 @@ internal static class Program
 
             _useOther.Text = "Использовать другую учётную запись Windows:";
             _useOther.AutoSize = true;
-            _useOther.Checked = existingAccount is null && !localAccountExists;
+            _useOther.Checked = false;
             layout.Controls.Add(_useOther, 0, row++);
             _otherAccount.Text = string.Empty;
             _otherAccount.Dock = DockStyle.Top;
@@ -944,7 +944,7 @@ internal static class Program
             }
         }
 
-        public CredentialForm(string account)
+        public CredentialForm(string account, bool creatingAccount = false)
         {
             Text = "Учётные данные службы Medialog Sign";
             Font = new Font("Segoe UI", 9F);
@@ -986,7 +986,9 @@ internal static class Program
 
             var note = new Label
             {
-                Text = "Пароль используется только для проверки входа и регистрации службы Windows. Он не сохраняется в конфигурации, файлах ответов или журнале.",
+                Text = creatingAccount
+                    ? "Пароль будет задан новой локальной учётной записи Windows и использован для регистрации службы. Он не сохраняется в конфигурации, файлах ответов или журнале."
+                    : "Пароль используется для проверки входа и регистрации службы Windows. Он не сохраняется в конфигурации, файлах ответов или журнале.",
                 AutoSize = true, MaximumSize = new Size(targetWidth - 100, 0), Margin = new Padding(0, 16, 0, 12)
             };
             layout.Controls.Add(note, 0, 2); layout.SetColumnSpan(note, 2);
