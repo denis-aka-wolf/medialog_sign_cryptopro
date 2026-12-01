@@ -213,9 +213,9 @@ internal static class Program
         ConfigureFirewall(port);
         WaitForHealth(bindAddress, port);
 
-        // The previous installer used a different internal service name.
-        // Remove it only after the replacement is healthy.
-        RemoveServiceByName(LegacyServiceName);
+        // Keep the legacy service registration disabled for rollback. Health only
+        // proves the HTTPS endpoint, not access to existing CryptoPro private keys.
+        DisableLegacyService();
 
         WriteLog($"Service started and HTTPS health check passed. Identity={ServiceAccount}; service={ServiceName}; endpoint={advertised}:{port}.");
         MessageBox.Show(
@@ -607,6 +607,18 @@ internal static class Program
     {
         RemoveServiceByName(ServiceName);
         RemoveServiceByName(LegacyServiceName);
+    }
+
+    private static void DisableLegacyService()
+    {
+        var query = RunProcess("sc.exe", $"query {LegacyServiceName}");
+        if (query.ExitCode != 0) return;
+
+        var disable = RunProcess("sc.exe", $"config {LegacyServiceName} start= disabled");
+        if (disable.ExitCode != 0)
+            throw new InvalidOperationException($"Новая служба запущена, но не удалось отключить автозапуск прежней службы {LegacyServiceName}. Код sc.exe: {disable.ExitCode}. {disable.Output}");
+
+        WriteLog($"Legacy service {LegacyServiceName} was left registered but disabled for rollback. Remove it only after CryptoPro private-key access and signing have been verified under {ServiceAccount}.");
     }
 
     private static void RemoveServiceByName(string serviceName)
