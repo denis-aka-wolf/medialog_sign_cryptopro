@@ -724,7 +724,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
 
     return Results.Ok(new
     {
-        status = bridgeRuntimeReady ? "ok" : "degraded",
+        status = bridgeRuntimeReady && signerStoreReadable ? "ok" : "degraded",
         service = "running",
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
