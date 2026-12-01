@@ -49,6 +49,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#ServerPayloadDir}\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{app}\tools"
