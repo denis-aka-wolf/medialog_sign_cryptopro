@@ -148,8 +148,12 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
   and permissions to the configured %ProgramData%\Medialog\SigningService directories.
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
-CryptoPro CSP and CAdES Runtime are machine-level licensed components. They are intentionally
-not copied from the SDK or bundled with this application. The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable is not required for the Bridge itself.
+CryptoPro CSP is a machine-level licensed prerequisite and is not included in the application bundle.
+The Server Setup installer separately packages the repository's official cades-x64.msi and
+installs the CAdES C API Runtime silently when its initial Native Bridge preflight fails.
+For manual deployment from this standalone bundle, install CAdES Runtime x64 separately.
+The separate cadescom-x64.msi package is not a substitute for cades-x64.msi.
+The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable is not required for the Bridge itself.
 The CryptoPro SDK is needed only to build cryptopro_native_bridge.exe.
 
 Default HTTPS port: 8443.
