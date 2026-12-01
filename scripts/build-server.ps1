@@ -20,14 +20,31 @@ function Invoke-Checked {
     }
 }
 
+function Remove-DirectoryBestEffort {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    try {
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+    }
+    catch {
+        Write-Warning "Could not remove temporary directory '$Path': $($_.Exception.Message)"
+    }
+}
+
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $ServiceProject = Join-Path $ProjectRoot 'service\Medialog.SigningService\Medialog.SigningService.csproj'
 $BootstrapProject = Join-Path $ProjectRoot 'service\Medialog.SigningService.AdminBootstrap\Medialog.SigningService.AdminBootstrap.csproj'
 $NativeDir = Join-Path $ProjectRoot 'native'
 $BuildDir = Join-Path $NativeDir 'build-x64'
-$OutputRoot = Join-Path $ProjectRoot 'artifacts\local\server'
-$StagingRoot = Join-Path $ProjectRoot 'artifacts\local\server.building'
+$LocalArtifactsRoot = Join-Path $ProjectRoot 'artifacts\local'
+$OutputRoot = Join-Path $LocalArtifactsRoot 'server'
+$BuildToken = '{0}-{1}' -f $PID, ([Guid]::NewGuid().ToString('N'))
+$StagingRoot = Join-Path $LocalArtifactsRoot "server.building.$BuildToken"
+$BackupRoot = Join-Path $LocalArtifactsRoot "server.backup.$BuildToken"
 $BridgeExe = Join-Path $BuildDir "$Configuration\cryptopro_native_bridge.exe"
+$PreviousOutputMoved = $false
+$NewOutputInstalled = $false
 
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'The server bundle must be built on Windows x64.'
@@ -51,12 +68,9 @@ if (-not (Test-Path -LiteralPath $BootstrapProject)) {
     throw "AdminBootstrap project not found: $BootstrapProject"
 }
 
-$null = New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutputRoot)
-if (Test-Path -LiteralPath $StagingRoot) {
-    Remove-Item -LiteralPath $StagingRoot -Recurse -Force
-}
-$null = New-Item -ItemType Directory -Force -Path $StagingRoot
-$null = New-Item -ItemType Directory -Force -Path (Join-Path $StagingRoot 'admin-bootstrap')
+$null = New-Item -ItemType Directory -Force -Path $LocalArtifactsRoot
+$null = New-Item -ItemType Directory -Path $StagingRoot
+$null = New-Item -ItemType Directory -Path (Join-Path $StagingRoot 'admin-bootstrap')
 
 try {
     Write-Host '[1/4] Building Native Bridge (x64)...' -ForegroundColor Cyan
@@ -72,9 +86,10 @@ try {
         '--parallel'
     )
 
-    if (-not (Test-Path -LiteralPath $BridgeExe)) {
+    if (-not (Test-Path -LiteralPath $BridgeExe -PathType Leaf)) {
         throw "Native Bridge executable was not produced: $BridgeExe"
     }
+
     Write-Host '[2/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
     Invoke-Checked -FilePath 'dotnet' -Arguments @(
         'publish', $ServiceProject,
@@ -95,7 +110,7 @@ try {
         '-p:UseAppHost=true'
     )
 
-    Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe')
+    Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe') -Force
 
     # The Bridge is built with the dynamic MSVC runtime (/MD). Include the matching
     # x64 runtime DLLs when Visual Studio Build Tools exposes its redistributable folder.
@@ -172,22 +187,62 @@ It requires the CSR and output paths described by the AdminBootstrap command-lin
 '@
     Set-Content -LiteralPath (Join-Path $StagingRoot 'README-SERVER.txt') -Value $Readme -Encoding UTF8
 
+    # Swap only after the new bundle has passed every validation check. Keep the old
+    # bundle as a rollback copy until the new directory has been installed successfully.
     if (Test-Path -LiteralPath $OutputRoot) {
-        Remove-Item -LiteralPath $OutputRoot -Recurse -Force
+        Write-Host 'Preserving previous server bundle before replacement...' -ForegroundColor Yellow
+        try {
+            Move-Item -LiteralPath $OutputRoot -Destination $BackupRoot -ErrorAction Stop
+            $PreviousOutputMoved = $true
+        }
+        catch {
+            throw "Could not move the existing server bundle '$OutputRoot'. It may be in use by the running service. Stop the service and retry. Details: $($_.Exception.Message)"
+        }
     }
-    Move-Item -LiteralPath $StagingRoot -Destination $OutputRoot
+
+    try {
+        Move-Item -LiteralPath $StagingRoot -Destination $OutputRoot -ErrorAction Stop
+        $NewOutputInstalled = $true
+    }
+    catch {
+        $moveError = $_
+        if ($PreviousOutputMoved -and (Test-Path -LiteralPath $BackupRoot) -and -not (Test-Path -LiteralPath $OutputRoot)) {
+            try {
+                Move-Item -LiteralPath $BackupRoot -Destination $OutputRoot -ErrorAction Stop
+                $PreviousOutputMoved = $false
+            }
+            catch {
+                throw "Failed to install the new server bundle and failed to restore the previous bundle. New bundle remains at '$StagingRoot'; backup remains at '$BackupRoot'. Install error: $($moveError.Exception.Message). Restore error: $($_.Exception.Message)"
+            }
+        }
+        throw "Could not move the validated server bundle into place at '$OutputRoot'. The previous bundle has been restored when one existed. Details: $($moveError.Exception.Message)"
+    }
 
     Write-Host ''
     Write-Host 'SERVER BUNDLE CREATED:' -ForegroundColor Green
     Write-Host $OutputRoot -ForegroundColor Green
     Write-Host 'Copy this entire server folder to the target Windows x64 machine.' -ForegroundColor Green
+
+    if ($PreviousOutputMoved) {
+        Remove-DirectoryBestEffort -Path $BackupRoot
+        $PreviousOutputMoved = $false
+    }
 }
 catch {
-    Write-Error $_
+    Write-Error -ErrorRecord $_
     throw
 }
 finally {
-    if (Test-Path -LiteralPath $StagingRoot) {
-        Remove-Item -LiteralPath $StagingRoot -Recurse -Force
+    if (-not $NewOutputInstalled -and $PreviousOutputMoved -and
+        (Test-Path -LiteralPath $BackupRoot) -and -not (Test-Path -LiteralPath $OutputRoot)) {
+        try {
+            Move-Item -LiteralPath $BackupRoot -Destination $OutputRoot -ErrorAction Stop
+            Write-Warning 'Restored the previous server bundle after the failed build.'
+        }
+        catch {
+            Write-Warning "Could not restore previous server bundle automatically. Backup remains at '$BackupRoot': $($_.Exception.Message)"
+        }
     }
+
+    Remove-DirectoryBestEffort -Path $StagingRoot
 }
