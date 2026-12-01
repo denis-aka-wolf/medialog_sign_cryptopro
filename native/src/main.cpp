@@ -2,6 +2,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <sddl.h>
 #include <wincrypt.h>
 #include <ncrypt.h>
 #include <cades.h>
