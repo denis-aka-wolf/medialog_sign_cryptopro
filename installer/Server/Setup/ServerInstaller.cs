@@ -3,7 +3,6 @@ using System.IO.Compression;
 using System.Diagnostics;
 using System.Net;
 using System.Runtime.InteropServices;
-using System.Security;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 
@@ -11,7 +10,8 @@ namespace Medialog.ServerSetup;
 
 internal static class ServerInstaller
 {
-    private const string ServiceName = "MedialogSigningService";
+    private const string ServiceName = "MedialogSign";
+    private const string ServiceAccount = @"NT SERVICE\MedialogSign";
     private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
     private const uint ScManagerCreateService = 0x0002;
     private const uint ServiceAllAccess = 0xF01FF;
@@ -32,21 +32,11 @@ internal static class ServerInstaller
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool CloseServiceHandle(IntPtr handle);
 
-    public static void Install(IPAddress bind, string advertised, int port, string account, SecureString password)
+    public static void Install(IPAddress bind, string advertised, int port)
     {
         using var identity = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new UnauthorizedAccessException("Запустите Server Setup с правами администратора.");
-        if (string.IsNullOrWhiteSpace(account) || account.Length > 256 || !System.Text.RegularExpressions.Regex.IsMatch(account, @"^[A-Za-z0-9._\\@-]+$") ||
-            account.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
-            account.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            account.Equals("NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Укажите допустимую отдельную Windows-учётную запись. LocalSystem запрещён.", nameof(account));
-
-        // Resolve the account before touching Program Files or ProgramData. icacls accepts a SID
-        // reliably regardless of Windows display language and avoids name-lookup ambiguity.
-        var accountSid = ResolveAccountSid(account);
-
         var payload = typeof(ServerInstaller).Assembly.GetManifestResourceStream("ServerPayload.zip")
             ?? throw new InvalidOperationException("Серверный payload не встроен. Пересоберите release artifacts.");
         var programRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Medialog", "SigningService");
@@ -100,21 +90,20 @@ internal static class ServerInstaller
         if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(dataRoot, "data", "pki-lifecycle.json");
         File.WriteAllText(serviceConfig, config.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
 
-        RunAcl(dataRoot, accountSid, "(OI)(CI)M");
-        RunAcl(programRoot, accountSid, "(OI)(CI)RX");
-
         var manager = OpenSCManager(null, null, ScManagerCreateService);
         if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб.");
         IntPtr service = IntPtr.Zero;
-        IntPtr passwordPtr = IntPtr.Zero;
         try
         {
-            passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
             service = CreateService(manager, ServiceName, ServiceDisplayName,
                 ServiceAllAccess, ServiceWin32OwnProcess, ServiceAutoStart, ServiceErrorNormal,
                 $"\"{serviceExe}\"", null, IntPtr.Zero, null, account, passwordPtr);
             if (service == IntPtr.Zero)
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу. Проверьте учётную запись и право «Вход в качестве службы».");
+            Run("sc.exe", $"sidtype {ServiceName} unrestricted");
+            var serviceSid = ResolveAccountSid(ServiceAccount);
+            RunAcl(dataRoot, serviceSid, "(OI)(CI)M");
+            RunAcl(programRoot, serviceSid, "(OI)(CI)RX");
 
             Run("netsh.exe", $"advfirewall firewall add rule name=\"Medialog Signing Service HTTPS\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=domain,private");
             if (!StartService(service, 0, IntPtr.Zero))
@@ -124,13 +113,12 @@ internal static class ServerInstaller
                 {
                     2 or 3 => "Windows не нашла исполняемый файл службы или один из необходимых файлов.",
                     5 => "Отказано в доступе. Проверьте разрешения на папку установки и доступ служебной учётной записи к файлам.",
-                    1069 => "Windows не смогла выполнить вход под указанной учётной записью. Проверьте пароль и наличие права «Вход в качестве службы» (SeServiceLogonRight). Локальная или доменная политика безопасности может запрещать этот вход.",
                     1053 => "Служба не ответила на запрос запуска вовремя. Проверьте журнал Application и журнал Medialog Signing Service.",
                     193 => "Неверный формат EXE или несовпадение архитектуры приложения и Windows.",
                     _ => "Откройте Просмотр событий → Журналы Windows → Система и Application. Найдите события Service Control Manager и .NET Runtime на момент запуска."
                 };
                 throw new InvalidOperationException(
-                    $"Служба зарегистрирована, но не запустилась. Код Windows: {error} ({new Win32Exception(error).Message}). {details}\n\nИмя службы: {ServiceName}\nУчётная запись: {account}\nИсполняемый файл: {serviceExe}");
+                    $"Служба зарегистрирована, но не запустилась. Код Windows: {error} ({new Win32Exception(error).Message}). {details}\n\nИмя службы: {ServiceName}\nУчётная запись: {ServiceAccount}\nИсполняемый файл: {serviceExe}");
             }
         }
         catch
@@ -140,10 +128,8 @@ internal static class ServerInstaller
         }
         finally
         {
-            if (passwordPtr != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(passwordPtr);
             if (service != IntPtr.Zero) CloseServiceHandle(service);
             CloseServiceHandle(manager);
-            password.Dispose();
         }
     }
 
@@ -160,7 +146,7 @@ internal static class ServerInstaller
         catch (IdentityNotMappedException ex)
         {
             throw new InvalidOperationException(
-                $"Windows не нашла учётную запись «{account}». Создайте локального пользователя Windows с таким именем либо укажите существующую учётную запись в формате ИМЯ_КОМПЬЮТЕРА\\пользователь или ДОМЕН\\пользователь. Проверьте имя в оснастке «Локальные пользователи и группы».",
+                $"Windows не удалось разрешить виртуальную учётную запись «{account}». Убедитесь, что служба {ServiceName} уже зарегистрирована и Service SID включён.",
                 ex);
         }
         catch (SystemException ex)
