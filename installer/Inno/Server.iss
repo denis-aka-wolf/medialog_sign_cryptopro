@@ -75,6 +75,10 @@ var
   TempCadesRuntimePath: string;
   TempCadesSdkPath: string;
   ExistingSettingsLoaded: Boolean;
+  CadesSdkLogMemo: TNewMemo;
+  CadesRuntimeLogMemo: TNewMemo;
+  CadesSdkTabButton: TNewButton;
+  CadesRuntimeTabButton: TNewButton;
 
 function InitializeSetup(): Boolean;
 begin
@@ -315,6 +319,104 @@ begin
   Result := True;
 end;
 
+
+function ReadDiagnosticLog(const FileName: String): String;
+var
+  Contents: String;
+begin
+  if not FileExists(FileName) then
+  begin
+    Result := 'Файл журнала ещё не создан:' + #13#10 + FileName;
+    exit;
+  end;
+
+  if not LoadStringFromFile(FileName, Contents) then
+    Result := 'Не удалось прочитать файл журнала:' + #13#10 + FileName
+  else if Contents = '' then
+    Result := '(Файл журнала пуст)' + #13#10 + FileName
+  else
+    Result := Contents;
+end;
+
+procedure SelectCadesSdkLogTab(Sender: TObject);
+begin
+  CadesSdkLogMemo.Visible := True;
+  CadesRuntimeLogMemo.Visible := False;
+  CadesSdkTabButton.Enabled := False;
+  CadesRuntimeTabButton.Enabled := True;
+end;
+
+procedure SelectCadesRuntimeLogTab(Sender: TObject);
+begin
+  CadesSdkLogMemo.Visible := False;
+  CadesRuntimeLogMemo.Visible := True;
+  CadesSdkTabButton.Enabled := True;
+  CadesRuntimeTabButton.Enabled := False;
+end;
+
+procedure ShowCadesInstallLogs;
+var
+  LogForm: TSetupForm;
+  CloseButton: TNewButton;
+  SdkLogPath: String;
+  RuntimeLogPath: String;
+begin
+  SdkLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-sdk-install.log');
+  RuntimeLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-runtime-install.log');
+
+  LogForm := CreateCustomForm;
+  try
+    LogForm.Caption := 'Medialog Sign CryptoPro: журналы диагностики';
+    LogForm.ClientWidth := ScaleX(900);
+    LogForm.ClientHeight := ScaleY(610);
+    LogForm.Position := poScreenCenter;
+    LogForm.BorderStyle := bsSizeable;
+
+    CadesSdkTabButton := TNewButton.Create(LogForm);
+    CadesSdkTabButton.Parent := LogForm;
+    CadesSdkTabButton.SetBounds(ScaleX(12), ScaleY(12), ScaleX(150), ScaleY(30));
+    CadesSdkTabButton.Caption := 'CAdES SDK';
+    CadesSdkTabButton.OnClick := @SelectCadesSdkLogTab;
+
+    CadesRuntimeTabButton := TNewButton.Create(LogForm);
+    CadesRuntimeTabButton.Parent := LogForm;
+    CadesRuntimeTabButton.SetBounds(ScaleX(168), ScaleY(12), ScaleX(170), ScaleY(30));
+    CadesRuntimeTabButton.Caption := 'CAdES Runtime';
+    CadesRuntimeTabButton.OnClick := @SelectCadesRuntimeLogTab;
+
+    CadesSdkLogMemo := TNewMemo.Create(LogForm);
+    CadesSdkLogMemo.Parent := LogForm;
+    CadesSdkLogMemo.SetBounds(ScaleX(12), ScaleY(52), LogForm.ClientWidth - ScaleX(24), LogForm.ClientHeight - ScaleY(112));
+    CadesSdkLogMemo.Anchors := [akLeft, akTop, akRight, akBottom];
+    CadesSdkLogMemo.ReadOnly := True;
+    CadesSdkLogMemo.ScrollBars := ssBoth;
+    CadesSdkLogMemo.WordWrap := False;
+    CadesSdkLogMemo.Text := ReadDiagnosticLog(SdkLogPath);
+
+    CadesRuntimeLogMemo := TNewMemo.Create(LogForm);
+    CadesRuntimeLogMemo.Parent := LogForm;
+    CadesRuntimeLogMemo.SetBounds(ScaleX(12), ScaleY(52), LogForm.ClientWidth - ScaleX(24), LogForm.ClientHeight - ScaleY(112));
+    CadesRuntimeLogMemo.Anchors := [akLeft, akTop, akRight, akBottom];
+    CadesRuntimeLogMemo.ReadOnly := True;
+    CadesRuntimeLogMemo.ScrollBars := ssBoth;
+    CadesRuntimeLogMemo.WordWrap := False;
+    CadesRuntimeLogMemo.Text := ReadDiagnosticLog(RuntimeLogPath);
+    CadesRuntimeLogMemo.Visible := False;
+
+    CloseButton := TNewButton.Create(LogForm);
+    CloseButton.Parent := LogForm;
+    CloseButton.SetBounds(LogForm.ClientWidth - ScaleX(112), LogForm.ClientHeight - ScaleY(48), ScaleX(100), ScaleY(30));
+    CloseButton.Anchors := [akRight, akBottom];
+    CloseButton.Caption := 'Закрыть';
+    CloseButton.ModalResult := mrOk;
+
+    SelectCadesSdkLogTab(nil);
+    LogForm.ShowModal;
+  finally
+    LogForm.Free;
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
@@ -329,6 +431,7 @@ begin
   { Install/validate CryptoPro prerequisites before stopping or changing an existing service. }
   if not EnsureCryptoProRuntime(NeedsRestart, FailureMessage) then
   begin
+    ShowCadesInstallLogs;
     Result := FailureMessage + ' Существующая служба не была остановлена.';
     exit;
   end;
