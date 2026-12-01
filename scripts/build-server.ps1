@@ -88,8 +88,6 @@ try {
         '-p:UseAppHost=true'
     )
 
-    $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
-
     Write-Host '[3/4] Building Native Bridge against shared CAdES SDK 2.0.15273...' -ForegroundColor Cyan
     $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
     $buildRoot = Join-Path $NativeWorkRoot 'build'
@@ -138,7 +136,7 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
   and permissions to the configured %ProgramData%\Medialog\SigningService directories.
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
-The bundle contains one Native Bridge build linked against the shared CAdES SDK. The Bridge uses the installed CryptoPro CSP and CAdES Runtime at execution time. The installer validates it before stopping or replacing an existing service.
+The bundle contains one Native Bridge build linked against the shared CAdES SDK. The Bridge uses the installed CryptoPro CSP and CAdES Runtime at execution time. The installer preflights it before stopping or replacing an existing service.
 
 CryptoPro CSP is a machine-level licensed prerequisite and is not included in the application bundle.
 The Server Setup installer separately packages cades-x64.msi and installs the CAdES C API Runtime
