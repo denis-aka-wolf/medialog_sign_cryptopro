@@ -693,6 +693,11 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     var bridgeRuntimeReady =
         bridgeStatus?["cadesDllLoaded"]?.GetValue<bool>() == true &&
         (bridgeStatus?["cryptoProProviderCount"]?.GetValue<int>() ?? 0) > 0;
+    var expectedBridgeStore = signerStoreLocationName + @"\MY";
+    var bridgeStoreMatchesIdentity = string.Equals(
+        bridgeStatus?["certificateStore"]?.GetValue<string>(),
+        expectedBridgeStore,
+        StringComparison.OrdinalIgnoreCase);
     if (bridgeStatus is not null && !bridgeRuntimeReady)
         bridgeErrorType = "BridgeRuntimeNotReady";
 
@@ -736,13 +741,14 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
 
     return Results.Ok(new
     {
-        status = bridgeRuntimeReady && signerStoreReadable ? "ok" : "degraded",
+        status = bridgeRuntimeReady && signerStoreReadable && bridgeStoreMatchesIdentity ? "ok" : "degraded",
         service = "running",
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
         processIdentitySid = identitySid,
         identityType,
         signerCertificateStoreLocation = signerStoreLocationName,
+        bridgeStoreMatchesIdentity,
         userName = Environment.UserName,
         userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         userProfileDirectoryExists = Directory.Exists(
