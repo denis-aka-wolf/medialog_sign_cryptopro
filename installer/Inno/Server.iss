@@ -50,6 +50,7 @@ Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recurses
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#ServerPayloadDir}\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#InstallerOutputDir}\Server\Runtime\cades-x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
 Name: "{app}\tools"
@@ -68,6 +69,7 @@ var
   ServiceAccountPage: TInputQueryWizardPage;
   TempHelperPath: string;
   TempBridgePath: string;
+  TempCadesRuntimePath: string;
   ExistingSettingsLoaded: Boolean;
 
 function InitializeSetup(): Boolean;
@@ -99,8 +101,10 @@ begin
 
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
   ExtractTemporaryFile('cryptopro_native_bridge.exe');
+  ExtractTemporaryFile('cades-x64.msi');
   TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
   TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
+  TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
   ExistingSettingsLoaded := False;
 end;
 
@@ -177,31 +181,87 @@ begin
   end;
 end;
 
+function EnsureCryptoProRuntime(var NeedsRestart: Boolean; var FailureMessage: String): Boolean;
+var
+  ResultCode: Integer;
+  RuntimeLogPath: String;
+  MsiExecPath: String;
+begin
+  Result := False;
+  FailureMessage := '';
+
+  if not FileExists(TempHelperPath) or not FileExists(TempBridgePath) or
+     not FileExists(TempCadesRuntimePath) then
+  begin
+    FailureMessage := 'Не удалось подготовить файлы предварительной проверки или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
+    exit;
+  end;
+
+  { First probe: do not run MSI when the required runtime is already healthy. }
+  if Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+  begin
+    Log('CryptoPro preflight passed. CAdES Runtime installation is not required.');
+    Result := True;
+    exit;
+  end;
+
+  { Install the bundled official x64 CAdES C API Runtime, then repeat the Bridge check. }
+  RuntimeLogPath := ExpandConstant('{commonappdata}\Medialog\SigningService\logs\cades-runtime-install.log');
+  ForceDirectories(ExtractFileDir(RuntimeLogPath));
+  MsiExecPath := ExpandConstant('{sys}\msiexec.exe');
+  Log('CryptoPro preflight failed. Installing bundled cades-x64.msi silently.');
+  if not Exec(MsiExecPath,
+      '/i "' + TempCadesRuntimePath + '" /qn /norestart /L*v "' + RuntimeLogPath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    FailureMessage := 'Не удалось запустить Windows Installer для установки CAdES Runtime. Журнал: ' + RuntimeLogPath;
+    exit;
+  end;
+
+  { 0 = success, 3010 = success/reboot required, 1638 = another version is installed.
+    For 1638, the final Bridge probe decides whether the installed version is usable. }
+  if (ResultCode <> 0) and (ResultCode <> 3010) and (ResultCode <> 1638) then
+  begin
+    FailureMessage := 'Не удалось установить CAdES Runtime (cades-x64.msi). Код Windows Installer: ' +
+      IntToStr(ResultCode) + '. Журнал: ' + RuntimeLogPath;
+    exit;
+  end;
+  if ResultCode = 3010 then
+    NeedsRestart := True;
+
+  Log('CAdES Runtime MSI finished with code ' + IntToStr(ResultCode) + '. Re-running CryptoPro preflight.');
+  if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    FailureMessage := 'CAdES Runtime установлен, но не удалось повторно запустить Native Bridge. Проверьте CryptoPro CSP x64 и журнал установки: ' + RuntimeLogPath;
+    exit;
+  end;
+  if ResultCode <> 0 then
+  begin
+    FailureMessage := 'CAdES Runtime установлен, но повторная проверка CryptoPro не пройдена. Убедитесь, что CryptoPro CSP x64 установлен и настроен. Журнал CAdES Runtime: ' + RuntimeLogPath;
+    exit;
+  end;
+
+  Log('CryptoPro preflight passed after CAdES Runtime installation.');
+  Result := True;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
   HelperPath: string;
   ScPath: string;
+  FailureMessage: String;
 begin
   Result := '';
   HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
   ScPath := ExpandConstant('{sys}\sc.exe');
 
-  { Validate CryptoPro dependencies before stopping or changing an existing service. }
-  if not FileExists(TempHelperPath) or not FileExists(TempBridgePath) then
+  { Install/validate CryptoPro prerequisites before stopping or changing an existing service. }
+  if not EnsureCryptoProRuntime(NeedsRestart, FailureMessage) then
   begin
-    Result := 'Не удалось подготовить предварительную проверку CryptoPro. Установка остановлена, существующая служба не изменена.';
-    exit;
-  end;
-  if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-  begin
-    Result := 'Не удалось запустить предварительную проверку CryptoPro. Установка остановлена, существующая служба не изменена.';
-    exit;
-  end;
-  if ResultCode <> 0 then
-  begin
-    Result := 'Проверка CryptoPro CSP / CAdES Runtime не пройдена. Установите недостающие x64-компоненты и повторите установку. Существующая служба не была остановлена.';
+    Result := FailureMessage + ' Существующая служба не была остановлена.';
     exit;
   end;
 
