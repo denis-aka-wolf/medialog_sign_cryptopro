@@ -15,7 +15,7 @@ Medialog Sign Client
    | HTTPS + mTLS
    | клиентский сертификат из CurrentUser\MY
    v
-Windows Server: MedialogSigningService
+Windows Server: MedialogSign
    | выбранная service identity и её профиль Windows
    v
 Native Bridge (отдельный процесс)
@@ -85,21 +85,17 @@ Signing Service перечисляет сертификаты CryptoPro в Curre
 
 ### 3.2. Учётная запись службы
 
-Служба регистрируется как MedialogSigningService. Диалог настройки показывает текущую identity при обновлении.
+Служба регистрируется с внутренним именем `MedialogSign` и запускается от встроенной виртуальной учётной записи Windows `NT SERVICE\\MedialogSign`.
 
-Первая установка:
-- если локальная .\MedialogSign уже существует, её можно выбрать и задать пароль;
-- если её нет, можно создать .\MedialogSign и задать пароль;
-- можно указать другую существующую локальную или доменную учётную запись Windows.
+Это специальная service identity, которую Windows предоставляет автоматически. Она не является обычным локальным пользователем, не создаётся через NetUserAdd и не отображается в списке «Локальные пользователи и группы». Пароль не задаётся и не хранится. Для виртуальной учётной записи Windows автоматически обеспечивает право входа в качестве службы, поэтому установщик не назначает `SeServiceLogonRight` вручную.
 
-Обновление:
-- можно сохранить текущую identity. Windows использует ранее сохранённые SCM credentials, новый пароль не запрашивается;
-- можно выбрать другую учётную запись. Для неё требуется пароль;
-- если текущая identity отличается от .\MedialogSign, можно использовать или создать эту локальную запись.
+Установщик включает Service SID типа `UNRESTRICTED`, получает SID `NT SERVICE\\MedialogSign` и назначает ему ACL:
+- Read/Execute для каталога приложения в Program Files;
+- Modify для `%ProgramData%\\Medialog\\SigningService`, включая data, logs и backups.
 
-LocalSystem запрещён политикой продукта. Для новой/изменённой учётной записи helper проверяет credentials, определяет SID, проверяет/назначает право Log on as a service (SeServiceLogonRight) и применяет ACL. Политика Deny log on as a service (SeDenyServiceLogonRight) может запретить запуск даже при наличии разрешающего права. При ошибке входа службы проверьте локальную или доменную политику.
+При обновлении прежняя служба с внутренним именем `MedialogSigningService` останавливается. Установщик регистрирует новую службу `MedialogSign`; старую регистрацию удаляет только после запуска новой службы и успешного HTTPS health check.
 
-Выбирайте identity, в профиле которой реально доступны сертификаты и ключи службы. Создание пользователя MedialogSign само по себе не устанавливает ему CryptoPro, сертификаты и ключевые контейнеры.
+Виртуальная учётная запись имеет собственный контекст Windows. Сертификат подписанта и закрытый ключ должны быть доступны именно этому контексту. Установка CryptoPro CSP, наличие сертификата у администратора или успешный machine-level preflight не доказывают, что служба может открыть private key. После установки обязательно выполните диагностику CryptoPro и реальную тестовую подпись под конечной service identity.
 
 ### 3.3. Что делает установщик
 
@@ -114,7 +110,7 @@ LocalSystem запрещён политикой продукта. Для нов�
 9. Регистрирует/обновляет Windows-службу и правило firewall.
 10. Запускает службу и ждёт HTTPS /api/v1/health.
 
-При отмене выбора учётной записи/ввода пароля helper пытается восстановить запуск ранее зарегистрированной службы. При ошибке настройки изучите установочный журнал и не удаляйте ProgramData до выяснения причины.
+При отмене установки helper пытается восстановить запуск ранее зарегистрированной службы. При ошибке настройки изучите установочный журнал и не удаляйте ProgramData до выяснения причины.
 
 ## 4. Каталоги сервера
 
@@ -165,8 +161,8 @@ Import-Certificate -FilePath .\MedialogRootCA.cer -CertStoreLocation Cert:\Local
 1. Убедиться, что служба существует и запущена:
 
 ~~~powershell
-Get-Service MedialogSigningService
-sc.exe qc MedialogSigningService
+Get-Service MedialogSign
+sc.exe qc MedialogSign
 ~~~
 
 2. Проверить локальный health endpoint:
@@ -364,7 +360,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 - [ ] CAdES Runtime x64 присутствует; Bridge preflight проходит.
 - [ ] Setup выполнен с UAC elevation.
 - [ ] Выбрана и зафиксирована service identity.
-- [ ] SeServiceLogonRight разрешён, deny policy не блокирует вход.
+- [ ] Служба работает под NT SERVICE\\MedialogSign, Service SID включён, ACL Program Files и ProgramData корректны.
 - [ ] Служба запускается после reboot.
 - [ ] Bind IP, DNS/IP SAN, порт и firewall проверены с клиентской сети.
 - [ ] HTTPS health доступен с доверенной клиентской машины.
