@@ -639,7 +639,7 @@ internal static class Program
         var query = RunProcess("sc.exe", $"queryex {ServiceName}");
         var config = RunProcess("sc.exe", $"qc {ServiceName}");
         var serviceAccount = GetServiceAccount() ?? "Служба не зарегистрирована";
-        var accountType = serviceAccount.StartsWith(@"NT SERVICE\\", StringComparison.OrdinalIgnoreCase)
+        var accountType = serviceAccount.StartsWith(@"NT SERVICE\", StringComparison.OrdinalIgnoreCase)
             ? "Virtual Service Account (NT SERVICE)"
             : serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
               serviceAccount.Equals(@"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase) ||
