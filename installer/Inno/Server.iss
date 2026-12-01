@@ -96,11 +96,23 @@ begin
   ServiceAccountPage.Values[0] := '.\MedialogSign';
 
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
-  TempHelperPath := ExpandConstant('{tmp}\Medialog.ServiceProvisioner.exe');
-  SettingsPath := ExpandConstant('{tmp}\Medialog.ServerSetup.ini');
-  ExportParams := '--export-settings --install-root "' + ExpandConstant('{app}') +
+  TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
+  ExistingSettingsLoaded := False;
+end;
+
+procedure LoadExistingSettings;
+var
+  SettingsPath, ExportParams, InstallRoot: string;
+  ResultCode: Integer;
+begin
+  if ExistingSettingsLoaded then
+    exit;
+
+  InstallRoot := ExpandConstant('{app}');
+  SettingsPath := ExpandConstant('{tmp}\\Medialog.ServerSetup.ini');
+  ExportParams := '--export-settings --install-root "' + InstallRoot +
     '" --output "' + SettingsPath + '"';
-  if not Exec(TempHelperPath, ExportParams, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  if not Exec(TempHelperPath, ExportParams, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     RaiseException('Не удалось прочитать существующую конфигурацию сервера.');
   if ResultCode <> 0 then
     RaiseException('Не удалось безопасно прочитать существующую конфигурацию. Установка остановлена, чтобы не перезаписать настройки.');
@@ -110,6 +122,7 @@ begin
     NetworkPage.Values[1] := GetIniString('Network', 'AdvertisedName', NetworkPage.Values[1], SettingsPath);
     NetworkPage.Values[2] := GetIniString('Network', 'Port', NetworkPage.Values[2], SettingsPath);
   end;
+  ExistingSettingsLoaded := True;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
