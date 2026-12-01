@@ -76,8 +76,6 @@ if (-not (Test-Path -LiteralPath $BootstrapProject)) {
 
 $null = New-Item -ItemType Directory -Force -Path $LocalArtifactsRoot
 $null = New-Item -ItemType Directory -Path $StagingRoot
-$null = New-Item -ItemType Directory -Path (Join-Path $StagingRoot 'admin-bootstrap')
-$null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
 
 try {
     Write-Host '[1/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
@@ -100,6 +98,7 @@ try {
         '-p:UseAppHost=true'
     )
 
+    $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
 
     Write-Host '[3/4] Building Native Bridge variants for all supported CryptoPro SDK versions...' -ForegroundColor Cyan
     foreach ($version in $SdkVersions) {
