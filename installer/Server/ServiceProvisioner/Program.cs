@@ -73,7 +73,7 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            try { WriteLog($"ERROR {ex.GetType().Name}: {ex.Message}"); } catch { }
+            try { WriteLog($"ERROR {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex}"); } catch { }
 
             // Inno Setup uses this mode for a silent probe. Never show a modal
             // MessageBox here: the installer must be able to install the runtime
@@ -256,8 +256,10 @@ internal static class Program
         }
         catch (Win32Exception ex)
         {
+            var exists = File.Exists(bridgePath);
             throw new InvalidOperationException(
-                "Не удалось запустить Native Bridge. Проверьте наличие CryptoPro CSP, CAdES Runtime и необходимых системных библиотек x64.", ex);
+                $"Не удалось запустить Native Bridge. Файл существует: {exists}. Путь: {bridgePath}. " +
+                $"Win32 error: {ex.NativeErrorCode} (0x{ex.NativeErrorCode:X8}). {ex.Message}", ex);
         }
         catch (JsonException ex)
         {
