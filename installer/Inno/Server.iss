@@ -347,6 +347,15 @@ begin
       else if ResultCode = 0 then
         Sleep(3000);
     end;
+    if Exec(ScPath, 'query MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+    begin
+      if not Exec(ScPath, 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+        Result := 'Не удалось остановить службу MedialogSign.'
+      else if (ResultCode <> 0) and (ResultCode <> 1062) then
+        Result := 'Не удалось остановить службу MedialogSign. Закройте её вручную и повторите обновление.'
+      else if ResultCode = 0 then
+        Sleep(3000);
+    end;
   end;
 end;
 
@@ -410,6 +419,8 @@ begin
   else
   begin
     ScPath := ExpandConstant('{sys}\sc.exe');
+    Exec(ScPath, 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec(ScPath, 'delete MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec(ScPath, 'stop MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec(ScPath, 'delete MedialogSigningService', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec(ExpandConstant('{sys}\netsh.exe'),
