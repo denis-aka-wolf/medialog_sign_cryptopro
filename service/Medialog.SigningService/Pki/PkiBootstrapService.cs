@@ -53,9 +53,6 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             validity: TimeSpan.FromDays(_options.ServerCertificateValidityDays),
             dnsNames: _options.ServerDnsNames);
 
-        EnsureCertificateInStore(StoreName.Root, root.Certificate);
-        EnsureCertificateInStore(StoreName.CertificateAuthority, issuing.Certificate);
-
         return new PkiInitializationResult(
             root.Certificate, issuing.Certificate, server.Certificate,
             root.Created, issuing.Created, server.Created);
@@ -436,20 +433,6 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         if (!actualNames.SetEquals(expected))
             throw new InvalidOperationException(
                 $"Server certificate SAN does not match SigningService:Pki:ServerDnsNames. Expected [{string.Join(", ", expected)}], found [{string.Join(", ", actualNames)}].");
-    }
-
-    private static void EnsureCertificateInStore(StoreName storeName, X509Certificate2 certificate)
-    {
-        using var trustStore = new X509Store(storeName, StoreLocation.CurrentUser);
-        trustStore.Open(OpenFlags.ReadWrite);
-
-        var exists = trustStore.Certificates
-            .OfType<X509Certificate2>()
-            .Any(item => string.Equals(
-                item.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase));
-
-        if (!exists)
-            trustStore.Add(X509CertificateLoader.LoadCertificate(certificate.RawData));
     }
 
     private CngKey OpenOrCreateKey(string keyName)
