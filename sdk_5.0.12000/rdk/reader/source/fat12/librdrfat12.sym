@@ -1,0 +1,6 @@
+fat12_reader_get_table
+default_reader_get_table
+default_reader_get_group_table
+fat12_reader_get_group_table
+hdimage_reader_get_table
+hsm_reader_get_table

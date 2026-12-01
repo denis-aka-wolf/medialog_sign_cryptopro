@@ -1,0 +1,3 @@
+out=MSCA
+CSP_EXTRA_LIBS=-lenroll
+include ../../examples.unix.mk

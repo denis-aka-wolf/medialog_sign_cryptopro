@@ -1,0 +1,182 @@
+// Microsoft Visual C++ generated resource script.
+//
+#include "hvisdef_rc.h"
+
+#define APSTUDIO_READONLY_SYMBOLS
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 2 resource.
+//
+#include "afxres.h"
+
+/////////////////////////////////////////////////////////////////////////////
+#undef APSTUDIO_READONLY_SYMBOLS
+
+/////////////////////////////////////////////////////////////////////////////
+// Russian (Russia) resources
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_RUS)
+LANGUAGE LANG_RUSSIAN, SUBLANG_DEFAULT
+#pragma code_page(1251)
+
+#ifdef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// TEXTINCLUDE
+//
+
+1 TEXTINCLUDE 
+BEGIN
+    "hvisdef_rc.h\0"
+END
+
+2 TEXTINCLUDE 
+BEGIN
+    "#include ""afxres.h""\r\n"
+    "\0"
+END
+
+3 TEXTINCLUDE 
+BEGIN
+    "\r\n"
+    "\0"
+END
+
+#endif    // APSTUDIO_INVOKED
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// Icon
+//
+
+// Icon with lowest ID value placed first to ensure application icon
+// remains consistent on all systems.
+IDI_HVDEF               ICON                    "hvisdef.ico"
+
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// String Table
+//
+
+STRINGTABLE
+BEGIN
+    IDS_HVDEF_NAME          "Визуализатор подписи"
+    IDS_HVDEF_DETAIL_NAME   "Визуализатор подписи, отображающий форматы КриптоПро"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TIME_SEC_1          "секунда"
+    IDS_TIME_x1             "секунда"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TIME_x2_4           "секунды"
+    IDS_TIME_x5_9           "секунд"
+    IDS_CERTIFICATE         "Подписать данные сертификата?"
+    IDS_SUBJECT             "Субъект:"
+    IDS_ISSUER              "Издатель:"
+    IDS_HASH_UNKNOWN        "Подписать неизвестные данные?"
+    IDS_HASH_LENGTH         "Длина в байтах"
+    IDS_UNKNOWN_HASH_VALUE  "Значение"
+    IDS_UNKNOWN_DATA        "Подписать данные неизвестного формата?"
+    IDS_VALID_FROM          "Действителен с:"
+    IDS_WRAPPED_DATA        "Запрос на подпись вложенного документа:"
+    IDS_INTERNAL_CP_TEST    "Проверка функциональности подписи."
+    IDS_UNKNOWN_WRAPPED_DATA 
+                            "Подписать вложенные данные неизвестного формата?"
+    IDS_VALID_TO            "Действителен до:"
+    IDS_SERIAL_NUMBER       "Серийный номер:"
+    IDS_REQUEST_CERT        "Подписать запрос на сертификат?"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_WRAPPED_CERTIFICATE "Подписать вложенные данные сертификата?"
+    IDS_WRAPPED_REQUEST_CERT "Подписать вложенный запрос на сертификат?"
+    IDS_THIS_UPDATE         "Текущее обновление:"
+    IDS_NEXT_UPDATE         "Следующее обновление:"
+    IDS_REV_NUMBERS         "Номера отозванных сертификатов:"
+    IDS_AUTHENTICATION      "Аутентификация на сервере"
+    IDS_SAN                 "Альтернативные имена субъекта:"
+    IDS_IAN                 "Альтернативные имена издателя:"
+END
+
+#endif    // Russian (Russia) resources
+/////////////////////////////////////////////////////////////////////////////
+
+
+/////////////////////////////////////////////////////////////////////////////
+// English (United States) resources
+
+#if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+#pragma code_page(1252)
+
+/////////////////////////////////////////////////////////////////////////////
+//
+// String Table
+//
+
+STRINGTABLE
+BEGIN
+    IDS_HVDEF_NAME          "Default sign visualizer"
+    IDS_HVDEF_DETAIL_NAME   "Default sign visualizer that display's CryptoPro formats"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TIME_SEC_1          "second"
+    IDS_TIME_x1             "seconds"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_TIME_x2_4           "seconds"
+    IDS_TIME_x5_9           "seconds"
+    IDS_CERTIFICATE         "Sign data of certificate?"
+    IDS_SUBJECT             "Subject:"
+    IDS_ISSUER              "Issuer:"
+    IDS_HASH_UNKNOWN        "Sign unknown data?"
+    IDS_HASH_LENGTH         "Length in bytes"
+    IDS_UNKNOWN_HASH_VALUE  "Value"
+    IDS_UNKNOWN_DATA        "Sign data of unknown format?"
+    IDS_VALID_FROM          "Valid from:"
+    IDS_WRAPPED_DATA        "Signing wrapped document:"
+    IDS_INTERNAL_CP_TEST    "Verify signature functionality."
+    IDS_UNKNOWN_WRAPPED_DATA "Sign wrapped data of unknown format?"
+    IDS_VALID_TO            "Valid to:"
+    IDS_SERIAL_NUMBER       "Serial number:"
+    IDS_REQUEST_CERT        "Sign a certificate request?"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_WRAPPED_CERTIFICATE "Sign wrapped data of certificate?"
+    IDS_WRAPPED_REQUEST_CERT "Sign a wrapped certificate request?"
+    IDS_THIS_UPDATE         "This update:"
+    IDS_NEXT_UPDATE         "Next update:"
+    IDS_REV_NUMBERS         "Revoked certificate numbers:"
+    IDS_AUTHENTICATION      "Mutual authentication on the server"
+    IDS_SAN                 "Subject alternative names:"
+    IDS_IAN                 "Issuer alternative names:"
+END
+
+#endif    // English (United States) resources
+/////////////////////////////////////////////////////////////////////////////
+
+
+
+#ifndef APSTUDIO_INVOKED
+/////////////////////////////////////////////////////////////////////////////
+//
+// Generated from the TEXTINCLUDE 3 resource.
+//
+
+
+/////////////////////////////////////////////////////////////////////////////
+#endif    // not APSTUDIO_INVOKED
+

@@ -1,0 +1,2 @@
+out=DecryptKey
+include ../../examples.unix.mk

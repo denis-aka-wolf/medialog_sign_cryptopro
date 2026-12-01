@@ -1,0 +1,247 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{fd4764ed-5857-490b-8a1b-948162f550d6}</UniqueIdentifier>
+      <Extensions>h;hpp;hxx;hm;inl</Extensions>
+    </Filter>
+    <Filter Include="Header Files\Reader.h">
+      <UniqueIdentifier>{9c3bd5fe-45c2-4320-b4fc-8987ca7123c6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Reader.kit">
+      <UniqueIdentifier>{d2979b3d-3174-4e15-bd28-d6bdcc622518}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{90610460-d3be-473a-84b9-ad707a9b3870}</UniqueIdentifier>
+      <Extensions>cpp;c;cxx;rc;def;r;odl;idl;hpj;bat</Extensions>
+    </Filter>
+    <Filter Include="Source Files\file">
+      <UniqueIdentifier>{036e60b3-9350-4e17-bfe9-8a5b552f6c58}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\info">
+      <UniqueIdentifier>{387d79b0-ba0a-4eb9-b76b-71c391b92af3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\other">
+      <UniqueIdentifier>{dea830f2-2351-4d29-81e5-1e5fabe10412}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Context">
+      <UniqueIdentifier>{6d906d9d-975c-40fd-a89f-09b29777f5f9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Folder">
+      <UniqueIdentifier>{588ebe4c-992a-481c-aecf-361bd5b81cc0}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\HDImage">
+      <UniqueIdentifier>{acb93b36-8a75-445a-ae61-2ba9b6c1836a}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\EHDImage">
+      <UniqueIdentifier>{d9e76c3e-ff79-48da-b379-231c33eb16f9}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Group">
+      <UniqueIdentifier>{dda3067c-6bc0-4965-a50a-ec6872ad4fa8}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{01b39f61-f659-436d-a9e6-dcdd8b61b75a}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\fat12inf.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\fat12int.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\fat12prj.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\hdimginf.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\fat12.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\hdimage.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\std_decl.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\sup_syse.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\support.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\gen_prj.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\reader.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\sup_sys.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\rdr_indie.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\flash_group.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\os_specific.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\f12acall.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12istat.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Win32\fat12dll.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\fat12prj.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\version.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kchs.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kcls.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12klen.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kopen.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kread.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kunl.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12kwri.c">
+      <Filter>Source Files\file</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12iflag.c">
+      <Filter>Source Files\info</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12iinst.c">
+      <Filter>Source Files\info</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12iname.c">
+      <Filter>Source Files\info</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12inick.c">
+      <Filter>Source Files\info</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12uget.c">
+      <Filter>Source Files\info</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12tvol.c">
+      <Filter>Source Files\other</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12uform.c">
+      <Filter>Source Files\other</Filter>
+    </ClCompile>
+    <ClCompile Include="..\fat12.c">
+      <Filter>Source Files\other</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12cdup.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12cfree.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12con.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dcon.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12lout.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12rreg.c">
+      <Filter>Source Files\Context</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dccl.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dcl.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dclr.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dcnxt.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dcop.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12dopen.c">
+      <Filter>Source Files\Folder</Filter>
+    </ClCompile>
+    <ClCompile Include="..\hdidef.c">
+      <Filter>Source Files\HDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\hdids.c">
+      <Filter>Source Files\HDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\hdiflag.c">
+      <Filter>Source Files\HDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\hdis.c">
+      <Filter>Source Files\HDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\hdreg.c">
+      <Filter>Source Files\HDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ehdids.c">
+      <Filter>Source Files\EHDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ehdiflag.c">
+      <Filter>Source Files\EHDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ehdis.c">
+      <Filter>Source Files\EHDImage</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12grpc.c">
+      <Filter>Source Files\Group</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12grpn.c">
+      <Filter>Source Files\Group</Filter>
+    </ClCompile>
+    <ClCompile Include="..\f12grpo.c">
+      <Filter>Source Files\Group</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\Win32\fat12.ico">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="..\Win32\hdimage.ico">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="..\Win32\hsm.ico">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="fat12.proj" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\Win32\fat12_rc.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.Win32.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.x64.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+</Project>

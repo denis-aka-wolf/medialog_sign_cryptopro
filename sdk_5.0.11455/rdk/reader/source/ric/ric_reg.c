@@ -1,0 +1,40 @@
+/*
+ * Copyright(C) 2000 Проект ИОК
+ *
+ * Этот файл содержит информацию, являющуюся
+ * собственностью компании Крипто Про.
+ *
+ * Любая часть этого файла не может быть скопирована,
+ * исправлена, переведена на другие языки,
+ * локализована или модифицирована любым способом,
+ * откомпилирована, передана по сети с или на
+ * любую компьютерную систему без предварительного
+ * заключения соглашения с компанией Крипто Про.
+ */
+
+#include "ric_prj.h"
+
+DWORD ric_register( 
+    TSupSysContext *context, 
+    TSupSysInfo *info )
+{
+    TRICContext *ctx;
+    TSupSysInfoRegister *inf = (TSupSysInfoRegister*)info;
+    SUPSYS_PRE_INFO( info, TSupSysInfoRegister );
+
+    UNUSED( context );
+    ctx = calloc(1, sizeof(TRICContext));
+    if( ctx == NULL )
+	return (DWORD)NTE_NO_MEMORY;
+    ctx->unique_length = RIC_UNIQUE_LENGTH;
+    ctx->unique_form = ric_unique_form;
+    ctx->change_pin = ric_change_pin;
+    ctx->block_len_read = RIC_BLOCK_READ;
+    ctx->block_len_write = RIC_BLOCK_WRITE;
+    ctx->class_tag = 0x2;
+    inf->context = ctx;
+    ctx->card_type = CardType_RIC;
+    support_load_library();
+    return ERROR_SUCCESS;
+}
+/* end of file: $Id: ric_reg.c 159171 2017-06-27 08:39:17Z sagafyin $ */

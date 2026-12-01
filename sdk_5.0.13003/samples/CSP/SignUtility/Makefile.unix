@@ -1,0 +1,2 @@
+out=SignUtility
+include ../../examples.unix.mk

@@ -1,0 +1,38 @@
+# vim:set sw=4 ts=8 fileencoding=cp1251::Кодировка:WINDOWS-1251[АБЁЪЯабёъя]
+#
+# Copyright(C) 2013 Проект ИОК
+#
+# Этот файл содержит информацию, являющуюся
+# собственностью компании Крипто Про.
+#
+# Любая часть этого файла не может быть скопирована,
+# исправлена, переведена на другие языки,
+# локализована или модифицирована любым способом,
+# откомпилирована, передана по сети с или на
+# любую компьютерную систему без предварительного
+# заключения соглашения с компанией Крипто Про.
+#
+# Программный код, содержащийся в этом файле, предназначен
+# исключительно для целей обучения и не может быть использован
+# для защиты информации.
+#
+# Компания Крипто-Про не несет никакой
+# ответственности за функционирование этого кода.
+#
+
+obj-m := drtktls_srv.o
+drtktls_srv-objs := drtktls_srv_linuxk.o WSKernelPart.o
+EXTRA_CFLAGS:= @CSP_EXTRA_KERNEL_FLAGS@
+
+ifeq ($(VERSION),2)
+ifneq ($(PATCHLEVEL), 6)
+EXTRA_CFLAGS += $(CFLAGS_MODULE)
+O_TARGET := drtktls_srv.ko
+obj-m := $(O_TARGET)
+export-objs := drtktls_srv_linuxk.o WSKernelPart.o
+include $(TOPDIR)/Rules.make
+
+drtktls_srv.ko: $(drtktls_srv-objs)
+	$(LD) -r -o $@ $(drtktls_srv-objs)
+endif
+endif

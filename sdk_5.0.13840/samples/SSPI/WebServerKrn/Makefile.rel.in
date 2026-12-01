@@ -1,0 +1,42 @@
+NO_PIE=$(shell $(CC) -v 2>&1|grep -q pie && echo "-no-pie")
+CFLAGS=-g $(ARCH_FLAGS) $(add_CPPFLAGS) $(NO_PIE) -I@prefix@/include/cpcsp -I@prefix@/include -I@prefix@/include/interfaces -I@prefix@ -I@prefix@/include/asn1c/rtsrc -DLINUX -DUNIX -DSIZEOF_VOID_P=$(SIZEOF_VOID_P) 
+KDIR=$(shell test -z "$(kernel_source)" && for BUILDDIR in /lib/modules/`uname -r`/build /usr/src/linux-`uname -r` /usr/src/linux-headers-`uname -r` /usr/src/kernels/`uname -r`;do test -d $$BUILDDIR || test -h $$BUILDDIR && echo $$BUILDDIR && break;done || test -d "$(kernel_source)" || test -h $(kernel_source) && echo "$(kernel_source)")
+KMAJ=$(shell uname -r|cut -d. -f1)
+ifeq ($(KMAJ),2)
+SD=SUBDIRS
+MD=modules
+else
+SD=M
+MD="KBUILD_EXTRA_SYMBOLS=$(MODVERSFILE)"
+endif
+
+CFLAGS_MODULE=$(CFLAGS) -DCSP_LITE -DKSP_LITE -DCSP_DRIVER -DMODULE
+
+all: drtktls_srv.ko WebServerKrn WebServerKrnEmul
+
+WebServerKrn: WebServerKrn.c WSUserIoctl.c WSMemSTDC.c $(CSP_LIB)/libcpcdrv_emul.a
+
+	$(CC) $(CFLAGS) -g -DSIZEOF_VOID_P=$(SIZEOF_VOID_P) -o $@ $^ -L$(CSP_LIB) $(CSP_EXTRA_LIBS) -lcapi10 @PTHREAD_LIBS@ -lssp -lcapi20 -lrdrsup
+
+@SEPCPC_TRUE@SSP_LIB=$(CSP_LIB)/libsspdrv_user.a 
+@SEPCPC_FALSE@SSP_LIB=$(CSP_LIB)/libsspdrv.a 
+WebServerKrnEmul: WebServerKrn.c WSMemSTDC.c WSKernelPartEmul.o $(SSP_LIB) $(CSP_LIB)/libcpcdrv_emul.a
+	$(CC) $(CFLAGS) -g -DKRN_EMUL -DSIZEOF_VOID_P=$(SIZEOF_VOID_P) -o $@ $^ -L$(CSP_LIB) $(CSP_EXTRA_LIBS) -lcapi10 @PTHREAD_LIBS@ -lssp -lcapi20 -lrdrsup
+
+WSKernelPartEmul.o: WSKernelPart.c
+	$(CC) $(CFLAGS) $(add_CPPFLAGS) -g -c -DKRN_EMUL -DCSP_LITE -DCSP_DRIVER -DEMUL_DRIVER -DKSP_LITE -DSIZEOF_VOID_P=$(SIZEOF_VOID_P) -o $@ $^
+
+WSKernelPart.o: WSKernelPart.c
+	$(CC) $(CFLAGS) $(add_CPPFLAGS) -g -c -DCSP_LITE -DKSP_LITE -DCSP_DRIVER -DSIZEOF_VOID_P=$(SIZEOF_VOID_P) -o $@ $^
+
+
+drtktls_srv.ko: drtktls_srv_linuxk.c WSKernelPart.c Module.symvers
+	ln -sf Makefile.linux Makefile
+	if test -z "$(KDIR)";then echo "No suitable kernel found";exit 1;fi
+	$(MAKE) -C $(KDIR) $(SD)=$(shell pwd) $(MD) CFLAGS_MODULE="$(CFLAGS_MODULE)" || exit 1
+	rm Makefile 
+Module.symvers:
+	cp $(MODVERSFILE) Module.symvers
+clean:
+	rm -f *.o *.ko WebServerKrn Makefile Module.symvers
+
