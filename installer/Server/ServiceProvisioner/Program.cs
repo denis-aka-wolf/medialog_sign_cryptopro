@@ -26,6 +26,21 @@ internal static class Program
         try
         {
             options = Parse(args);
+
+            // The preflight is intentionally silent because Inno Setup invokes it
+            // automatically, potentially more than once. All interactive/helper
+            // modes warn when launched without an elevated administrator token.
+            if (!options.ContainsKey("preflight") && !IsAdministrator())
+            {
+                MessageBox.Show(
+                    "Помощник Medialog Sign запущен без прав администратора. " +
+                    "Для установки, обновления, удаления и управления Windows-службой " +
+                    "необходимо закрыть программу и запустить её от имени администратора.",
+                    "Medialog Sign: требуются права администратора",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+
             if (options.ContainsKey("stop")) { StopService(); return 0; }
             if (options.ContainsKey("uninstall"))
             {
@@ -772,10 +787,15 @@ internal static class Program
             "Medialog Sign: диагностика", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
-    private static void EnsureAdministrator()
+    private static bool IsAdministrator()
     {
         using var identity = WindowsIdentity.GetCurrent();
-        if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+        return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+    }
+
+    private static void EnsureAdministrator()
+    {
+        if (!IsAdministrator())
             throw new UnauthorizedAccessException("Для установки серверной службы нужны права администратора.");
     }
 
