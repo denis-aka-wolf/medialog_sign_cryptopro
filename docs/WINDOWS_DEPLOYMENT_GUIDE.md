@@ -189,7 +189,82 @@ Invoke-WebRequest 'https://localhost:8443/api/v1/health'
 
 Установщик считает установку завершённой после ответа health endpoint. Health подтверждает запуск ASP.NET Core и доступность HTTPS, но не доказывает доступ к закрытому ключу или готовность CAdES-подписания.
 
-## 7. Подготовка клиентской рабочей станции
+## 7. Первоначальная регистрация администратора
+
+После первого запуска сервера нужно создать первую запись администратора в SQLite registry. Для этого в составе серверной папки опубликована отдельная утилита:
+
+**%ProgramFiles%\Medialog\SigningService\admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe**
+
+Bootstrap выполняется локально на сервере и не является удалённым HTTP endpoint. Он разрешён только пока таблица Clients пуста. Закрытый ключ администратора создаётся на его рабочей станции, а на сервер передаётся только CSR.
+
+### 7.1. Создание CSR на компьютере администратора
+
+На компьютере и под тем Windows-пользователем, который будет запускать Medialog Sign, выполните из копии репозитория:
+
+~~~powershell
+.\scripts\create-admin-csr.ps1 -OutputDirectory C:\MedialogAdminEnrollment
+~~~
+
+Сценарий создаёт неэкспортируемый RSA 3072 private key в CNG текущего пользователя и файлы:
+- medialog-admin.csr — публичный PKCS#10 CSR;
+- medialog-admin.inf — параметры запроса.
+
+Передайте на сервер только medialog-admin.csr по защищённому каналу. Не копируйте закрытый ключ и не экспортируйте его в PFX.
+
+### 7.2. Выпуск сертификата на сервере
+
+Утилита должна запускаться от имени той же Windows identity, которой принадлежит закрытый ключ Medialog Issuing CA и доступна база SQLite. Обычно это выбранная service identity. Если служба работает под .\MedialogSign, откройте PowerShell под этой учётной записью; не запускайте bootstrap от имени произвольного администратора, у которого нет CA private key.
+
+Пример команды из PowerShell, запущенного под нужной service identity:
+
+~~~powershell
+$root = "$env:ProgramFiles\Medialog\SigningService"
+$bootstrap = Join-Path $root 'admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe'
+$config = Join-Path $root 'appsettings.json'
+& $bootstrap --config $config --csr 'C:\MedialogAdminEnrollment\medialog-admin.csr' --display-name 'Medialog Signing Administrator' --certificate-out 'C:\MedialogAdminEnrollment\medialog-admin.cer' --issuing-ca-out 'C:\MedialogAdminEnrollment\medialog-issuing-ca.cer' --root-ca-out 'C:\MedialogAdminEnrollment\medialog-root-ca.cer'
+if ($LASTEXITCODE -ne 0) { throw "Admin bootstrap failed: $LASTEXITCODE" }
+~~~
+
+Bootstrap инициализирует/проверяет PKI, выпускает клиентский сертификат для переданного CSR и атомарно регистрирует первую запись с ролью Admin. На выходе создаются публичные DER сертификаты:
+- medialog-admin.cer;
+- medialog-issuing-ca.cer;
+- medialog-root-ca.cer.
+
+Утилита выводит ClientId и thumbprint. Сохраните эти значения в защищённой административной документации. Если в Clients уже есть хотя бы одна запись, bootstrap откажет; не очищайте registry ради повторного создания администратора.
+
+Скопируйте три публичных .cer файла обратно на компьютер администратора по доверенному каналу. Закрытый ключ администратора остаётся на компьютере, где создавался CSR.
+
+### 7.3. Установка доверия и принятие сертификата администратора
+
+На компьютере администратора сначала проверьте Subject, срок и fingerprint Root CA:
+
+~~~powershell
+certutil.exe -dump C:\MedialogAdminEnrollment\medialog-root-ca.cer
+~~~
+
+Сверьте отпечаток с независимым значением, переданным администратором сервера по отдельному доверенному каналу. Только после этого установите цепочку и примите клиентский сертификат:
+
+~~~powershell
+certutil.exe -user -addstore Root C:\MedialogAdminEnrollment\medialog-root-ca.cer
+certutil.exe -user -addstore CA C:\MedialogAdminEnrollment\medialog-issuing-ca.cer
+certreq.exe -accept -user C:\MedialogAdminEnrollment\medialog-admin.cer
+~~~
+
+Команда certreq -accept связывает выданный сертификат с ранее созданным неэкспортируемым private key в профиле текущего пользователя.
+
+Проверьте сертификат:
+
+~~~powershell
+Get-ChildItem Cert:\CurrentUser\My |
+  Where-Object Thumbprint -eq '<THUMBPRINT_FROM_BOOTSTRAP>' |
+  Format-List Subject, Thumbprint, NotBefore, NotAfter, HasPrivateKey
+~~~
+
+Он должен находиться в CurrentUser\MY, иметь доступный private key, EKU clientAuth и быть активен в серверном registry с ролью Admin. После этого администратор может выбрать его в Medialog Sign и обращаться к административному API по mTLS.
+
+Подробная первичная процедура и её ограничения: [README AdminBootstrap](../service/Medialog.SigningService.AdminBootstrap/README.md).
+
+## 8. Подготовка клиентской рабочей станции
 
 ### 7.1. Требования
 
@@ -249,7 +324,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 
 Административные API требуют клиентского сертификата, зарегистрированного с ролью Admin. Обычному клиенту выдавайте минимально необходимые роли.
 
-## 8. Обновление и удаление
+## 9. Обновление и удаление
 
 ### Сервер
 
@@ -269,7 +344,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 
 Обычное удаление сохраняет пользовательские настройки. Полная очистка удаляет только каталог настроек приложения в профиле текущего пользователя. Сертификаты Windows и ключи не удаляются.
 
-## 9. Журналы
+## 10. Журналы
 
 - Inno Setup ведёт setup/uninstall logs.
 - ServiceProvisioner пишет %ProgramData%\Medialog\SigningService\logs\installer.log.
@@ -279,7 +354,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 
 Перед передачей журналов проверьте их на invitation tokens, идентификаторы клиентов, персональные данные, пути и сведения о сертификатах. Пароли, PIN и private key material не должны попадать в логи.
 
-## 10. Приёмочный чек-лист
+## 11. Приёмочный чек-лист
 
 ### Сервер
 - [ ] CryptoPro CSP x64, лицензия и provider проверены.
@@ -306,7 +381,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 - [ ] Health и разрешённая API операция успешны.
 - [ ] Обычное удаление сохраняет настройки, full cleanup удаляет только клиентские настройки.
 
-## 11. Ограничения готовности
+## 12. Ограничения готовности
 
 Сборка Setup EXE не заменяет установочные испытания на целевой Windows. До production необходимо подтвердить совместимость выбранной Windows, CryptoPro CSP, CAdES Runtime, токенов и драйверов; доступ к ключам из Session 0; реальную подпись под конечной service identity; защищённую production-модель Root CA private key; безопасный выпуск клиентских сертификатов; обновление, восстановление и удаление.
 
