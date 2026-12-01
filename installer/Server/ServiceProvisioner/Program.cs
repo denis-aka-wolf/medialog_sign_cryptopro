@@ -531,7 +531,7 @@ internal static class Program
             {
                 var error = Marshal.GetLastWin32Error();
                 if (error != 1056)
-                    throw new Win32Exception(error, $"Не удалось запустить службу {ServiceName} под {ServiceAccount}.");
+                    throw new Win32Exception(error, $"Не удалось запустить службу {ServiceName} под {GetServiceAccount() ?? ServiceAccount}.");
             }
         }
         finally
@@ -619,7 +619,7 @@ internal static class Program
         if (disable.ExitCode != 0)
             throw new InvalidOperationException($"Новая служба запущена, но не удалось отключить автозапуск прежней службы {LegacyServiceName}. Код sc.exe: {disable.ExitCode}. {disable.Output}");
 
-        WriteLog($"Legacy service {LegacyServiceName} was left registered but disabled for rollback. Remove it only after CryptoPro private-key access and signing have been verified under {ServiceAccount}.");
+        WriteLog($"Legacy service {LegacyServiceName} was left registered but disabled for rollback. Remove it only after CryptoPro private-key access and signing have been verified under {GetServiceAccount() ?? ServiceAccount}.");
     }
 
     private static void RemoveServiceByName(string serviceName)
