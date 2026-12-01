@@ -51,7 +51,9 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
 - Существующая конфигурация резервируется и объединяется с defaults; ProgramData сохраняется при обычном удалении.
 
-Health check не подтверждает доступ к приватному ключу и реальное подписание. Native Bridge открывает `LocalMachine\\MY` для сертификатов подписантов; сертификат должен быть связан с машинным контейнером CryptoPro, а `NT SERVICE\\MedialogSign` должен иметь право использования private key. Внутренние Root CA, Issuing CA и TLS-сертификат остаются в `CurrentUser\\MY` процесса службы.\n\n`GET /api/v1/admin/diagnostics` показывает service identity, фактический профиль, доступность обоих хранилищ и runtime. `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из `LocalMachine\\MY`. `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}` выполняет CAdES-BES detached sign + verify внутри процесса службы и является обязательным тестом ключа.
+Health check не подтверждает доступ к приватному ключу и реальное подписание. Native Bridge открывает `LocalMachine\MY` для сертификатов подписантов; сертификат должен быть связан с машинным контейнером CryptoPro, а `NT SERVICE\MedialogSign` должен иметь право использования private key. Внутренние Root CA, Issuing CA и TLS-сертификат остаются в `CurrentUser\MY` процесса службы.
+
+`GET /api/v1/admin/diagnostics` показывает service identity, фактический профиль, доступность обоих хранилищ и runtime. `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из `LocalMachine\MY`. `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}` выполняет CAdES-BES detached sign + verify внутри процесса службы и является обязательным тестом ключа.
 
 ## Текущая реализация Client Setup
 
@@ -79,7 +81,7 @@ Client:
 
 ## Критические security gates
 
-1. **Service identity и private key access.** Внутренняя PKI службы использует `CurrentUser\\MY`; сертификаты подписантов Native Bridge использует из `LocalMachine\\MY`. Нужно доказать доступ к CryptoPro CSP, CAdES и машинному контейнеру ключа под конечной service identity, включая Session 0 и токены. Обязателен `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`.
+1. **Service identity и private key access.** Внутренняя PKI службы использует `CurrentUser\MY`; сертификаты подписантов Native Bridge использует из `LocalMachine\MY`. Нужно доказать доступ к CryptoPro CSP, CAdES и машинному контейнеру ключа под конечной service identity, включая Session 0 и токены. Обязателен `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`.
 2. **Root CA private key.** Текущий `PkiBootstrapService` оставляет Root CA private key online в bootstrap. Комментарий в исходнике требует перенести его в отдельную offline/admin identity до production. Это не решается установщиком.
 3. **Client trust and enrollment.** Root CA fingerprint должен быть проверен независимым каналом. Автоматический мастер выпуска/установки клиентского сертификата не входит в текущий installer flow.
 4. **Backups and recovery.** ProgramData backup не равен резервной копии CNG/CryptoPro private keys. Нужен отдельный проверенный план восстановления PKI и signing keys.
