@@ -194,8 +194,8 @@ static bool HasPrivateKeyLink(PCCERT_CONTEXT c) {
 }
 static HCERTSTORE OpenMyStore() {
     HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
-        CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
-    if (!s) throw BridgeError("CERT_STORE_OPEN_FAILED", "Не удалось открыть хранилище сертификатов CurrentUser\\MY.");
+        CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+    if (!s) throw BridgeError("CERT_STORE_OPEN_FAILED", "Не удалось открыть хранилище сертификатов LocalMachine\\MY.");
     return s;
 }
 static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& requested) {
@@ -205,7 +205,7 @@ static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& reque
     while ((current = CertEnumCertificatesInStore(store, current)) != nullptr) {
         if (Thumbprint(current) == normalized) return current;
     }
-    throw BridgeError("CERTIFICATE_NOT_FOUND", "Сертификат с указанным thumbprint не найден в CurrentUser\\MY.");
+    throw BridgeError("CERTIFICATE_NOT_FOUND", "Сертификат с указанным thumbprint не найден в LocalMachine\\MY.");
 }
 static std::string LastErrorHex(DWORD e);
 static std::vector<BYTE> ReadFile(const std::string& utf8Path) {
@@ -564,7 +564,7 @@ static std::string Dispatch(const std::map<std::string, std::string>& req, std::
     auto it = req.find("action"); if (it == req.end() || it->second.empty()) throw BridgeError("ACTION_REQUIRED", "Не указано поле action.");
     action = it->second;
     if (action == "status") {
-        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"cadesDllLoaded\":"
+        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":\"LocalMachine\\\\MY\",\"cadesDllLoaded\":
             << (GetModuleHandleW(L"cades.dll") ? "true" : "false") << "," << ProviderStatus().substr(1); return o.str();
     }
     if (action == "list-certificates") return ListCertificates();
