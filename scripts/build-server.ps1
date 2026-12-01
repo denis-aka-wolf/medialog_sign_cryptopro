@@ -42,10 +42,10 @@ $StagingRoot = Join-Path $LocalArtifactsRoot "server.building.$BuildToken"
 $BackupRoot = Join-Path $LocalArtifactsRoot "server.backup.$BuildToken"
 $BridgeOutputRoot = Join-Path $StagingRoot 'native-bridge'
 
-# Keep CMake/MSBuild's generated paths short. MSBuild FileTracker can fail with
-# FTK1011 when its .tlog paths are nested too deeply under the repository staging tree.
-$NativeTempRoot = [System.IO.Path]::GetTempPath()
-$NativeWorkRoot = Join-Path $NativeTempRoot "mlsc-native-$BuildToken"
+# Keep CMake/MSBuild's generated paths short and outside the Windows temp directory.
+# MSBuild emits MSB8029 for intermediate/output paths under %TEMP%; the short
+# LocalAppData path also avoids the deep repository staging paths that caused FTK1011.
+$NativeWorkRoot = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) "mlsc-native-$BuildToken"
 $CadesSdkRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs\SDK'
 $PreviousOutputMoved = $false
 $NewOutputInstalled = $false
