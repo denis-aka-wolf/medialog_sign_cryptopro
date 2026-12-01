@@ -62,10 +62,9 @@ internal static class Program
             var bind = Required(options, "bind");
             var advertised = Required(options, "advertised");
             var portText = Required(options, "port");
-            var account = Required(options, "account");
             if (!int.TryParse(portText, out var port) || port is < 1 or > 65535)
                 throw new ArgumentException("Некорректный HTTPS-порт.");
-            Install(installRoot, bind, advertised, port, account);
+            Install(installRoot, bind, advertised, port);
             return 0;
         }
         catch (OperationCanceledException)
@@ -137,7 +136,7 @@ internal static class Program
         return result;
     }
 
-    private static void Install(string installRoot, string bind, string advertised, int port, string account)
+    private static void Install(string installRoot, string bind, string advertised, int port)
     {
         EnsureAdministrator();
         if (!IPAddress.TryParse(bind, out var bindAddress))
@@ -169,7 +168,7 @@ internal static class Program
 
         var existingAccount = GetServiceAccount();
         var localAccountExists = LocalServiceAccountExists();
-        using var accountSelection = new ServiceAccountSelectionForm(existingAccount, localAccountExists, account);
+        using var accountSelection = new ServiceAccountSelectionForm(existingAccount, localAccountExists);
         if (accountSelection.ShowDialog() != DialogResult.OK)
             throw new OperationCanceledException("Выбор учётной записи службы отменён пользователем.");
 
@@ -809,7 +808,7 @@ internal static class Program
         public bool CreateLocalAccount { get; private set; }
         public bool KeepExistingAccount { get; private set; }
 
-        public ServiceAccountSelectionForm(string? existingAccount, bool localAccountExists, string suggestedAccount)
+        public ServiceAccountSelectionForm(string? existingAccount, bool localAccountExists)
         {
             Text = "Учётная запись службы Medialog Sign";
             Font = new Font("Segoe UI", 9F);
