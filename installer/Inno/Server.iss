@@ -322,7 +322,7 @@ end;
 
 function ReadDiagnosticLog(const FileName: String): String;
 var
-  Contents: String;
+  Contents: AnsiString;
 begin
   if not FileExists(FileName) then
   begin
@@ -364,11 +364,9 @@ begin
   SdkLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-sdk-install.log');
   RuntimeLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-runtime-install.log');
 
-  LogForm := CreateCustomForm;
+  LogForm := CreateCustomForm(900, 610, False, False);
   try
     LogForm.Caption := 'Medialog Sign CryptoPro: журналы диагностики';
-    LogForm.ClientWidth := ScaleX(900);
-    LogForm.ClientHeight := ScaleY(610);
     LogForm.Position := poScreenCenter;
     LogForm.BorderStyle := bsSizeable;
 
