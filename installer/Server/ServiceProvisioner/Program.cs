@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Win32;
-using System.Text.RegularExpressions;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
