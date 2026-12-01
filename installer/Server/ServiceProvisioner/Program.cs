@@ -759,21 +759,31 @@ internal static class Program
         public CredentialForm(string account)
         {
             Text = "Учётные данные службы Medialog Sign";
-            Width = 560; Height = 270; MinimumSize = new Size(560, 270);
+            Text = "Учётные данные службы Medialog Sign";
             Font = new Font("Segoe UI", 9F);
             BackColor = Color.White;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             StartPosition = FormStartPosition.CenterScreen;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false; MinimizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true; MinimizeBox = false;
             AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScroll = true;
+
+            // Keep the complete credential prompt visible on high-DPI and compact displays.
+            // The form remains resizable if Windows text scaling or localization needs more room.
+            var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
+            var targetWidth = Math.Min(640, Math.Max(520, workingArea.Width - 40));
+            var targetHeight = Math.Min(380, Math.Max(300, workingArea.Height - 40));
+            ClientSize = new Size(targetWidth, targetHeight);
+            MinimumSize = new Size(Math.Min(520, targetWidth), Math.Min(300, targetHeight));
 
             var layout = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill, Padding = new Padding(22),
-                ColumnCount = 2, RowCount = 4
+                ColumnCount = 2, RowCount = 4,
+                AutoSize = false
             };
-            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 170));
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -790,7 +800,7 @@ internal static class Program
             var note = new Label
             {
                 Text = "Пароль используется только для проверки входа и регистрации службы Windows. Он не сохраняется в конфигурации, файлах ответов или журнале.",
-                AutoSize = true, MaximumSize = new Size(450, 0), Margin = new Padding(0, 16, 0, 12)
+                AutoSize = true, MaximumSize = new Size(targetWidth - 100, 0), Margin = new Padding(0, 16, 0, 12)
             };
             layout.Controls.Add(note, 0, 2); layout.SetColumnSpan(note, 2);
 
