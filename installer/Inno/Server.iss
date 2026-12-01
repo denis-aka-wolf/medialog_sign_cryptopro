@@ -395,6 +395,7 @@ begin
     CadesSdkLogMemo.SetBounds(ScaleX(12), ScaleY(52), LogForm.ClientWidth - ScaleX(24), LogForm.ClientHeight - ScaleY(112));
     CadesSdkLogMemo.Anchors := [akLeft, akTop, akRight, akBottom];
     CadesSdkLogMemo.ReadOnly := True;
+    CadesSdkLogMemo.MaxLength := MaxInt;
     CadesSdkLogMemo.ScrollBars := ssBoth;
     CadesSdkLogMemo.WordWrap := False;
     CadesSdkLogMemo.Text := ReadDiagnosticLog(SdkLogPath);
@@ -404,6 +405,7 @@ begin
     CadesRuntimeLogMemo.SetBounds(ScaleX(12), ScaleY(52), LogForm.ClientWidth - ScaleX(24), LogForm.ClientHeight - ScaleY(112));
     CadesRuntimeLogMemo.Anchors := [akLeft, akTop, akRight, akBottom];
     CadesRuntimeLogMemo.ReadOnly := True;
+    CadesRuntimeLogMemo.MaxLength := MaxInt;
     CadesRuntimeLogMemo.ScrollBars := ssBoth;
     CadesRuntimeLogMemo.WordWrap := False;
     CadesRuntimeLogMemo.Text := ReadDiagnosticLog(RuntimeLogPath);
