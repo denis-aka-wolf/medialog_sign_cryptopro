@@ -21,7 +21,7 @@ Before stopping or modifying an existing Medialog Windows service, Setup launche
 - the CAdES DLL is loaded by the x64 process;
 - at least one CryptoPro CSP provider is registered and visible.
 
-Setup first runs a silent Native Bridge preflight. If it fails, Setup automatically runs the bundled `cades-x64.msi` with `/qn /norestart`, writes a verbose MSI log to `%ProgramData%\\Medialog\\SigningService\\logs\\cades-runtime-install.log`, and repeats the Bridge check. If the second check fails, Setup aborts before stopping or modifying the existing service. This also catches a missing CryptoPro CSP provider: installing CAdES Runtime alone cannot replace CryptoPro CSP. Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem.
+Setup first runs a silent Native Bridge preflight. Only when the helper identifies a missing CAdES DLL/runtime does Setup run the bundled `cades-x64.msi` with `/qn /norestart`, write a verbose MSI log to `%ProgramData%\\Medialog\\SigningService\\logs\\cades-runtime-install.log`, and repeat the Bridge check. Other preflight failures, such as a missing CryptoPro CSP provider, abort without running the MSI. If the post-install check fails, Setup aborts before stopping or modifying the existing service. Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem.
 
 The same check is repeated by the provisioning helper immediately before service configuration. This machine-level preflight runs under the elevated installer identity. It does not prove that the configured service identity can access a certificate or private-key container.
 
