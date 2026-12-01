@@ -14,34 +14,67 @@ Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup
 - A separate .NET 10 Windows helper performs service-account validation and Windows Service Control Manager operations. It is not a second installer.
 - CryptoPro CSP and CAdES Runtime remain vendor prerequisites and are not bundled.
 
-## Build
+## Build architecture
 
-On Windows x64, install:
-- .NET 10 SDK
-- Flutter SDK
-- Inno Setup 6
-- Visual Studio Build Tools/CMake and the CryptoPro SDK required by Native Bridge
+The application deployment bundles and installer packages are separate stages. The canonical application builders remain the only scripts that compile the service and Flutter client:
 
-From the repository root:
+- `scripts/build-server.ps1` builds the complete server deployment folder at `artifacts/local/server/`. It also builds Native Bridge as part of the server build and includes AdminBootstrap and its dependencies.
+- `scripts/build-client.ps1` builds the standalone Flutter deployment folder at `artifacts/local/client/`.
+
+The installer scripts call those builders. Do not call `build-bridge.ps1` separately and do not duplicate `dotnet publish` or `flutter build windows` in the installer orchestration.
+
+### Build server bundle and server installer only
 
 ~~~powershell
-.\scripts\build-bridge.ps1
-.\installer\scripts\build-release-artifacts.ps1
+git pull --ff-only origin main
+powershell -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
 ~~~
 
-The build script publishes the self-contained server, builds the Flutter client, includes Native Bridge, publishes the service provisioning helper, compiles both Inno scripts and writes \`release-manifest.json\` with SHA-256 hashes.
+This invokes `scripts/build-server.ps1`, stages its complete output without modifying the deployment bundle, publishes the service provisioning helper and compiles the Server Inno Setup package.
 
-Expected output:
+Outputs:
+- Deployment bundle: `artifacts/local/server/`
+- Installer: `artifacts/local/installers/Server/Medialog-Server-Setup.exe`
 
-~~~text
-artifacts/installer-staging/
-├── Server/Service/
-├── Client/Application/
-├── Installers/
-│   ├── Client/Medialog-Client-Setup.exe
-│   └── Server/Medialog-Server-Setup.exe
-└── release-manifest.json
+### Build client bundle and client installer only
+
+~~~powershell
+git pull --ff-only origin main
+powershell -ExecutionPolicy Bypass -File .\scripts\build-client-installer.ps1
 ~~~
+
+This invokes `scripts/build-client.ps1` and compiles the Client Inno Setup package from the resulting standalone folder.
+
+Outputs:
+- Deployment bundle: `artifacts/local/client/`
+- Installer: `artifacts/local/installers/Client/Medialog-Client-Setup.exe`
+
+### Build both solutions and both installers
+
+~~~powershell
+git pull --ff-only origin main
+powershell -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
+~~~
+
+The orchestrator calls the server-installer and client-installer scripts in sequence. It does not contain a second implementation of either application build.
+
+Outputs:
+- `artifacts/local/server/`
+- `artifacts/local/client/`
+- `artifacts/local/installers/Server/Medialog-Server-Setup.exe`
+- `artifacts/local/installers/Client/Medialog-Client-Setup.exe`
+- `artifacts/local/installers/release-manifest.json`
+
+The older `installer/scripts/build-release-artifacts.ps1` remains as a backward-compatible entry point and delegates to `scripts/build-all-installers.ps1`.
+
+Build prerequisites on Windows x64:
+- .NET 10 SDK
+- Flutter SDK with Windows desktop support
+- Inno Setup 6
+- Visual Studio Build Tools and CMake
+- CryptoPro SDK headers/import libraries required by the Native Bridge build
+
+CryptoPro CSP and CAdES Runtime are target-machine prerequisites. Their vendor installers are not bundled.
 
 ## Client setup
 
