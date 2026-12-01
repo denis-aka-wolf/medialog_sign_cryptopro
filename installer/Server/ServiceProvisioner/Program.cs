@@ -267,8 +267,9 @@ internal static class Program
                     if (product is null) continue;
                     var displayName = Convert.ToString(product.GetValue("DisplayName")) ?? string.Empty;
                     var normalized = displayName.Replace("-", string.Empty).Replace(" ", string.Empty);
-                    if (!normalized.Contains("CryptoPro", StringComparison.OrdinalIgnoreCase) ||
-                        !normalized.Contains("CSP", StringComparison.OrdinalIgnoreCase))
+                    var isCryptoPro = normalized.Contains("CryptoPro", StringComparison.OrdinalIgnoreCase) ||
+                        normalized.Contains("КриптоПро", StringComparison.OrdinalIgnoreCase);
+                    if (!isCryptoPro || !normalized.Contains("CSP", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     var version = ParseVersion(product.GetValue("DisplayVersion")) ?? ParseVersion(displayName);
