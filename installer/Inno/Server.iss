@@ -66,6 +66,7 @@ var
   NetworkPage: TInputQueryWizardPage;
   ServiceAccountPage: TInputQueryWizardPage;
   TempHelperPath: string;
+  TempBridgePath: string;
   ExistingSettingsLoaded: Boolean;
 
 function InitializeSetup(): Boolean;
@@ -96,7 +97,9 @@ begin
   ServiceAccountPage.Values[0] := '.\MedialogSign';
 
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
+  ExtractTemporaryFile('cryptopro_native_bridge.exe');
   TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
+  TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
   ExistingSettingsLoaded := False;
 end;
 
@@ -182,6 +185,25 @@ begin
   Result := '';
   HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
   ScPath := ExpandConstant('{sys}\sc.exe');
+
+  { Validate CryptoPro dependencies before stopping or changing an existing service. }
+  if not FileExists(TempHelperPath) or not FileExists(TempBridgePath) then
+  begin
+    Result := 'Не удалось подготовить предварительную проверку CryptoPro. Установка остановлена, существующая служба не изменена.';
+    exit;
+  end;
+  if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    Result := 'Не удалось запустить предварительную проверку CryptoPro. Установка остановлена, существующая служба не изменена.';
+    exit;
+  end;
+  if ResultCode <> 0 then
+  begin
+    Result := 'Проверка CryptoPro CSP / CAdES Runtime не пройдена. Установите недостающие x64-компоненты и повторите установку. Существующая служба не была остановлена.';
+    exit;
+  end;
+
   if FileExists(HelperPath) then
   begin
     if not Exec(HelperPath, '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
