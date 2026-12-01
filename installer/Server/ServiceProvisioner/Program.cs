@@ -14,7 +14,9 @@ namespace Medialog.ServiceProvisioner;
 
 internal static class Program
 {
-    private const string ServiceName = "MedialogSigningService";
+    private const string ServiceName = "MedialogSign";
+    private const string LegacyServiceName = "MedialogSigningService";
+    private const string ServiceAccount = @"NT SERVICE\\MedialogSign";
     private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
     private const string FirewallRuleName = "Medialog Signing Service HTTPS";
 
@@ -174,6 +176,7 @@ internal static class Program
         if (advertised == "0.0.0.0" || advertised.Contains('*') ||
             (!IPAddress.TryParse(advertised, out _) && Uri.CheckHostName(advertised) != UriHostNameType.Dns))
             throw new InvalidOperationException("Внешний адрес должен быть конкретным DNS-именем или IP-адресом.");
+
         var root = Path.GetFullPath(installRoot);
         var serviceExe = Path.Combine(root, "Medialog.SigningService.exe");
         var configPath = Path.Combine(root, "appsettings.json");
@@ -191,44 +194,33 @@ internal static class Program
 
         RunBridgePreflight(bridgePath);
 
-        var existingAccount = GetServiceAccount();
-        var localAccountExists = LocalServiceAccountExists();
-        using var accountSelection = new ServiceAccountSelectionForm(existingAccount, localAccountExists);
-        if (accountSelection.ShowDialog() != DialogResult.OK)
-            throw new OperationCanceledException("Выбор учётной записи службы отменён пользователем.");
-
-        var serviceAccount = accountSelection.SelectedAccount;
-        var createLocalAccount = accountSelection.CreateLocalAccount;
-        if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
-            serviceAccount.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            serviceAccount.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
-
-        using var password = accountSelection.KeepExistingAccount ? null : PromptPassword(serviceAccount, createLocalAccount);
-        if (password is not null)
-        {
-            if (createLocalAccount)
-                CreateLocalServiceAccount(password);
-            else
-                ValidateCredentials(serviceAccount, password, 5);
-        }
-
-        var sid = ResolveSid(serviceAccount);
-        EnsureServiceLogonRight(sid);
-
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
         ConfigureServiceJson(configPath, defaultsPath, bindAddress, advertised, port);
-        ApplyAcl(DataRoot, sid, "(OI)(CI)M");
-        ApplyAcl(root, sid, "(OI)(CI)RX");
 
-        CreateOrUpdateAndStartService(serviceExe, serviceAccount, password);
+        // A virtual service account is provided by Windows. No local user,
+        // password, credential validation or SeServiceLogonRight assignment is needed.
+        CreateOrUpdateService(serviceExe);
+        var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
+        if (sidType.ExitCode != 0)
+            throw new InvalidOperationException($"Не удалось включить Service SID для {ServiceName}. Код sc.exe: {sidType.ExitCode}. {sidType.Output}");
+
+        var serviceSid = ResolveSid(ServiceAccount);
+        ApplyAcl(DataRoot, serviceSid, "(OI)(CI)M");
+        ApplyAcl(root, serviceSid, "(OI)(CI)RX");
+
+        StartInstalledService();
         ConfigureFirewall(port);
         WaitForHealth(bindAddress, port);
-        WriteLog($"Service started and HTTPS health check passed. Identity={serviceAccount}; endpoint={advertised}:{port}.");
+
+        // The previous installer used a different internal service name.
+        // Remove it only after the replacement is healthy.
+        RemoveServiceByName(LegacyServiceName);
+
+        WriteLog($"Service started and HTTPS health check passed. Identity={ServiceAccount}; service={ServiceName}; endpoint={advertised}:{port}.");
         MessageBox.Show(
-            "Служба Windows запущена, HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешное тестовое подписание. Эти проверки выполняются отдельно в административной диагностике.",
+            $"Служба Windows запущена под виртуальной учётной записью {ServiceAccount}. HTTPS endpoint отвечает на /api/v1/health.\\n\\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписание. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -648,62 +640,57 @@ internal static class Program
             throw new InvalidOperationException($"Не удалось назначить разрешения для «{directory}». Код icacls: {result.ExitCode}.");
     }
 
-    private static void CreateOrUpdateAndStartService(string exe, string account, SecureString? password)
+    private static void CreateOrUpdateService(string exe)
     {
         var manager = Native.OpenSCManager(null, null, 0x0002);
-        if (manager == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
+        if (manager == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows.");
         IntPtr service = IntPtr.Zero;
-        IntPtr passwordPtr = IntPtr.Zero;
         try
         {
-            if (password is not null)
-                passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
-
             service = Native.OpenService(manager, ServiceName, 0xF01FF);
             if (service != IntPtr.Zero)
             {
-                StopService();
-                var startName = password is null ? null : account;
+                StopServiceByName(ServiceName);
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\"{exe}\"", null, IntPtr.Zero, null, startName, passwordPtr, ServiceDisplayName))
+                    $"\\"{exe}\\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
             {
-                if (password is null)
-                    throw new InvalidOperationException("Служба не зарегистрирована, но пароль для её первой установки не был запрошен.");
                 service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
-                    0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, account, passwordPtr);
+                    0x10, 0x2, 0x1, $"\\"{exe}\\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero);
                 if (service == IntPtr.Zero)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать службу Windows.");
-            }
-
-            if (!Native.StartService(service, 0, IntPtr.Zero))
-            {
-                var error = Marshal.GetLastWin32Error();
-                if (error == 1069 && password is null)
-                {
-                    using var correctionPassword = PromptPassword(account);
-                    ValidateCredentials(account, correctionPassword, 5);
-                    var correctionPtr = Marshal.SecureStringToGlobalAllocUnicode(correctionPassword);
-                    try
-                    {
-                        if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                            $"\"{exe}\"", null, IntPtr.Zero, null, account, correctionPtr, ServiceDisplayName))
-                            throw new Win32Exception(Marshal.GetLastWin32Error(), "Windows не приняла новые учётные данные службы.");
-                    }
-                    finally { Marshal.ZeroFreeGlobalAllocUnicode(correctionPtr); }
-
-                    if (!Native.StartService(service, 0, IntPtr.Zero))
-                        throw new Win32Exception(Marshal.GetLastWin32Error(), "Служба не запустилась даже после повторной проверки пароля.");
-                }
-                else if (error != 1056)
-                    throw new Win32Exception(error, "Служба зарегистрирована, но не запустилась.");
+                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать Windows-службу под виртуальной учётной записью.");
             }
         }
         finally
         {
-            if (passwordPtr != IntPtr.Zero) Marshal.ZeroFreeGlobalAllocUnicode(passwordPtr);
+            if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
+            Native.CloseServiceHandle(manager);
+        }
+    }
+
+    private static void StartInstalledService()
+    {
+        var manager = Native.OpenSCManager(null, null, 0x0001);
+        if (manager == IntPtr.Zero)
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть диспетчер служб Windows для запуска.");
+        IntPtr service = IntPtr.Zero;
+        try
+        {
+            service = Native.OpenService(manager, ServiceName, 0x0010);
+            if (service == IntPtr.Zero)
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось открыть зарегистрированную службу для запуска.");
+            if (!Native.StartService(service, 0, IntPtr.Zero))
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error != 1056)
+                    throw new Win32Exception(error, $"Не удалось запустить службу {ServiceName} под {ServiceAccount}.");
+            }
+        }
+        finally
+        {
             if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
             Native.CloseServiceHandle(manager);
         }
@@ -749,31 +736,43 @@ internal static class Program
 
     private static void StopService()
     {
-        var result = RunProcess("sc.exe", $"stop {ServiceName}");
+        StopServiceByName(ServiceName);
+        StopServiceByName(LegacyServiceName);
+    }
+
+    private static void StopServiceByName(string serviceName)
+    {
+        var result = RunProcess("sc.exe", $"stop {serviceName}");
         if (result.ExitCode != 0 && !result.Output.Contains("1062", StringComparison.OrdinalIgnoreCase))
         {
-            // A stopped service is an acceptable state; query confirms it.
-            var query = RunProcess("sc.exe", $"query {ServiceName}");
+            var query = RunProcess("sc.exe", $"query {serviceName}");
             if (query.ExitCode == 0 && query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
             if (query.ExitCode != 0) return;
-            throw new InvalidOperationException("Не удалось остановить службу перед обслуживанием.");
+            throw new InvalidOperationException($"Не удалось остановить службу {serviceName} перед обслуживанием.");
         }
         for (var i = 0; i < 40; i++)
         {
-            var query = RunProcess("sc.exe", $"query {ServiceName}");
+            var query = RunProcess("sc.exe", $"query {serviceName}");
             if (query.ExitCode != 0 || query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
             Thread.Sleep(500);
         }
-        throw new InvalidOperationException("Служба не остановилась за 20 секунд.");
+        throw new InvalidOperationException($"Служба {serviceName} не остановилась за 20 секунд.");
     }
 
     private static void RemoveService()
     {
-        var query = RunProcess("sc.exe", $"query {ServiceName}");
+        RemoveServiceByName(ServiceName);
+        RemoveServiceByName(LegacyServiceName);
+    }
+
+    private static void RemoveServiceByName(string serviceName)
+    {
+        var query = RunProcess("sc.exe", $"query {serviceName}");
         if (query.ExitCode != 0) return;
-        StopService();
-        var result = RunProcess("sc.exe", $"delete {ServiceName}");
-        if (result.ExitCode != 0) throw new InvalidOperationException("Не удалось удалить регистрацию Windows-службы.");
+        StopServiceByName(serviceName);
+        var result = RunProcess("sc.exe", $"delete {serviceName}");
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException($"Не удалось удалить регистрацию Windows-службы {serviceName}.");
     }
 
     private static void RemoveFirewallRule() =>
