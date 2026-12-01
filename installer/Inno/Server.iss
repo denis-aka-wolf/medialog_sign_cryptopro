@@ -1,4 +1,4 @@
-#define RepoRoot AddBackslash(SourcePath) + "..\.."
+#define RepoRoot AddBackslash(SourcePath) + "..\..\"
 #ifndef InstallerOutputDir
   #define InstallerOutputDir RepoRoot + "artifacts\installer-staging"
 #endif
