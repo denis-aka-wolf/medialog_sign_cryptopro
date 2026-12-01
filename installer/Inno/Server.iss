@@ -364,7 +364,7 @@ begin
       '" --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
       '" --port "' + Trim(NetworkPage.Values[2]) +
-      '" --account ".\MedialogSign"';
+      '"';
     if not Exec(HelperPath, Params, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить помощник настройки Windows-службы.');
     if ResultCode = 2 then
