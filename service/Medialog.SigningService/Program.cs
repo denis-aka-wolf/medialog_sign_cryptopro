@@ -657,6 +657,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
 
     JsonObject? bridgeStatus = null;
     string? bridgeErrorType = null;
+    string? bridgeErrorMessage = null;
     try
     {
         bridgeStatus = await bridge.InvokeAsync(
@@ -669,6 +670,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     catch (Exception exception)
     {
         bridgeErrorType = exception.GetType().Name;
+        bridgeErrorMessage = exception.Message;
         logger.LogWarning(exception, "Bridge diagnostic probe failed.");
         await dailyLog.ErrorAsync(
             "BRIDGE_DIAGNOSTIC_PROBE_FAILED",
@@ -717,6 +719,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             executableExists = bridgeExecutable.Length > 0 && File.Exists(bridgeExecutable),
             executablePath = bridgeExecutable,
             errorType = bridgeErrorType,
+            errorMessage = bridgeErrorMessage,
             status = bridgeStatus
         },
         currentUserCertificateStore = new
@@ -779,7 +782,8 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
 
         return Results.Problem(
             title: "CryptoPro Bridge is unavailable.",
-            detail: "Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation.",
+            detail: $"Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation. " +
+                $"Diagnostic: {exception.GetType().Name}: {exception.Message}",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).RequireAuthorization("Admin");
