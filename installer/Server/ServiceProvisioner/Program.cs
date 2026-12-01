@@ -231,14 +231,25 @@ internal static class Program
             var providerCount = data.GetProperty("cryptoProProviderCount").GetInt32();
             var providers = data.GetProperty("cryptoProProviders").EnumerateArray()
                 .Select(x => x.GetString()).Where(x => !string.IsNullOrWhiteSpace(x)).ToArray();
+            var allProviders = data.TryGetProperty("allProviders", out var allProvidersElement)
+                ? allProvidersElement.EnumerateArray().Select(x => x.GetString())
+                    .Where(x => !string.IsNullOrWhiteSpace(x)).ToArray()
+                : Array.Empty<string?>();
+            var enumerationError = data.TryGetProperty("providerEnumerationError", out var enumerationErrorElement)
+                ? enumerationErrorElement.GetInt32()
+                : 0;
 
-            if (!cadesLoaded || providerCount == 0)
+            if (!cadesLoaded || providerCount == 0 || enumerationError != 0)
             {
-                var missing = new List<string>();
-                if (!cadesLoaded) missing.Add("CAdES Runtime (cades.dll)");
-                if (providerCount == 0) missing.Add("провайдер CryptoPro CSP");
+                var details = allProviders.Length == 0
+                    ? "Windows не вернула список CSP."
+                    : "Обнаруженные CSP: " + string.Join("; ", allProviders);
+                if (enumerationError != 0)
+                    details += $" Код CryptEnumProvidersW: {enumerationError} (0x{enumerationError:X8}).";
                 throw new InvalidOperationException(
-                    $"Не обнаружены обязательные компоненты: {string.Join(", ", missing)}. Установите официальные x64-дистрибутивы CryptoPro CSP и CAdES Runtime, затем повторите установку.");
+                    $"Проверка CryptoPro не пройдена. CAdES DLL загружена: {cadesLoaded}. " +
+                    $"Провайдеров CryptoPro: {providerCount}. {details} " +
+                    "Проверьте регистрацию CryptoPro CSP x64 в Windows.");
             }
 
             WriteLog($"Machine-level CryptoPro preflight passed. CAdES loaded; providers={string.Join("; ", providers)}. This check runs under the elevated installer identity, not the service identity.");
