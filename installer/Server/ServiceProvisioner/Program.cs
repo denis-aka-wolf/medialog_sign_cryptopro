@@ -198,8 +198,8 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
         ConfigureServiceJson(configPath, defaultsPath, bindAddress, advertised, port);
 
-        // A virtual service account is provided by Windows. No local user,
-        // password, credential validation or SeServiceLogonRight assignment is needed.
+        // New installations default to the Windows virtual service account.
+        // On upgrades, preserve the identity already configured on the existing service.
         CreateOrUpdateService(serviceExe);
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
