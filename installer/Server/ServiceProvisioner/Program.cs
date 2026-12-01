@@ -653,13 +653,13 @@ internal static class Program
             {
                 StopServiceByName(ServiceName);
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\\"{exe}\\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero, ServiceDisplayName))
+                    $"\"{exe}\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
             {
                 service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
-                    0x10, 0x2, 0x1, $"\\"{exe}\\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero);
+                    0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero);
                 if (service == IntPtr.Zero)
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать Windows-службу под виртуальной учётной записью.");
             }
