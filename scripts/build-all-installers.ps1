@@ -46,21 +46,12 @@ $manifest = [ordered]@{
     server = [ordered]@{
         deploymentBundle = 'artifacts/local/server'
         installer = 'Server/Medialog-Server-Setup.exe'
-        nativeBridgeVersions = @('5.0.11455', '5.0.12000', '5.0.13003', '5.0.13840')
-        nativeBridges = @(
-            foreach ($version in @('5.0.11455', '5.0.12000', '5.0.13003', '5.0.13840')) {
-                $bridgePath = Join-Path $RepositoryRoot "artifacts\local\server\native-bridges\$version\cryptopro_native_bridge.exe"
-                if (-not (Test-Path -LiteralPath $bridgePath -PathType Leaf)) {
-                    throw "Release manifest cannot be created. Native Bridge is missing: $bridgePath"
-                }
-                [ordered]@{
-                    cspVersion = $version
-                    path = "artifacts/local/server/native-bridges/$version/cryptopro_native_bridge.exe"
-                    sha256 = (Get-FileHash -LiteralPath $bridgePath -Algorithm SHA256).Hash
-                }
-            }
-        )
-        bridgeSelection = 'Exact installed CryptoPro CSP version match; only the selected Bridge is installed.'
+        nativeBridge = [ordered]@{
+            path = 'artifacts/local/server/native-bridge/cryptopro_native_bridge.exe'
+            sha256 = (Get-FileHash -LiteralPath (Join-Path $RepositoryRoot 'artifacts\local\server\native-bridge\cryptopro_native_bridge.exe') -Algorithm SHA256).Hash
+            cadesSdkVersion = '2.0.15273'
+        }
+        bridgeSelection = 'Single Bridge build; target machine provides CryptoPro CSP and CAdES Runtime.'
         sha256 = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
     }
     client = [ordered]@{
@@ -68,7 +59,7 @@ $manifest = [ordered]@{
         installer = 'Client/Medialog-Client-Setup.exe'
         sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
     }
-    note = 'The server builder compiles four Native Bridge variants from the versioned CryptoPro SDK archives. The server installer selects the exact CSP-matched Bridge and preflights it before changing the existing service.'
+    note = 'The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer selects the exact CSP-matched Bridge and preflights it before changing the existing service.'
 }
 $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
