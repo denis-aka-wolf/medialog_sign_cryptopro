@@ -123,7 +123,7 @@ SDK официально демонстрирует повышение BES до 
 
 Windows Native Bridge selects the signer certificate store from its actual process token SID. For a regular user identity it opens `CurrentUser\MY` (`CERT_SYSTEM_STORE_CURRENT_USER`); for `NT SERVICE\...`, LocalSystem, LocalService or NetworkService it opens `LocalMachine\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). The service's own Root CA, Issuing CA and HTTPS certificate remain in `CurrentUser\MY` in either mode.
 
-The signing certificate must be installed in the local-computer Personal store and linked to a CryptoPro machine key container. Grant `NT SERVICE\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
+For a regular user identity, install the signer certificate in that account's `CurrentUser\MY` store and use its user key container. For `NT SERVICE\...` or built-in service identities, install it in `LocalMachine\MY` and use a machine key container; grant `NT SERVICE\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
 
 This scope applies only to document-signing certificates. The Signing Service's own Root CA, Issuing CA and HTTPS TLS certificate remain managed by `PkiBootstrapService` in the service process `CurrentUser\MY` store. Keep these two certificate roles separate.
 
