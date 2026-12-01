@@ -201,6 +201,7 @@ internal static class Program
         // A virtual service account is provided by Windows. No local user,
         // password, credential validation or SeServiceLogonRight assignment is needed.
         CreateOrUpdateService(serviceExe);
+        var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
         if (sidType.ExitCode != 0)
             throw new InvalidOperationException($"Не удалось включить Service SID для {ServiceName}. Код sc.exe: {sidType.ExitCode}. {sidType.Output}");
@@ -217,9 +218,9 @@ internal static class Program
         // proves the HTTPS endpoint, not access to existing CryptoPro private keys.
         DisableLegacyService();
 
-        WriteLog($"Service started and HTTPS health check passed. Identity={ServiceAccount}; service={ServiceName}; endpoint={advertised}:{port}.");
+        WriteLog($"Service started and HTTPS health check passed. Identity={actualServiceAccount}; type={ClassifyServiceAccount(actualServiceAccount)}; service={ServiceName}; endpoint={advertised}:{port}.");
         MessageBox.Show(
-            $"Служба Windows запущена под виртуальной учётной записью {ServiceAccount}. HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписания. Эти проверки выполняются отдельно в административной диагностике.",
+            $"Служба Windows запущена под учётной записью {actualServiceAccount}. Тип identity: {ClassifyServiceAccount(actualServiceAccount)}. HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписания. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -497,7 +498,7 @@ internal static class Program
             {
                 StopServiceByName(ServiceName);
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\"{exe}\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero, ServiceDisplayName))
+                    $"\"{exe}\"", null, IntPtr.Zero, null, GetServiceAccount() ?? ServiceAccount, IntPtr.Zero, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
