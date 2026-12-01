@@ -21,9 +21,10 @@ internal static class Program
     private static int Main(string[] args)
     {
         ApplicationConfiguration.Initialize();
+        Dictionary<string, string>? options = null;
         try
         {
-            var options = Parse(args);
+            options = Parse(args);
             if (options.ContainsKey("stop")) { StopService(); return 0; }
             if (options.ContainsKey("uninstall"))
             {
@@ -73,6 +74,13 @@ internal static class Program
         catch (Exception ex)
         {
             try { WriteLog($"ERROR {ex.GetType().Name}: {ex.Message}"); } catch { }
+
+            // Inno Setup uses this mode for a silent probe. Never show a modal
+            // MessageBox here: the installer must be able to install the runtime
+            // and then repeat the probe automatically.
+            if (options?.ContainsKey("preflight") == true)
+                return 1;
+
             MessageBox.Show(ex.Message, "Medialog Sign: ошибка настройки службы",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
