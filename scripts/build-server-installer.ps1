@@ -58,14 +58,13 @@ $PayloadRoot = Join-Path $StagingRoot 'Server\Service'
 $BridgeSourceRoot = Join-Path $BundleRoot 'native-bridge'
 $ProvisionerOutput = Join-Path $StagingRoot 'Server\ServiceProvisioner'
 $RuntimeSource = Join-Path $RepositoryRoot 'docs\pki_sdk_docs\SDK\bin\cades-x64.msi'
-$SdkSource = Join-Path $RepositoryRoot 'docs\pki_sdk_docs\cadessdk_2.0.15273.msi'
 $RuntimeStaging = Join-Path $StagingRoot 'Server\Runtime'
 $InstallerRoot = Join-Path $OutputRoot 'Server'
 $InnoScript = Join-Path $RepositoryRoot 'installer\Inno\Server.iss'
 $ProvisionerProject = Join-Path $RepositoryRoot 'installer\Server\ServiceProvisioner\Medialog.ServiceProvisioner.csproj'
 $ArtworkScript = Join-Path $RepositoryRoot 'installer\scripts\generate-wizard-assets.ps1'
 
-foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScript, $RuntimeSource, $SdkSource)) {
+foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScript, $RuntimeSource)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required input not found: $path" }
 }
 
@@ -86,12 +85,8 @@ New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$RuntimeStagi
 Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
 Remove-Item -LiteralPath (Join-Path $PayloadRoot 'native-bridge') -Recurse -Force
 Copy-Item -LiteralPath $RuntimeSource -Destination (Join-Path $RuntimeStaging 'cades-x64.msi') -Force
-Copy-Item -LiteralPath $SdkSource -Destination (Join-Path $RuntimeStaging 'cadessdk_2.0.15273.msi') -Force
 if ((Get-Item -LiteralPath (Join-Path $RuntimeStaging 'cades-x64.msi')).Length -lt 100KB) {
     throw 'Bundled CAdES Runtime MSI appears incomplete.'
-}
-if ((Get-Item -LiteralPath (Join-Path $RuntimeStaging 'cadessdk_2.0.15273.msi')).Length -lt 10MB) {
-    throw 'Bundled CryptoPro CAdES SDK MSI appears incomplete.'
 }
 
 # The installer helper merges this defaults file into appsettings.json at install time.
