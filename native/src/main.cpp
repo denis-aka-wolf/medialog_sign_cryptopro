@@ -564,7 +564,7 @@ static std::string Dispatch(const std::map<std::string, std::string>& req, std::
     auto it = req.find("action"); if (it == req.end() || it->second.empty()) throw BridgeError("ACTION_REQUIRED", "Не указано поле action.");
     action = it->second;
     if (action == "status") {
-        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":\"LocalMachine\\\\MY\",\"cadesDllLoaded\":\""
+        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":\"LocalMachine\\\\MY\",\"cadesDllLoaded\":
             << (GetModuleHandleW(L"cades.dll") ? "true" : "false") << "," << ProviderStatus().substr(1); return o.str();
     }
     if (action == "list-certificates") return ListCertificates();
