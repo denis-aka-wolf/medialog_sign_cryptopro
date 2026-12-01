@@ -80,7 +80,28 @@ $null = New-Item -ItemType Directory -Path (Join-Path $StagingRoot 'admin-bootst
 $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
 
 try {
-    Write-Host '[1/4] Building Native Bridge variants for all supported CryptoPro SDK versions...' -ForegroundColor Cyan
+    Write-Host '[1/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
+    Invoke-Checked -FilePath 'dotnet' -Arguments @(
+        'publish', $ServiceProject,
+        '--configuration', $Configuration,
+        '--runtime', $RuntimeIdentifier,
+        '--self-contained', 'true',
+        '--output', $StagingRoot,
+        '-p:UseAppHost=true'
+    )
+
+    Write-Host '[2/4] Publishing AdminBootstrap...' -ForegroundColor Cyan
+    Invoke-Checked -FilePath 'dotnet' -Arguments @(
+        'publish', $BootstrapProject,
+        '--configuration', $Configuration,
+        '--runtime', $RuntimeIdentifier,
+        '--self-contained', 'true',
+        '--output', (Join-Path $StagingRoot 'admin-bootstrap'),
+        '-p:UseAppHost=true'
+    )
+
+
+    Write-Host '[3/4] Building Native Bridge variants for all supported CryptoPro SDK versions...' -ForegroundColor Cyan
     foreach ($version in $SdkVersions) {
         Write-Host "  -> CryptoPro SDK $version" -ForegroundColor Yellow
         $extractRoot = Join-Path $NativeWorkRoot "sdk-$version"
@@ -128,27 +149,6 @@ try {
     catch {
         throw "Could not remove temporary SDK/build files before packaging: $($_.Exception.Message)"
     }
-
-    Write-Host '[2/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
-    Invoke-Checked -FilePath 'dotnet' -Arguments @(
-        'publish', $ServiceProject,
-        '--configuration', $Configuration,
-        '--runtime', $RuntimeIdentifier,
-        '--self-contained', 'true',
-        '--output', $StagingRoot,
-        '-p:UseAppHost=true'
-    )
-
-    Write-Host '[3/4] Publishing AdminBootstrap...' -ForegroundColor Cyan
-    Invoke-Checked -FilePath 'dotnet' -Arguments @(
-        'publish', $BootstrapProject,
-        '--configuration', $Configuration,
-        '--runtime', $RuntimeIdentifier,
-        '--self-contained', 'true',
-        '--output', (Join-Path $StagingRoot 'admin-bootstrap'),
-        '-p:UseAppHost=true'
-    )
-
 
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
