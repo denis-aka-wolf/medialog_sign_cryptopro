@@ -71,7 +71,7 @@ Server:
 - сохраняет `%ProgramData%\Medialog\SigningService`, включая registry, PKI lifecycle state, logs, backups и retained appsettings;
 - full cleanup удаляет ProgramData только после отдельного подтверждения;
 - сертификаты/закрытые ключи Windows и CryptoPro автоматически не удаляются;
-- `SeServiceLogonRight` не отзывается автоматически, так как право может использоваться другими службами.
+- Виртуальная service identity не создаёт локального пользователя и не требует отдельного управления паролем или `SeServiceLogonRight`.
 
 Client:
 - обычное удаление сохраняет пользовательские настройки;
