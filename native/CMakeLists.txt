@@ -26,6 +26,7 @@ target_link_libraries(cryptopro_native_bridge PRIVATE "${CRYPTOPRO_LIBRARY}" Cry
 target_compile_definitions(cryptopro_native_bridge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
 if(MSVC)
   target_compile_options(cryptopro_native_bridge PRIVATE /W4 /permissive- /EHsc)
-  set_property(TARGET cryptopro_native_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+  # Link the MSVC runtime statically so the standalone Bridge also runs from the installer's temporary preflight directory.
+  set_property(TARGET cryptopro_native_bridge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 set_target_properties(cryptopro_native_bridge PROPERTIES OUTPUT_NAME "cryptopro_native_bridge")
