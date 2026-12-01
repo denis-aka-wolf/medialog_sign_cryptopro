@@ -55,7 +55,7 @@ $BundleScript = Join-Path $PSScriptRoot 'build-server.ps1'
 $BundleRoot = Join-Path $RepositoryRoot 'artifacts\local\server'
 $StagingRoot = Join-Path $RepositoryRoot 'artifacts\local\installer-staging\server'
 $PayloadRoot = Join-Path $StagingRoot 'Server\Service'
-$BridgeSourceRoot = Join-Path $BundleRoot 'native-bridges'
+$BridgeSourceRoot = Join-Path $BundleRoot 'native-bridge'
 $ProvisionerOutput = Join-Path $StagingRoot 'Server\ServiceProvisioner'
 $RuntimeSource = Join-Path $RepositoryRoot 'docs\pki_sdk_docs\SDK\bin\cades-x64.msi'
 $RuntimeStaging = Join-Path $StagingRoot 'Server\Runtime'
@@ -74,7 +74,7 @@ Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionP
 if (-not (Test-Path -LiteralPath $BundleRoot -PathType Container)) {
     throw "Server bundle was not produced: $BundleRoot"
 }
-foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe','README-SERVER.txt','native-bridges\5.0.11455\cryptopro_native_bridge.exe','native-bridges\5.0.12000\cryptopro_native_bridge.exe','native-bridges\5.0.13003\cryptopro_native_bridge.exe','native-bridges\5.0.13840\cryptopro_native_bridge.exe')) {
+foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe','README-SERVER.txt','native-bridge\cryptopro_native_bridge.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $BundleRoot $relative))) {
         throw "Required server bundle item is missing: $relative"
     }
@@ -83,7 +83,7 @@ foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.d
 if (Test-Path -LiteralPath $StagingRoot) { Remove-Item -LiteralPath $StagingRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$RuntimeStaging,$InstallerRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
-Remove-Item -LiteralPath (Join-Path $PayloadRoot 'native-bridges') -Recurse -Force
+Remove-Item -LiteralPath (Join-Path $PayloadRoot 'native-bridge') -Recurse -Force
 Copy-Item -LiteralPath $RuntimeSource -Destination (Join-Path $RuntimeStaging 'cades-x64.msi') -Force
 if ((Get-Item -LiteralPath (Join-Path $RuntimeStaging 'cades-x64.msi')).Length -lt 100KB) {
     throw 'Bundled CAdES Runtime MSI appears incomplete.'
