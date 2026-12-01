@@ -39,7 +39,7 @@ foreach ($path in @($server,$client)) {
 $manifest = [ordered]@{
     product = 'Medialog Sign CryptoPro'
     installerGeneration = '2.0'
-    installerTechnology = 'Inno Setup 6'
+    installerTechnology = 'Inno Setup (ISCC)'
     architecture = $Runtime
     configuration = $Configuration
     createdAtUtc = [DateTime]::UtcNow.ToString('O')
@@ -53,7 +53,7 @@ $manifest = [ordered]@{
         installer = 'Client/Medialog-Client-Setup.exe'
         sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
     }
-    note = 'Bundles are built by scripts/build-server.ps1 and scripts/build-client.ps1. Installer scripts package those bundles without rebuilding application projects.'
+    note = 'The full release orchestrator runs scripts/build-server.ps1 and scripts/build-client.ps1, then packages the resulting bundles into Windows installers.'
 }
 $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8

@@ -29,11 +29,21 @@ function Get-InnoCompiler {
     $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
     if ($command) { return $command.Source }
 
-    $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
-    $candidate = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
-    if (Test-Path -LiteralPath $candidate) { return $candidate }
+    $installRoots = @(
+        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles),
+        [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86),
+        $env:ProgramFiles,
+        ${env:ProgramFiles(x86)}
+    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -Unique
 
-    throw 'Inno Setup 6 compiler (ISCC.exe) was not found. Install Inno Setup 6.'
+    foreach ($version in @('Inno Setup 7', 'Inno Setup 6')) {
+        foreach ($root in $installRoots) {
+            $candidate = Join-Path $root "$version\ISCC.exe"
+            if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+        }
+    }
+
+    throw 'Inno Setup compiler (ISCC.exe) was not found. Install Inno Setup 7 or 6, or add its folder to PATH.'
 }
 
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
