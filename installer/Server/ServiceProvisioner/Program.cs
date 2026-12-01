@@ -85,6 +85,9 @@ internal static class Program
             // Inno Setup uses this mode for a silent probe. Never show a modal
             // MessageBox here: the installer must be able to install the runtime
             // and then repeat the probe automatically.
+            if (options?.ContainsKey("select-bridge") == true)
+                return 12; // Inno Setup displays the logged selection error without a helper-owned modal dialog.
+
             if (options?.ContainsKey("preflight") == true)
             {
                 var details = ex.ToString();
@@ -219,8 +222,13 @@ internal static class Program
             return match.Success ? match.Groups[1].Value : null;
         }
 
+        var supportedVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "5.0.11455", "5.0.12000", "5.0.13003", "5.0.13840"
+        };
+
         // Prefer CryptoPro's machine-level current-version registration. The uninstall
-        // registry is a fallback for installations that do not expose this key.
+        // registry is a fallback for installations that do not expose a supported build value.
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
             using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
@@ -236,7 +244,7 @@ internal static class Program
                 foreach (var valueName in new[] { "CSPVersion", "ProductVersion", "Version", "BuildVersion" })
                 {
                     var version = ParseVersion(key.GetValue(valueName));
-                    if (version is not null) return version;
+                    if (version is not null && supportedVersions.Contains(version)) return version;
                 }
             }
         }
