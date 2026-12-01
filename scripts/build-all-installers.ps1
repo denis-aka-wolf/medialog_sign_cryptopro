@@ -1,0 +1,67 @@
+[CmdletBinding()]
+param(
+    [string]$Configuration = 'Release',
+    [string]$Runtime = 'win-x64',
+    [string]$OutputRoot = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
+    $OutputRoot = Join-Path $RepositoryRoot 'artifacts\local\installers'
+}
+elseif (-not [System.IO.Path]::IsPathRooted($OutputRoot)) {
+    $OutputRoot = Join-Path $RepositoryRoot $OutputRoot
+}
+$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+
+function Invoke-Checked {
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string[]]$Arguments)
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Release step failed ($LASTEXITCODE): $ScriptPath" }
+}
+
+$ServerInstallerScript = Join-Path $PSScriptRoot 'build-server-installer.ps1'
+$ClientInstallerScript = Join-Path $PSScriptRoot 'build-client-installer.ps1'
+
+Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundColor Cyan
+Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
+Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
+
+$server = Join-Path $OutputRoot 'Server\Medialog-Server-Setup.exe'
+$client = Join-Path $OutputRoot 'Client\Medialog-Client-Setup.exe'
+foreach ($path in @($server,$client)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" }
+}
+
+$manifest = [ordered]@{
+    product = 'Medialog Sign CryptoPro'
+    installerGeneration = '2.0'
+    installerTechnology = 'Inno Setup 6'
+    architecture = $Runtime
+    configuration = $Configuration
+    createdAtUtc = [DateTime]::UtcNow.ToString('O')
+    server = [ordered]@{
+        deploymentBundle = 'artifacts/local/server'
+        installer = 'Server/Medialog-Server-Setup.exe'
+        sha256 = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
+    }
+    client = [ordered]@{
+        deploymentBundle = 'artifacts/local/client'
+        installer = 'Client/Medialog-Client-Setup.exe'
+        sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
+    }
+    note = 'Bundles are built by scripts/build-server.ps1 and scripts/build-client.ps1. Installer scripts package those bundles without rebuilding application projects.'
+}
+$manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+$manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+Write-Host ''
+Write-Host 'FULL RELEASE CREATED.' -ForegroundColor Green
+Write-Host "Server bundle: artifacts\local\server"
+Write-Host "Client bundle: artifacts\local\client"
+Write-Host "Server installer: $server"
+Write-Host "Client installer: $client"
+Write-Host "Manifest: $manifestPath"
