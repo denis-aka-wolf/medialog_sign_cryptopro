@@ -82,11 +82,16 @@ internal static class Program
             if (options?.ContainsKey("preflight") == true)
             {
                 var details = ex.ToString();
+                var missingCadesSideBySideAssembly =
+                    ex.InnerException is Win32Exception { NativeErrorCode: 14001 } &&
+                    details.Contains("CryptoPro.PKI.CAdES", StringComparison.OrdinalIgnoreCase);
+
                 if (details.Contains("cades.dll", StringComparison.OrdinalIgnoreCase) ||
                     details.Contains("cades-x64.msi", StringComparison.OrdinalIgnoreCase) ||
                     details.Contains("0xC0000135", StringComparison.OrdinalIgnoreCase) ||
-                    ex.InnerException is Win32Exception { NativeErrorCode: 126 })
-                    return 10; // CAdES C API Runtime is missing; installer may install its MSI.
+                    ex.InnerException is Win32Exception { NativeErrorCode: 126 } ||
+                    missingCadesSideBySideAssembly)
+                    return 10; // CAdES C API Runtime is missing or incomplete; installer may install its MSI.
                 return 11; // A different prerequisite or Bridge check failed.
             }
 
