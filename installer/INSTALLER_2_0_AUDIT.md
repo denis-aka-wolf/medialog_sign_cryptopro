@@ -26,6 +26,22 @@
 - The server's ProgramData holds SQLite registry, PKI lifecycle state, logs, backups and the retained server appsettings.json copy. Ordinary uninstall and upgrades must preserve it; reinstall restores the configuration and merges new defaults. Full removal must be a separate explicit action.
 - The server executable is self-contained .NET 10, but Native Bridge is a separate native executable and the build script attempts to copy MSVC runtime DLLs when available.
 
+## Canonical build and installer orchestration
+
+The repository's application deployment builders are:
+- `scripts/build-server.ps1` -> `artifacts/local/server/`
+- `scripts/build-client.ps1` -> `artifacts/local/client/`
+
+Installer scripts must consume these deployment folders. They must not reimplement the server `dotnet publish` or Flutter `build windows` stages and must not require a separate manual Native Bridge build; Native Bridge is already built by the server bundle script.
+
+Installer 2.0 release entry points:
+- `scripts/build-server-installer.ps1`: invokes the canonical server builder, stages a copy of the server folder, publishes ServiceProvisioner and compiles Server.iss.
+- `scripts/build-client-installer.ps1`: invokes the canonical client builder and compiles Client.iss.
+- `scripts/build-all-installers.ps1`: calls the two installer scripts sequentially and writes a combined SHA-256 release manifest.
+- `installer/scripts/build-release-artifacts.ps1`: backward-compatible wrapper around the full orchestrator.
+
+The original deployment folders remain intact and independently deployable. Installer staging is separate under `artifacts/local/installer-staging/`; final packages are written under `artifacts/local/installers/`.
+
 ## Current implementation snapshot
 
 The Inno branch now contains:
