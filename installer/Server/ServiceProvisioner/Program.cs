@@ -69,6 +69,21 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
+            if (options?.ContainsKey("install") == true)
+            {
+                try
+                {
+                    if (GetServiceAccount() is not null)
+                    {
+                        var restore = RunProcess("sc.exe", $"start {ServiceName}");
+                        WriteLog($"Installation was cancelled. Attempted to restore the previous service state. ExitCode={restore.ExitCode}; Output={restore.Output.Trim()}");
+                    }
+                }
+                catch (Exception restoreError)
+                {
+                    try { WriteLog($"Installation was cancelled, but restoring the previous service state failed: {restoreError}"); } catch { }
+                }
+            }
             return 2;
         }
         catch (Exception ex)
