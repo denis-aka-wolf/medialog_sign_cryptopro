@@ -80,7 +80,9 @@ internal static class Program
             var portText = Required(options, "port");
             if (!int.TryParse(portText, out var port) || port is < 1 or > 65535)
                 throw new ArgumentException("Некорректный HTTPS-порт.");
-            Install(installRoot, bind, advertised, port);
+            var accountMode = options.TryGetValue("account-mode", out var mode) ? mode : "virtual";
+            var requestedAccount = options.TryGetValue("service-account", out var account) ? account : "";
+            Install(installRoot, bind, advertised, port, accountMode, requestedAccount);
             return 0;
         }
         catch (OperationCanceledException)
@@ -167,7 +169,8 @@ internal static class Program
         return result;
     }
 
-    private static void Install(string installRoot, string bind, string advertised, int port)
+    private static void Install(string installRoot, string bind, string advertised, int port,
+        string accountMode, string requestedAccount)
     {
         EnsureAdministrator();
         if (!IPAddress.TryParse(bind, out var bindAddress))
@@ -198,9 +201,21 @@ internal static class Program
         Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
         ConfigureServiceJson(configPath, defaultsPath, bindAddress, advertised, port);
 
-        // New installations default to the Windows virtual service account.
-        // On upgrades, preserve the identity already configured on the existing service.
-        CreateOrUpdateService(serviceExe);
+        // On upgrades, preserve the identity already configured on the service.
+        // On a fresh install, use the account selected in the installer wizard.
+        var existingAccount = GetServiceAccount();
+        var targetAccount = existingAccount ?? accountMode switch
+        {
+            "virtual" => ServiceAccount,
+            "system" => "LocalSystem",
+            "user" when !string.IsNullOrWhiteSpace(requestedAccount) => requestedAccount.Trim(),
+            "user" => throw new InvalidOperationException("Для пользовательской учётной записи не задано имя."),
+            _ => throw new InvalidOperationException("Неизвестный тип учётной записи службы.")
+        };
+        var servicePassword = existingAccount is null && accountMode == "user"
+            ? PromptForServicePassword(targetAccount)
+            : null;
+        CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
         if (sidType.ExitCode != 0)
@@ -485,7 +500,7 @@ internal static class Program
             throw new InvalidOperationException($"Не удалось назначить разрешения для «{directory}». Код icacls: {result.ExitCode}.");
     }
 
-    private static void CreateOrUpdateService(string exe)
+    private static void CreateOrUpdateService(string exe, string requestedAccount, System.Security.SecureString? password)
     {
         var manager = Native.OpenSCManager(null, null, 0x0002);
         if (manager == IntPtr.Zero)
@@ -506,10 +521,24 @@ internal static class Program
             }
             else
             {
-                service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
-                    0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null, ServiceAccount, IntPtr.Zero);
-                if (service == IntPtr.Zero)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось зарегистрировать Windows-службу под виртуальной учётной записью.");
+                IntPtr passwordPointer = IntPtr.Zero;
+                try
+                {
+                    if (password is not null)
+                        passwordPointer = Marshal.SecureStringToGlobalAllocUnicode(password);
+                    service = Native.CreateService(manager, ServiceName, ServiceDisplayName, 0xF01FF,
+                        0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null,
+                        requestedAccount, passwordPointer);
+                    if (service == IntPtr.Zero)
+                        throw new Win32Exception(Marshal.GetLastWin32Error(),
+                            $"Не удалось зарегистрировать Windows-службу под учётной записью «{requestedAccount}». Проверьте пароль и право «Вход в систему в качестве службы».");
+                }
+                finally
+                {
+                    if (passwordPointer != IntPtr.Zero)
+                        Marshal.ZeroFreeGlobalAllocUnicode(passwordPointer);
+                    password?.Dispose();
+                }
             }
         }
         finally
@@ -517,6 +546,44 @@ internal static class Program
             if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
             Native.CloseServiceHandle(manager);
         }
+    }
+
+    private static System.Security.SecureString PromptForServicePassword(string account)
+    {
+        using var form = new Form
+        {
+            Text = "Учётные данные службы Medialog Sign",
+            Width = 480,
+            Height = 190,
+            StartPosition = FormStartPosition.CenterScreen,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false
+        };
+        var label = new Label
+        {
+            Left = 16, Top = 16, Width = 430, Height = 38,
+            Text = $"Введите пароль учётной записи {account}. Пароль не сохраняется в файлах и журналах."
+        };
+        var passwordBox = new TextBox
+        {
+            Left = 16, Top = 60, Width = 430,
+            UseSystemPasswordChar = true
+        };
+        var ok = new Button { Text = "Продолжить", Left = 270, Top = 100, Width = 85, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Отмена", Left = 361, Top = 100, Width = 85, DialogResult = DialogResult.Cancel };
+        form.Controls.AddRange(new Control[] { label, passwordBox, ok, cancel });
+        form.AcceptButton = ok;
+        form.CancelButton = cancel;
+        if (form.ShowDialog() != DialogResult.OK)
+            throw new OperationCanceledException("Установка отменена пользователем.");
+        if (string.IsNullOrEmpty(passwordBox.Text))
+            throw new InvalidOperationException("Пароль пользовательской учётной записи не может быть пустым.");
+        var secure = new System.Security.SecureString();
+        foreach (var character in passwordBox.Text) secure.AppendChar(character);
+        secure.MakeReadOnly();
+        passwordBox.Clear();
+        return secure;
     }
 
     private static void StartInstalledService()
