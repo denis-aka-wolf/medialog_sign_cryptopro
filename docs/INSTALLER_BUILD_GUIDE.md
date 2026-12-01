@@ -172,7 +172,7 @@ Inno Setup включает файлы приложения в {app}, а helper,
 
 Графические ресурсы создаются installer/scripts/generate-wizard-assets.ps1 в installer/assets/.
 
-Server Setup требует UAC elevation (PrivilegesRequired=admin). Client Setup запускается с минимальными привилегиями и предлагает установку для всех пользователей с повышением UAC.
+Server Setup требует UAC elevation (PrivilegesRequired=admin). В мастере сервера задаются bind IP, advertised DNS/IP и HTTPS port, а также выбирается identity службы. После успешного запуска и HTTPS health check итоговая страница показывает advertised URL, localhost, 127.0.0.1, имя компьютера, определённое DNS/FQDN и активные IPv4-адреса. Список адресов информационный: в TLS SAN автоматически добавляется настроенный advertised DNS/IP, но не все обнаруженные IP и имена. Client Setup запускается с минимальными привилегиями и предлагает установку для всех пользователей с повышением UAC.
 
 ## 5. Выходные и промежуточные каталоги
 
