@@ -4,6 +4,7 @@ using Microsoft.Win32;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
+using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
@@ -61,6 +62,12 @@ internal static class Program
                 ExportSettings(Required(options, "install-root"), Required(options, "output"));
                 return 0;
             }
+            if (options.ContainsKey("connection-info"))
+            {
+                WriteConnectionInfo(Required(options, "output"), Required(options, "advertised"),
+                    int.Parse(Required(options, "port"), System.Globalization.CultureInfo.InvariantCulture));
+                return 0;
+            }
             if (options.ContainsKey("diagnostics"))
             {
                 ShowDiagnostics();
@@ -82,7 +89,8 @@ internal static class Program
                 throw new ArgumentException("Некорректный HTTPS-порт.");
             var accountMode = options.TryGetValue("account-mode", out var mode) ? mode : "virtual";
             var requestedAccount = options.TryGetValue("service-account", out var account) ? account : "";
-            Install(installRoot, bind, advertised, port, accountMode, requestedAccount);
+            var resultFile = options.TryGetValue("result-file", out var outputPath) ? outputPath : null;
+            Install(installRoot, bind, advertised, port, accountMode, requestedAccount, resultFile);
             return 0;
         }
         catch (OperationCanceledException)
@@ -170,7 +178,7 @@ internal static class Program
     }
 
     private static void Install(string installRoot, string bind, string advertised, int port,
-        string accountMode, string requestedAccount)
+        string accountMode, string requestedAccount, string? resultFile)
     {
         EnsureAdministrator();
         if (!IPAddress.TryParse(bind, out var bindAddress))
@@ -251,11 +259,81 @@ internal static class Program
         DisableLegacyService();
 
         WriteLog($"Service started and HTTPS health check passed. Identity={actualServiceAccount}; type={ClassifyServiceAccount(actualServiceAccount)}; service={ServiceName}; endpoint={advertised}:{port}.");
-        MessageBox.Show(
-            $"Служба Windows запущена под учётной записью {actualServiceAccount}. Тип identity: {ClassifyServiceAccount(actualServiceAccount)}. HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписания. Эти проверки выполняются отдельно в административной диагностике.",
-            "Medialog Sign: установка службы завершена",
-            MessageBoxButtons.OK, MessageBoxIcon.Information);
+        if (!string.IsNullOrWhiteSpace(resultFile))
+            WriteConnectionInfo(resultFile, advertised, port, actualServiceAccount);
     }
+
+    private static void WriteConnectionInfo(string outputPath, string advertised, int port, string? serviceAccount = null)
+    {
+        var lines = new List<string>
+        {
+            "УСТАНОВКА ЗАВЕРШЕНА: служба запущена, HTTPS health check пройден.",
+            serviceAccount is null ? "" : $"Служба: {ServiceName}; учётная запись: {serviceAccount}",
+            "",
+            $"ОСНОВНОЙ АДРЕС (имя из конфигурации сервера): https://{FormatHost(advertised)}:{port}",
+            "",
+            "ЛОКАЛЬНЫЕ АДРЕСА:"
+        };
+        lines.Add($"https://localhost:{port}");
+        lines.Add($"https://127.0.0.1:{port}");
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "localhost", "127.0.0.1", advertised
+        };
+        var machineName = Environment.MachineName;
+        if (seen.Add(machineName))
+            lines.Add($"https://{FormatHost(machineName)}:{port} (имя компьютера)");
+
+        try
+        {
+            var hostEntry = Dns.GetHostEntry(Dns.GetHostName());
+            var fqdn = hostEntry.HostName?.TrimEnd('.');
+            if (!string.IsNullOrWhiteSpace(fqdn) && seen.Add(fqdn))
+                lines.Add($"https://{FormatHost(fqdn)}:{port} (DNS/FQDN)");
+        }
+        catch (SocketException ex)
+        {
+            lines.Add($"Полное DNS-имя определить не удалось: {ex.Message}");
+        }
+
+        lines.Add("");
+        lines.Add("IPv4-АДРЕСА СЕТЕВЫХ ИНТЕРФЕЙСОВ:");
+        var addresses = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (adapter.OperationalStatus != OperationalStatus.Up ||
+                adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+
+            foreach (var unicast in adapter.GetIPProperties().UnicastAddresses)
+            {
+                var address = unicast.Address;
+                if (address.AddressFamily != AddressFamily.InterNetwork ||
+                    IPAddress.IsLoopback(address) ||
+                    address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                    continue;
+                addresses.Add(address.ToString());
+            }
+        }
+
+        if (addresses.Count == 0)
+            lines.Add("(Активные IPv4-адреса не обнаружены)");
+        else
+            foreach (var address in addresses)
+                lines.Add($"https://{address}:{port}");
+
+        lines.Add("");
+        lines.Add("ВАЖНО: основной адрес выше использует имя, заданное в настройках сервера и включённое в TLS-сертификат при его выпуске.");
+        lines.Add("Для остальных имён и IP сертификат может не содержать соответствующую запись SAN. При проверке TLS клиент может сообщить о несовпадении имени.");
+        lines.Add("Для подключения с другого компьютера также требуется доступность TCP-порта в сети и правилах Windows Firewall.");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+        File.WriteAllLines(outputPath, lines, new System.Text.UTF8Encoding(false));
+    }
+
+    private static string FormatHost(string host) =>
+        IPAddress.TryParse(host, out var address) && address.AddressFamily == AddressFamily.InterNetworkV6
+            ? $"[{host}]" : host;
 
     private static void RunBridgePreflight(string bridgePath)
     {
