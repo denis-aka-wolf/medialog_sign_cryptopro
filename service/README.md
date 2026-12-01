@@ -8,6 +8,7 @@
 - HTTPS listener с TLS-сертификатом, автоматически выпускаемым первичной Medialog PKI.
 - Клиентский сертификат запрашивается на TLS handshake; метод проверки доступности допускает подключение без него, административные методы API требуют mTLS.
 - Certificate Authentication с проверкой TLS-цепочки и последующей авторизацией по постоянному SQLite-реестру клиентов.
+- Medialog Root CA задаётся как `CustomRootTrust`, Issuing CA передаётся как промежуточный сертификат через `AdditionalChainCertificates`; сервер не записывает CA-сертификаты в `CurrentUser\\Root`, `CurrentUser\\CA` или машинные хранилища Windows.
 - Роли и состояния клиентов хранятся в реестре; приостановленные и отозванные клиенты не допускаются.
 - Первоначальный Admin создаётся отдельной локальной утилитой `Medialog.SigningService.AdminBootstrap`: CSR создаётся на машине администратора через Windows CNG, а bootstrap атомарно регистрирует первую Admin identity и её clientAuth-сертификат только при пустом реестре.
 - Проверка состояния Native Bridge и перечисление сертификатов через существующий Native Bridge EXE.
