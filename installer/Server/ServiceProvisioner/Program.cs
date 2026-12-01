@@ -199,7 +199,7 @@ internal static class Program
         {
             var available = Directory.Exists(bridgeRoot)
                 ? string.Join(", ", Directory.GetFiles(bridgeRoot, "bridge-*.exe")
-                    .Select(Path.GetFileName).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                    .Select(file => Path.GetFileName(file)).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
                 : "каталог вариантов отсутствует";
             throw new InvalidOperationException(
                 $"Для установленной CryptoPro CSP версии {cspVersion} нет Native Bridge. " +
