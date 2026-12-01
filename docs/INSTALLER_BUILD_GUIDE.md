@@ -1,0 +1,230 @@
+# Сборка Windows-инсталляторов Medialog Sign CryptoPro
+
+## 1. Назначение и итоговые файлы
+
+Installer 2.0 использует Inno Setup. Сборка состоит из двух уровней: сначала создаются автономные папки приложений, затем они упаковываются в установщики Windows.
+
+| Артефакт | Назначение |
+|---|---|
+| artifacts/local/server/ | Полная папка развёртывания сервера |
+| artifacts/local/client/ | Полная папка развёртывания Flutter-клиента |
+| artifacts/local/installers/Server/Medialog-Server-Setup.exe | Установщик серверной службы |
+| artifacts/local/installers/Client/Medialog-Client-Setup.exe | Установщик клиента |
+| artifacts/local/installers/release-manifest.json | Манифест общего релиза с параметрами и SHA-256 |
+
+Сборка выполняется локально на Windows x64. Инструкции не требуют запуска GitHub Actions.
+
+## 2. Инструменты и исходные компоненты
+
+| Инструмент | Требование | Использование |
+|---|---|---|
+| PowerShell | Windows PowerShell, доступен powershell.exe | Оркестрация |
+| .NET SDK | .NET 10 SDK | Signing Service и ServiceProvisioner |
+| Flutter SDK | Windows desktop support; Dart соответствует client/pubspec.yaml (constraint ^3.14.0) | Клиент |
+| Visual Studio Build Tools | MSVC C++ x64 toolchain и Windows SDK | Native Bridge |
+| CMake | 3.24 или новее | Native Bridge |
+| Inno Setup | 6 или 7, ISCC.exe в PATH или стандартном каталоге | Компиляция .iss |
+| CryptoPro ЭЦП SDK | Общий SDK 2.0.15273 в docs/pki_sdk_docs/SDK | Заголовок CAdES API и x64 import library |
+
+Проверка:
+
+~~~powershell
+dotnet --info
+flutter --version
+dart --version
+cmake --version
+Get-Command ISCC.exe -ErrorAction SilentlyContinue
+~~~
+
+Сборочные скрипты ищут ISCC.exe в стандартных каталогах Program Files для Inno Setup 7 и 6, если он не найден в PATH.
+
+### CryptoPro SDK
+
+Для Native Bridge используются:
+
+~~~text
+docs/pki_sdk_docs/SDK/
+  include/cades.h
+  lib/amd64/cades.lib
+  bin/cades-x64.msi
+~~~
+
+Это общий CryptoPro ЭЦП SDK 2.0.15273. Каталоги sdk_5.0.* содержат материалы CSP SDK и не заменяют cades.h/cades.lib из общего CAdES SDK.
+
+Различайте пакеты:
+- cades-x64.msi — x64 CAdES C API Runtime. Включается в серверный установщик и может устанавливаться автоматически при необходимости.
+- cadescom-x64.msi — COM Runtime, не заменяет C API Runtime: Native Bridge использует C API.
+- cadessdk_2.0.15273.msi — developer package, не является обязательной зависимостью целевой серверной машины и не используется как способ установки x64 Runtime.
+
+CryptoPro CSP, его лицензионный установщик и лицензия в Setup не включаются. Распространять cades-x64.msi можно только с учётом лицензионных условий CryptoPro.
+
+## 3. Точки входа сборки
+
+Команды выполняются из корня репозитория.
+
+### Только серверный установщик
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
+~~~
+
+Параметры:
+- Configuration: Release по умолчанию.
+- Runtime: win-x64, единственная поддерживаемая сейчас архитектура.
+- OutputRoot: каталог итоговых установщиков; по умолчанию artifacts/local/installers.
+
+Сценарий вызывает build-server.ps1, проверяет серверный bundle, копирует его во временный staging, добавляет CAdES Runtime MSI, публикует self-contained .NET 10 ServiceProvisioner, генерирует ресурсы мастера и компилирует installer/Inno/Server.iss. Исходная папка развёртывания сервера не изменяется.
+
+### Только клиентский установщик
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-client-installer.ps1
+~~~
+
+Сценарий вызывает build-client.ps1, проверяет Flutter bundle, генерирует графические ресурсы, компилирует installer/Inno/Client.iss и копирует готовый EXE в итоговый каталог.
+
+### Полный релиз
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
+~~~
+
+Оркестратор вызывает серверный и клиентский сценарии последовательно, проверяет оба EXE и создаёт release-manifest.json.
+
+Параметры:
+
+~~~powershell
+.\scripts\build-all-installers.ps1 -Configuration Release -Runtime win-x64
+.\scripts\build-all-installers.ps1 -OutputRoot 'D:\Releases\MedialogSign'
+~~~
+
+Относительный OutputRoot разрешается относительно корня репозитория, абсолютный используется как задан.
+
+## 4. Состав и порядок сборки
+
+### Серверный deployment bundle
+
+Канонический сценарий: scripts/build-server.ps1.
+
+Он:
+1. Публикует service/Medialog.SigningService для win-x64 с self-contained publish.
+2. Публикует service/Medialog.SigningService.AdminBootstrap в admin-bootstrap/.
+3. Конфигурирует CMake с архитектурой x64 и CRYPTOPRO_SDK_ROOT=docs/pki_sdk_docs/SDK.
+4. Компилирует один Native Bridge против lib/amd64/cades.lib.
+5. Проверяет и помещает Bridge в artifacts/local/server/native-bridge/cryptopro_native_bridge.exe.
+6. Создаёт README-SERVER.txt.
+7. Использует отдельный короткий рабочий каталог в LocalAppData для CMake/MSBuild, чтобы intermediate/output не попадали в Windows TEMP и глубокие пути репозитория.
+8. Публикует результат через staging и резервную копию предыдущей папки, чтобы не потерять прежний bundle при ошибке замены.
+
+Основная структура:
+
+~~~text
+artifacts/local/server/
+  Medialog.SigningService.exe
+  Medialog.SigningService.dll
+  Medialog.SigningService.deps.json
+  Medialog.SigningService.runtimeconfig.json
+  appsettings.json
+  admin-bootstrap/
+    Medialog.SigningService.AdminBootstrap.exe
+    ...
+  native-bridge/
+    cryptopro_native_bridge.exe
+  README-SERVER.txt
+  ...
+~~~
+
+Весь каталог является deployment bundle. Нельзя копировать только главный EXE: нужны self-contained publish-файлы, конфигурация, AdminBootstrap и Native Bridge.
+
+### Клиентский deployment bundle
+
+Канонический сценарий: scripts/build-client.ps1.
+
+Он выполняет flutter pub get и flutter build windows --release в каталоге client/, проверяет результат и формирует artifacts/local/client/. Весь Flutter Release output копируется целиком.
+
+~~~text
+artifacts/local/client/
+  medialog_signing_client.exe
+  flutter_windows.dll
+  data/
+    flutter_assets/
+  README-CLIENT.txt
+  ...
+~~~
+
+Нельзя распространять один EXE без Flutter DLL, папки data, плагинов и остальных файлов Flutter. Это автономная папка приложения, не Windows-служба.
+
+### Серверный Setup payload
+
+scripts/build-server-installer.ps1 создаёт staging:
+- Server/Service — копия server bundle без вложенного native-bridge и с appsettings.defaults.json вместо appsettings.json;
+- Server/ServiceProvisioner/Medialog.ServiceProvisioner.exe — self-contained .NET 10 helper;
+- Server/Runtime/cades-x64.msi — x64 CAdES Runtime;
+- Native Bridge берётся отдельно из artifacts/local/server/native-bridge/.
+
+Inno Setup включает файлы приложения в {app}, а helper, Bridge и MSI помещает во временную область установщика для соответствующих операций. Выбранный Bridge затем копируется в корень установленного сервера как cryptopro_native_bridge.exe.
+
+### Inno Setup
+
+Сценарии:
+- installer/Inno/Server.iss
+- installer/Inno/Client.iss
+
+Графические ресурсы создаются installer/scripts/generate-wizard-assets.ps1 в installer/assets/.
+
+Server Setup требует UAC elevation (PrivilegesRequired=admin). Client Setup запускается с минимальными привилегиями и предлагает установку для всех пользователей с повышением UAC.
+
+## 5. Выходные и промежуточные каталоги
+
+~~~text
+artifacts/local/
+  server/                         # автономная папка сервера
+  client/                         # автономная папка клиента
+  installer-staging/
+    server/
+      Server/
+        Service/
+        ServiceProvisioner/
+        Runtime/
+      Installers/Server/          # промежуточный Server Setup
+  installers/
+    Server/Medialog-Server-Setup.exe
+    Client/Medialog-Client-Setup.exe
+    Installers/Client/             # промежуточный Client Setup от ISCC
+    release-manifest.json          # только при общей сборке
+~~~
+
+artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы.
+
+## 6. Проверка результата
+
+~~~powershell
+$server = '.\artifacts\local\installers\Server\Medialog-Server-Setup.exe'
+$client = '.\artifacts\local\installers\Client\Medialog-Client-Setup.exe'
+Get-Item $server, $client | Select-Object FullName, Length, LastWriteTime
+Get-FileHash $server, $client -Algorithm SHA256
+Get-Content '.\artifacts\local\installers\release-manifest.json'
+~~~
+
+Проверить наличие обоих файлов, ненулевой размер, совпадение SHA-256 с манифестом и запуск на чистой тестовой Windows x64 машине. Манифест фиксирует хеши, но не является цифровой подписью. Описанные скрипты не выполняют Authenticode signing. Для публичного релиза следует отдельно подписать EXE доверенным сертификатом и проверить подпись.
+
+## 7. Частые ошибки
+
+| Ошибка | Проверка |
+|---|---|
+| .NET 10 SDK не найден | dotnet --info; установлен SDK 10, а не только runtime |
+| Flutter SDK не найден | flutter --version, PATH, Windows desktop support, Dart constraint |
+| CMake не найден | cmake --version и PATH |
+| cades.h/cades.lib не найдены | docs/pki_sdk_docs/SDK/include и lib/amd64; не подменять x64 библиотеку x86 |
+| Ошибка MSVC/CMake | MSVC C++ x64 toolchain, Windows SDK и корректный generator |
+| ISCC.exe не найден | Установка Inno Setup 6/7 и PATH |
+| cades-x64.msi не найден | docs/pki_sdk_docs/SDK/bin/cades-x64.msi |
+| Неполный bundle | Исправить базовый builder; installer builder останавливается на отсутствующих файлах |
+| Файлы заняты при замене bundle | Закрыть приложение/службу, проверить блокировку файла и повторить сборку |
+
+Сценарии прекращают работу при ненулевом коде дочерней команды. Успешный запуск PowerShell без проверки результата не является подтверждением сборки.
+
+## 8. Границы проверки
+
+Компиляция Setup не доказывает совместимость каждой Windows редакции, работу CryptoPro CSP, доступ службы к приватным ключам, доверие клиента к Root CA, успешную CAdES подпись, а также корректность обновления/удаления. Для этого нужны целевые испытания по [руководству развёртывания](WINDOWS_DEPLOYMENT_GUIDE.md) и [контрольному списку релиза](RELEASE_CHECKLIST.md).
+
