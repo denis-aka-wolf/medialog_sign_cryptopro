@@ -157,7 +157,7 @@ certutil -hashfile .\MedialogRootCA.cer SHA256
 Import-Certificate -FilePath .\MedialogRootCA.cer -CertStoreLocation Cert:\LocalMachine\Root
 ~~~
 
-Если политика организации предусматривает доверие только для одного профиля, администратор может использовать CurrentUser\\Root из PowerShell этого пользователя. Для централизованной рабочей станции предпочтительно управлять Root CA через доменную Group Policy/MDM. Не импортируйте сертификат, пока fingerprint не сверён.
+Если политика организации предусматривает доверие только для одного профиля, администратор может использовать CurrentUser\Root из PowerShell этого пользователя. Для централизованной рабочей станции предпочтительно управлять Root CA через доменную Group Policy/MDM. Не импортируйте сертификат, пока fingerprint не сверён.
 
 ## 6. Проверка сервера
 
