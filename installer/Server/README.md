@@ -73,7 +73,15 @@ Helper применяет ACL по SID service identity: чтение/выпол
 
 Ярлык «Диагностика сервера» запускает ServiceProvisioner с параметром `--diagnostics`.
 
-## Разделение хранилищ сертификатов\n\nNative Bridge для CAdES-подписания использует `LocalMachine\\MY`. Это машинное хранилище сертификатов подписантов. Закрытый ключ должен находиться в контейнере CryptoPro, созданном/установленном в области компьютера, и иметь ACL для `NT SERVICE\\MedialogSign`. Нельзя автоматически назначать ACL на произвольный путь контейнера: CryptoPro поддерживает разные типы носителей и провайдеров, поэтому права проверяются на фактическом контейнере.\n\nВнутренние Root CA, Issuing CA и TLS-сертификат HTTPS-сервера остаются в `CurrentUser\\MY` контекста службы и управляются `PkiBootstrapService`. Не смешивать эти сертификаты с сертификатами подписантов документов.\n\n`list-certificates` и preflight не доказывают возможность использовать закрытый ключ. Критерий готовности: реальная тестовая CAdES-подпись и её проверка через API Signing Service под `NT SERVICE\\MedialogSign`.\n\n## PKI security gate
+## Разделение хранилищ сертификатов
+
+Native Bridge для CAdES-подписания использует `LocalMachine\\MY`. Это машинное хранилище сертификатов подписантов. Закрытый ключ должен находиться в контейнере CryptoPro, созданном/установленном в области компьютера, и иметь ACL для `NT SERVICE\\MedialogSign`. Нельзя автоматически назначать ACL на произвольный путь контейнера: CryptoPro поддерживает разные типы носителей и провайдеров, поэтому права проверяются на фактическом контейнере.
+
+Внутренние Root CA, Issuing CA и TLS-сертификат HTTPS-сервера остаются в `CurrentUser\\MY` контекста службы и управляются `PkiBootstrapService`. Не смешивать эти сертификаты с сертификатами подписантов документов.
+
+`list-certificates` и preflight не доказывают возможность использовать закрытый ключ. Критерий готовности: реальная тестовая CAdES-подпись и её проверка через API Signing Service под `NT SERVICE\\MedialogSign`.
+
+## PKI security gate
 
 Текущий PKI bootstrap создаёт/использует Root CA, Issuing CA и TLS certificate в Windows user context службы. В исходнике `PkiBootstrapService` отмечено, что Root CA private key остаётся online в bootstrap и должен быть перенесён в отдельную offline/admin identity до production. Это отдельный обязательный security gate, а не функция инсталлятора.
 
