@@ -66,7 +66,7 @@ Server Setup:
 - выполняет CryptoPro Bridge preflight до остановки существующей службы;
 - при необходимости устанавливает CAdES C API Runtime x64;
 - показывает текущую service identity при обновлении;
-- позволяет использовать/создать локальную `.\MedialogSign` или выбрать другую учётную запись Windows;
+- предлагает `NT SERVICE\MedialogSign` (по умолчанию), `LocalSystem` или обычную локальную/доменную учётную запись; при обновлении существующей `MedialogSign` сохраняет её фактическую identity;
 - настраивает service logon right, ACL, Windows service и firewall rule;
 - запускает службу и ожидает HTTPS `/api/v1/health`.
 
