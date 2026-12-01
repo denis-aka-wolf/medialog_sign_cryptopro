@@ -229,7 +229,7 @@ It requires the CSR and output paths described by the AdminBootstrap command-lin
     }
 }
 catch {
-    Write-Error -ErrorRecord $_
+    Write-Host "SERVER BUNDLE BUILD FAILED: $($_.Exception.Message)" -ForegroundColor Red
     throw
 }
 finally {
