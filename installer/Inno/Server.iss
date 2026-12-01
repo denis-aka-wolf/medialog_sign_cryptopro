@@ -6,7 +6,7 @@
   #define ServerPayloadDir RepoRoot + "artifacts\installer-staging\Server\Service"
 #endif
 #ifndef BridgePayloadDir
-  #define BridgePayloadDir ServerPayloadDir + "\native-bridges"
+  #define BridgePayloadDir ServerPayloadDir + "\native-bridge"
 #endif
 #define AppId "{{F7F9CFF3-7D55-4D29-9C36-6C3D0C82E43A}}"
 #define AppName "Medialog Sign CryptoPro Server"
