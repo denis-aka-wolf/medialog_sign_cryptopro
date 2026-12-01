@@ -300,21 +300,28 @@ internal static class Program
         lines.Add("");
         lines.Add("IPv4-АДРЕСА СЕТЕВЫХ ИНТЕРФЕЙСОВ:");
         var addresses = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+        try
         {
-            if (adapter.OperationalStatus != OperationalStatus.Up ||
-                adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
-                continue;
-
-            foreach (var unicast in adapter.GetIPProperties().UnicastAddresses)
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
             {
-                var address = unicast.Address;
-                if (address.AddressFamily != AddressFamily.InterNetwork ||
-                    IPAddress.IsLoopback(address) ||
-                    address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
                     continue;
-                addresses.Add(address.ToString());
+
+                foreach (var unicast in adapter.GetIPProperties().UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily != AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(address) ||
+                        address.ToString().StartsWith("169.254.", StringComparison.Ordinal))
+                        continue;
+                    addresses.Add(address.ToString());
+                }
             }
+        }
+        catch (NetworkInformationException ex)
+        {
+            lines.Add($"Не удалось перечислить сетевые интерфейсы: {ex.Message}");
         }
 
         if (addresses.Count == 0)
@@ -328,7 +335,7 @@ internal static class Program
         lines.Add("Для остальных имён и IP сертификат может не содержать соответствующую запись SAN. При проверке TLS клиент может сообщить о несовпадении имени.");
         lines.Add("Для подключения с другого компьютера также требуется доступность TCP-порта в сети и правилах Windows Firewall.");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
-        File.WriteAllLines(outputPath, lines, new System.Text.UTF8Encoding(false));
+        File.WriteAllLines(outputPath, lines, new System.Text.UTF8Encoding(true));
     }
 
     private static string FormatHost(string host) =>
