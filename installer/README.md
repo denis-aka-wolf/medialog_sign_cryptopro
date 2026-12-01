@@ -12,7 +12,7 @@ Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup
 - Inno Setup 6 or 7 for both graphical setup wizards, version registration, file deployment, upgrades and uninstall entry points.
 - Existing Medialog application icon and Russian-language wizard pages.
 - A separate .NET 10 Windows helper performs service-account validation and Windows Service Control Manager operations. It is not a second installer.
-- CryptoPro CSP remains a vendor prerequisite and is not bundled. The x64 CAdES C API Runtime MSI (`cades-x64.msi`) is bundled in the server installer and installed silently only when the selected Native Bridge preflight reports that `cades.dll` is missing. `cadescom-x64.msi` is not a substitute.
+- CryptoPro CSP remains a vendor prerequisite and is not bundled. The x64 CAdES C API Runtime MSI (`cades-x64.msi`) is bundled in the server installer and installed silently only when the x64 Native Bridge preflight reports a missing CAdES native runtime or Side-by-Side dependency (including activation error 14001). The full developer SDK MSI is not installed on the server because its observed registration is x86 and cannot satisfy the x64 Bridge dependency. `cadescom-x64.msi` is not a substitute.
 
 ## Build architecture
 
