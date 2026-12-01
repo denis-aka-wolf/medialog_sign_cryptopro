@@ -51,9 +51,9 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
 - Существующая конфигурация резервируется и объединяется с defaults; ProgramData сохраняется при обычном удалении.
 
-Health check не подтверждает доступ к приватному ключу и реальное подписание. Native Bridge открывает `LocalMachine\MY` для сертификатов подписантов; сертификат должен быть связан с машинным контейнером CryptoPro, а `NT SERVICE\MedialogSign` должен иметь право использования private key. Внутренние Root CA, Issuing CA и TLS-сертификат остаются в `CurrentUser\MY` процесса службы.
+Health check не подтверждает доступ к приватному ключу и реальное подписание. Native Bridge определяет тип identity по SID процесса: для обычной пользовательской учётной записи открывает `CurrentUser\MY`, для `NT SERVICE` и встроенных системных identity открывает `LocalMachine\MY`. Сертификат должен быть связан с контейнером соответствующего типа и доступен фактической identity. Внутренние Root CA, Issuing CA и TLS-сертификат остаются в `CurrentUser\MY` процесса службы.
 
-`GET /api/v1/admin/diagnostics` показывает service identity, фактический профиль, доступность обоих хранилищ и runtime. `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из `LocalMachine\MY`. `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}` выполняет CAdES-BES detached sign + verify внутри процесса службы и является обязательным тестом ключа.
+`GET /api/v1/admin/diagnostics` показывает service identity, SID, тип учётной записи, фактический профиль, выбранное хранилище, соответствие выбора Native Bridge, доступность хранилищ и runtime. `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из автоматически выбранного хранилища. `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}` выполняет CAdES-BES detached sign + verify внутри процесса службы и является обязательным тестом ключа.
 
 ## Текущая реализация Client Setup
 
@@ -81,7 +81,7 @@ Client:
 
 ## Критические security gates
 
-1. **Service identity и private key access.** Внутренняя PKI службы использует `CurrentUser\MY`; сертификаты подписантов Native Bridge использует из `LocalMachine\MY`. Нужно доказать доступ к CryptoPro CSP, CAdES и машинному контейнеру ключа под конечной service identity, включая Session 0 и токены. Обязателен `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`.
+1. **Service identity и private key access.** Внутренняя PKI службы использует `CurrentUser\MY`; хранилище сертификатов подписантов выбирается по SID фактической identity (`CurrentUser\MY` для обычного пользователя, `LocalMachine\MY` для `NT SERVICE`/системных identity). Нужно доказать доступ к CryptoPro CSP, CAdES и соответствующему контейнеру ключа под конечной identity, включая Session 0 и токены. Обязателен `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`.
 2. **Root CA private key.** Текущий `PkiBootstrapService` оставляет Root CA private key online в bootstrap. Комментарий в исходнике требует перенести его в отдельную offline/admin identity до production. Это не решается установщиком.
 3. **Client trust and enrollment.** Root CA fingerprint должен быть проверен независимым каналом. Автоматический мастер выпуска/установки клиентского сертификата не входит в текущий installer flow.
 4. **Backups and recovery.** ProgramData backup не равен резервной копии CNG/CryptoPro private keys. Нужен отдельный проверенный план восстановления PKI и signing keys.
@@ -95,7 +95,7 @@ Client:
 - Server first install с NT SERVICE\MedialogSign, создание Service SID и ACL, занятый порт, preflight failure, upgrade с legacy-службой и старым локальным профилем, rollback, отмену и uninstall.
 - Reboot persistence и сохранность ProgramData.
 - TLS SAN, Root CA trust, mTLS и роли.
-- CryptoPro CSP/CAdES, машинное хранилище signer certificates, ACL private key для Service SID и реальную CAdES подпись/проверку через signing self-test endpoint под service identity.
+- CryptoPro CSP/CAdES, выбранное по типу identity хранилище signer certificates, ACL private key и реальную CAdES подпись/проверку через signing self-test endpoint под service identity.
 - Session 0, hardware token, PIN и поведение после reboot/RDP/logoff.
 - Authenticode signing итоговых EXE, если доступен release signing certificate.
 
