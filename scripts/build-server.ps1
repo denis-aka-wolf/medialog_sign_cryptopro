@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$CryptoProSdkRoot = 'C:\Program Files (x86)\Crypto Pro\SDK',
+    [string]$SdkArchiveRoot = '',
     [string]$Configuration = 'Release',
     [string]$RuntimeIdentifier = 'win-x64'
 )
@@ -39,10 +39,14 @@ $NativeDir = Join-Path $ProjectRoot 'native'
 $BuildDir = Join-Path $NativeDir 'build-x64'
 $LocalArtifactsRoot = Join-Path $ProjectRoot 'artifacts\local'
 $OutputRoot = Join-Path $LocalArtifactsRoot 'server'
+if ([string]::IsNullOrWhiteSpace($SdkArchiveRoot)) { $SdkArchiveRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs' }
+$SdkArchiveRoot = [System.IO.Path]::GetFullPath($SdkArchiveRoot)
 $BuildToken = '{0}-{1}' -f $PID, ([Guid]::NewGuid().ToString('N'))
 $StagingRoot = Join-Path $LocalArtifactsRoot "server.building.$BuildToken"
 $BackupRoot = Join-Path $LocalArtifactsRoot "server.backup.$BuildToken"
-$BridgeExe = Join-Path $BuildDir "$Configuration\cryptopro_native_bridge.exe"
+$BridgeOutputRoot = Join-Path $StagingRoot 'native-bridges'
+$NativeWorkRoot = Join-Path $StagingRoot '.native-build-work'
+$SdkVersions = @('5.0.11455', '5.0.12000', '5.0.13003', '5.0.13840')
 $PreviousOutputMoved = $false
 $NewOutputInstalled = $false
 
@@ -55,11 +59,11 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     throw 'CMake 3.24 or newer was not found in PATH.'
 }
-if (-not (Test-Path -LiteralPath (Join-Path $CryptoProSdkRoot 'include\cades.h'))) {
-    throw "CryptoPro SDK header not found: $CryptoProSdkRoot\include\cades.h"
-}
-if (-not (Test-Path -LiteralPath (Join-Path $CryptoProSdkRoot 'lib\amd64\cades.lib'))) {
-    throw "CryptoPro x64 import library not found: $CryptoProSdkRoot\lib\amd64\cades.lib"
+foreach ($version in $SdkVersions) {
+    $archive = Join-Path $SdkArchiveRoot "sdk_$version.zip"
+    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
+        throw "CryptoPro SDK archive not found: $archive"
+    }
 }
 if (-not (Test-Path -LiteralPath $ServiceProject)) {
     throw "Signing Service project not found: $ServiceProject"
@@ -71,24 +75,46 @@ if (-not (Test-Path -LiteralPath $BootstrapProject)) {
 $null = New-Item -ItemType Directory -Force -Path $LocalArtifactsRoot
 $null = New-Item -ItemType Directory -Path $StagingRoot
 $null = New-Item -ItemType Directory -Path (Join-Path $StagingRoot 'admin-bootstrap')
+$null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
 
 try {
-    Write-Host '[1/4] Building Native Bridge (x64)...' -ForegroundColor Cyan
-    Invoke-Checked -FilePath 'cmake' -Arguments @(
-        '-S', $NativeDir,
-        '-B', $BuildDir,
-        '-A', 'x64',
-        "-DCRYPTOPRO_SDK_ROOT=$CryptoProSdkRoot"
-    )
-    Invoke-Checked -FilePath 'cmake' -Arguments @(
-        '--build', $BuildDir,
-        '--config', $Configuration,
-        '--parallel'
-    )
+    Write-Host '[1/4] Building Native Bridge variants for all supported CryptoPro SDK versions...' -ForegroundColor Cyan
+    foreach ($version in $SdkVersions) {
+        Write-Host "  -> CryptoPro SDK $version" -ForegroundColor Yellow
+        $extractRoot = Join-Path $NativeWorkRoot "sdk-$version"
+        $buildRoot = Join-Path $NativeWorkRoot "build-$version"
+        $archive = Join-Path $SdkArchiveRoot "sdk_$version.zip"
+        $null = New-Item -ItemType Directory -Force -Path $extractRoot
+        Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
 
-    if (-not (Test-Path -LiteralPath $BridgeExe -PathType Leaf)) {
-        throw "Native Bridge executable was not produced: $BridgeExe"
+        $header = Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse | Select-Object -First 1
+        if ($null -eq $header) { throw "SDK $version archive does not contain cades.h." }
+        $sdkRoot = $header.Directory.Parent.FullName
+        $importLibrary = Join-Path $sdkRoot 'lib\amd64\cades.lib'
+        if (-not (Test-Path -LiteralPath $importLibrary -PathType Leaf)) {
+            throw "SDK $version x64 import library not found: $importLibrary"
+        }
+
+        Invoke-Checked -FilePath 'cmake' -Arguments @(
+            '-S', $NativeDir,
+            '-B', $buildRoot,
+            '-A', 'x64',
+            "-DCRYPTOPRO_SDK_ROOT=$sdkRoot"
+        )
+        Invoke-Checked -FilePath 'cmake' -Arguments @('--build', $buildRoot, '--config', $Configuration, '--parallel')
+
+        $bridgeExe = Join-Path $buildRoot "$Configuration\cryptopro_native_bridge.exe"
+        if (-not (Test-Path -LiteralPath $bridgeExe -PathType Leaf)) {
+            throw "Native Bridge for SDK $version was not produced: $bridgeExe"
+        }
+        $versionOutput = Join-Path $BridgeOutputRoot $version
+        $null = New-Item -ItemType Directory -Force -Path $versionOutput
+        Copy-Item -LiteralPath $bridgeExe -Destination (Join-Path $versionOutput 'cryptopro_native_bridge.exe') -Force
+        if ((Get-Item -LiteralPath (Join-Path $versionOutput 'cryptopro_native_bridge.exe')).Length -lt 100KB) {
+            throw "Native Bridge for SDK $version appears incomplete."
+        }
     }
+    Remove-DirectoryBestEffort -Path $NativeWorkRoot
 
     Write-Host '[2/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
     Invoke-Checked -FilePath 'dotnet' -Arguments @(
@@ -110,7 +136,6 @@ try {
         '-p:UseAppHost=true'
     )
 
-    Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe') -Force
 
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
@@ -119,9 +144,9 @@ try {
         'Medialog.SigningService.deps.json',
         'Medialog.SigningService.runtimeconfig.json',
         'appsettings.json',
-        'cryptopro_native_bridge.exe',
         'admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe'
     )
+    foreach ($version in $SdkVersions) { $RequiredFiles += "native-bridges\$version\cryptopro_native_bridge.exe" }
     foreach ($RelativePath in $RequiredFiles) {
         $FullPath = Join-Path $StagingRoot $RelativePath
         if (-not (Test-Path -LiteralPath $FullPath -PathType Leaf)) {
@@ -136,7 +161,7 @@ MEDIALOG SIGNING SERVER BUNDLE
 Contents:
 - Medialog.SigningService.exe and self-contained .NET publish files
 - appsettings.json
-- cryptopro_native_bridge.exe
+- native-bridges\<CSP-version>\cryptopro_native_bridge.exe for each supported CryptoPro CSP SDK
 - admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe and its publish files
 
 The .NET runtime is included by self-contained publish.
@@ -148,19 +173,23 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
   and permissions to the configured %ProgramData%\Medialog\SigningService directories.
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
+The bundle contains four Native Bridge builds. The Server Setup installer detects the installed
+CryptoPro CSP version, selects only the matching Bridge, and validates it before stopping or
+replacing an existing service. If the installed CSP version is not one of the bundled versions,
+installation stops without modifying the existing service.
+
 CryptoPro CSP is a machine-level licensed prerequisite and is not included in the application bundle.
-The Server Setup installer separately packages the repository's official cades-x64.msi and
-installs the CAdES C API Runtime silently when its initial Native Bridge preflight fails.
-For manual deployment from this standalone bundle, install CAdES Runtime x64 separately.
+The Server Setup installer separately packages cades-x64.msi and installs the CAdES C API Runtime
+silently when its initial Native Bridge preflight reports that the runtime is missing.
 The separate cadescom-x64.msi package is not a substitute for cades-x64.msi.
-The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable is not required for the Bridge itself.
-The CryptoPro SDK is needed only to build cryptopro_native_bridge.exe.
+The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable
+is not required for the Bridge itself.
+
+For manual deployment, copy the Bridge matching the installed CSP version from native-bridges\<version>
+to the server root as cryptopro_native_bridge.exe before starting the service.
 
 Default HTTPS port: 8443.
-Native Bridge path: .\cryptopro_native_bridge.exe
-
 AdminBootstrap is a one-time administrative utility, not a second Windows service.
-It requires the CSR and output paths described by the AdminBootstrap command-line usage.
 '@
     Set-Content -LiteralPath (Join-Path $StagingRoot 'README-SERVER.txt') -Value $Readme -Encoding UTF8
 
