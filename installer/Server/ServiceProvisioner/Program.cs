@@ -559,7 +559,7 @@ internal static class Program
         };
         var status = Native.LsaOpenPolicy(IntPtr.Zero, ref attributes, policyCreateAccount, out var policy);
         if (status != 0)
-            throw new Win32Exception(Native.LsaNtStatusToWinError(status),
+            throw new Win32Exception((int)Native.LsaNtStatusToWinError(status),
                 "Не удалось открыть локальную политику безопасности для назначения права входа службы.");
 
         var sidBytes = new byte[accountSid.BinaryLength];
@@ -577,7 +577,7 @@ internal static class Program
             };
             status = Native.LsaAddAccountRights(policy, sidPointer, ref right, 1);
             if (status != 0)
-                throw new Win32Exception(Native.LsaNtStatusToWinError(status),
+                throw new Win32Exception((int)Native.LsaNtStatusToWinError(status),
                     "Не удалось назначить учётной записи право «Вход в систему в качестве службы».");
         }
         finally
