@@ -97,7 +97,7 @@ The service-provisioning dialog then detects whether the local `.` + `\\` + `Med
 The server installer embeds all four Native Bridge executables but installs only the one matching the detected machine-level CryptoPro CSP build. The helper reads CryptoPro's current-version registry registration, with the uninstall registry as a fallback. It requires an exact match to one of `5.0.11455`, `5.0.12000`, `5.0.13003` or `5.0.13840`; an unknown or ambiguous CSP version stops setup before an existing service is stopped. The selected Bridge is then copied to the server application root as `cryptopro_native_bridge.exe`.
 
 The service helper:
-- preserves the registered service identity during upgrades and repairs; it only asks for the password on first install or if Windows rejects the stored service credentials;
+- displays the registered service identity during upgrades and lets the operator retain it or deliberately select another identity; retaining the current identity reuses the credentials already stored by Windows, while a changed or newly created identity requires a password;
 - detects the installed CSP build, chooses its exact matching Native Bridge, then runs Native Bridge `status` as a machine-level preflight and checks that CAdES Runtime and at least one CryptoPro CSP provider are present;
 - validates the account SID;
 - assigns and checks \`SeServiceLogonRight\`;
