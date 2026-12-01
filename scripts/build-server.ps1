@@ -1,6 +1,5 @@
 [CmdletBinding()]
 param(
-    [string]$SdkArchiveRoot = '',
     [string]$Configuration = 'Release',
     [string]$RuntimeIdentifier = 'win-x64'
 )
@@ -38,14 +37,12 @@ $BootstrapProject = Join-Path $ProjectRoot 'service\Medialog.SigningService.Admi
 $NativeDir = Join-Path $ProjectRoot 'native'
 $LocalArtifactsRoot = Join-Path $ProjectRoot 'artifacts\local'
 $OutputRoot = Join-Path $LocalArtifactsRoot 'server'
-if ([string]::IsNullOrWhiteSpace($SdkArchiveRoot)) { $SdkArchiveRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs' }
-$SdkArchiveRoot = [System.IO.Path]::GetFullPath($SdkArchiveRoot)
 $BuildToken = '{0}-{1}' -f $PID, ([Guid]::NewGuid().ToString('N'))
 $StagingRoot = Join-Path $LocalArtifactsRoot "server.building.$BuildToken"
 $BackupRoot = Join-Path $LocalArtifactsRoot "server.backup.$BuildToken"
-$BridgeOutputRoot = Join-Path $StagingRoot 'native-bridges'
+$BridgeOutputRoot = Join-Path $StagingRoot 'native-bridge'
 $NativeWorkRoot = Join-Path $StagingRoot '.native-build-work'
-$SdkVersions = @('5.0.11455', '5.0.12000', '5.0.13003', '5.0.13840')
+$CadesSdkRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs\SDK'
 $PreviousOutputMoved = $false
 $NewOutputInstalled = $false
 
@@ -58,15 +55,8 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     throw 'CMake 3.24 or newer was not found in PATH.'
 }
-if (-not (Get-Command Expand-Archive -ErrorAction SilentlyContinue)) {
-    throw 'PowerShell Expand-Archive is required to unpack CryptoPro SDK archives.'
-}
-foreach ($version in $SdkVersions) {
-    $archive = Join-Path $SdkArchiveRoot "sdk_$version.zip"
-    if (-not (Test-Path -LiteralPath $archive -PathType Leaf)) {
-        throw "CryptoPro SDK archive not found: $archive"
-    }
-}
+if (-not (Test-Path -LiteralPath (Join-Path $CadesSdkRoot 'include\cades.h') -PathType Leaf)) { throw 'CAdES SDK include\cades.h was not found.' }
+if (-not (Test-Path -LiteralPath (Join-Path $CadesSdkRoot 'lib\amd64\cades.lib') -PathType Leaf)) { throw 'CAdES SDK lib\amd64\cades.lib was not found.' }
 if (-not (Test-Path -LiteralPath $ServiceProject)) {
     throw "Signing Service project not found: $ServiceProject"
 }
@@ -100,76 +90,17 @@ try {
 
     $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
 
-    Write-Host '[3/4] Building Native Bridge variants for all supported CryptoPro SDK versions...' -ForegroundColor Cyan
-    foreach ($version in $SdkVersions) {
-        Write-Host "  -> CryptoPro SDK $version" -ForegroundColor Yellow
-        $extractRoot = Join-Path $NativeWorkRoot "sdk-$version"
-        $buildRoot = Join-Path $NativeWorkRoot "build-$version"
-        $archive = Join-Path $SdkArchiveRoot "sdk_$version.zip"
-        $null = New-Item -ItemType Directory -Force -Path $extractRoot
-        Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
-
-        # SDK archives are not guaranteed to have the same top-level directory.
-        # Resolve the SDK root from the x64 import library, then verify that its
-        # matching CAdES header belongs to the same SDK tree.
-        $sdkRoot = $null
-        $headers = @(Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse -ErrorAction Stop)
-        $libraries = @(Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.lib' -File -Recurse -ErrorAction Stop |
-            Where-Object {
-                $_.Directory.Name -ieq 'amd64' -and
-                $_.Directory.Parent -and
-                $_.Directory.Parent.Name -ieq 'lib'
-            })
-
-        foreach ($library in $libraries) {
-            $candidateRoot = $library.Directory.Parent.Parent.FullName
-            $includeRoot = Join-Path $candidateRoot 'include'
-            $matchingHeader = $headers | Where-Object {
-                $_.FullName.StartsWith($includeRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)
-            } | Select-Object -First 1
-
-            if ($null -ne $matchingHeader) {
-                $sdkRoot = $candidateRoot
-                break
-            }
-        }
-
-        if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
-            $headerPaths = @($headers | Select-Object -First 10 | ForEach-Object { $_.FullName.Replace($extractRoot, '<SDK>') })
-            $libraryPaths = @(Get-ChildItem -LiteralPath $extractRoot -Filter '*.lib' -File -Recurse -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -ieq 'cades.lib' -or $_.Directory.Name -ieq 'amd64' } |
-                Select-Object -First 20 |
-                ForEach-Object { $_.FullName.Replace($extractRoot, '<SDK>') })
-
-            throw ("SDK {0} archive layout is unsupported. Expected cades.h under an include directory and cades.lib under lib\\amd64. Found headers: [{1}]. Found candidate libraries: [{2}]." -f
-                $version, ($headerPaths -join '; '), ($libraryPaths -join '; '))
-        }
-
-        Invoke-Checked -FilePath 'cmake' -Arguments @(
-            '-S', $NativeDir,
-            '-B', $buildRoot,
-            '-A', 'x64',
-            "-DCRYPTOPRO_SDK_ROOT=$sdkRoot"
-        )
-        Invoke-Checked -FilePath 'cmake' -Arguments @('--build', $buildRoot, '--config', $Configuration, '--parallel')
-
-        $bridgeExe = Join-Path $buildRoot "$Configuration\cryptopro_native_bridge.exe"
-        if (-not (Test-Path -LiteralPath $bridgeExe -PathType Leaf)) {
-            throw "Native Bridge for SDK $version was not produced: $bridgeExe"
-        }
-        $versionOutput = Join-Path $BridgeOutputRoot $version
-        $null = New-Item -ItemType Directory -Force -Path $versionOutput
-        Copy-Item -LiteralPath $bridgeExe -Destination (Join-Path $versionOutput 'cryptopro_native_bridge.exe') -Force
-        if ((Get-Item -LiteralPath (Join-Path $versionOutput 'cryptopro_native_bridge.exe')).Length -lt 100KB) {
-            throw "Native Bridge for SDK $version appears incomplete."
-        }
-    }
-    try {
-        Remove-Item -LiteralPath $NativeWorkRoot -Recurse -Force -ErrorAction Stop
-    }
-    catch {
-        throw "Could not remove temporary SDK/build files before packaging: $($_.Exception.Message)"
-    }
+    Write-Host '[3/4] Building Native Bridge against shared CAdES SDK 2.0.15273...' -ForegroundColor Cyan
+    $null = New-Item -ItemType Directory -Force -Path $BridgeOutputRoot,$NativeWorkRoot
+    $buildRoot = Join-Path $NativeWorkRoot 'build'
+    Invoke-Checked -FilePath 'cmake' -Arguments @('-S', $NativeDir, '-B', $buildRoot, '-A', 'x64', "-DCRYPTOPRO_SDK_ROOT=$CadesSdkRoot")
+    Invoke-Checked -FilePath 'cmake' -Arguments @('--build', $buildRoot, '--config', $Configuration, '--parallel')
+    $bridgeExe = Join-Path $buildRoot "$Configuration\cryptopro_native_bridge.exe"
+    if (-not (Test-Path -LiteralPath $bridgeExe -PathType Leaf)) { throw "Native Bridge was not produced: $bridgeExe" }
+    $bridgeDestination = Join-Path $BridgeOutputRoot 'cryptopro_native_bridge.exe'
+    Copy-Item -LiteralPath $bridgeExe -Destination $bridgeDestination -Force
+    if ((Get-Item -LiteralPath $bridgeDestination).Length -lt 100KB) { throw 'Native Bridge appears incomplete.' }
+    Remove-Item -LiteralPath $NativeWorkRoot -Recurse -Force -ErrorAction Stop
 
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
@@ -180,7 +111,7 @@ try {
         'appsettings.json',
         'admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe'
     )
-    foreach ($version in $SdkVersions) { $RequiredFiles += "native-bridges\$version\cryptopro_native_bridge.exe" }
+    $RequiredFiles += 'native-bridge\cryptopro_native_bridge.exe'
     foreach ($RelativePath in $RequiredFiles) {
         $FullPath = Join-Path $StagingRoot $RelativePath
         if (-not (Test-Path -LiteralPath $FullPath -PathType Leaf)) {
@@ -195,7 +126,7 @@ MEDIALOG SIGNING SERVER BUNDLE
 Contents:
 - Medialog.SigningService.exe and self-contained .NET publish files
 - appsettings.json
-- native-bridges\<CSP-version>\cryptopro_native_bridge.exe for each supported CryptoPro CSP SDK
+- native-bridge\cryptopro_native_bridge.exe
 - admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe and its publish files
 
 The .NET runtime is included by self-contained publish.
@@ -207,10 +138,7 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
   and permissions to the configured %ProgramData%\Medialog\SigningService directories.
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
-The bundle contains four Native Bridge builds. The Server Setup installer detects the installed
-CryptoPro CSP version, selects only the matching Bridge, and validates it before stopping or
-replacing an existing service. If the installed CSP version is not one of the bundled versions,
-installation stops without modifying the existing service.
+The bundle contains one Native Bridge build linked against the shared CAdES SDK. The Bridge uses the installed CryptoPro CSP and CAdES Runtime at execution time. The installer validates it before stopping or replacing an existing service.
 
 CryptoPro CSP is a machine-level licensed prerequisite and is not included in the application bundle.
 The Server Setup installer separately packages cades-x64.msi and installs the CAdES C API Runtime
@@ -219,8 +147,7 @@ The separate cadescom-x64.msi package is not a substitute for cades-x64.msi.
 The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable
 is not required for the Bridge itself.
 
-For manual deployment, copy the Bridge matching the installed CSP version from native-bridges\<version>
-to the server root as cryptopro_native_bridge.exe before starting the service.
+For manual deployment, copy native-bridge\cryptopro_native_bridge.exe to the server root as cryptopro_native_bridge.exe before starting the service.
 
 Default HTTPS port: 8443.
 AdminBootstrap is a one-time administrative utility, not a second Windows service.
