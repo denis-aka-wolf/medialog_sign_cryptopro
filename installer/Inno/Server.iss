@@ -397,21 +397,26 @@ begin
   end;
 end;
 
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = UserAccountPage.ID) and (AccountPage.SelectedValueIndex <> 2);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Params, HelperPath: string;
+  Params, HelperPath, AccountMode: string;
 begin
   if CurStep = ssPostInstall then
   begin
     if not CopyFile(TempBridgePath, ExpandConstant('{app}\cryptopro_native_bridge.exe'), False) then
       RaiseException('Не удалось установить выбранный Native Bridge в каталог сервера.');
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
+    AccountMode := 'virtual';
+    if AccountPage.SelectedValueIndex = 1 then AccountMode := 'system';
+    if AccountPage.SelectedValueIndex = 2 then AccountMode := 'user';
     Params := '--install --install-root "' + ExpandConstant('{app}') +
-      '" --account-mode "' +
-      (ifthen(AccountPage.SelectedValueIndex = 1, 'system',
-        ifthen(AccountPage.SelectedValueIndex = 2, 'user', 'virtual'))) +
-      '"';
+      '" --account-mode "' + AccountMode + '"';
     if AccountPage.SelectedValueIndex = 2 then
       Params := Params + ' --service-account "' + Trim(UserAccountPage.Values[0]) + '"';
     Params := Params +
