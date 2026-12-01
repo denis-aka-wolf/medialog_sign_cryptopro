@@ -59,7 +59,7 @@ $manifest = [ordered]@{
         installer = 'Client/Medialog-Client-Setup.exe'
         sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
     }
-    note = 'The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer selects the exact CSP-matched Bridge and preflights it before changing the existing service.'
+    note = 'The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer preflights the single Native Bridge against the target machine's CryptoPro CSP and CAdES Runtime before changing the existing service.'
 }
 $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
