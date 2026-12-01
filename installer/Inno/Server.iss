@@ -322,7 +322,7 @@ end;
 
 function ReadDiagnosticLog(const FileName: String): String;
 var
-  Contents: AnsiString;
+  LogLines: TStringList;
 begin
   if not FileExists(FileName) then
   begin
@@ -330,12 +330,20 @@ begin
     exit;
   end;
 
-  if not LoadStringFromFile(FileName, Contents) then
-    Result := 'Не удалось прочитать файл журнала:' + #13#10 + FileName
-  else if Contents = '' then
-    Result := '(Файл журнала пуст)' + #13#10 + FileName
-  else
-    Result := Contents;
+  LogLines := TStringList.Create;
+  try
+    try
+      LogLines.LoadFromFile(FileName);
+      if LogLines.Count = 0 then
+        Result := '(Файл журнала пуст)' + #13#10 + FileName
+      else
+        Result := LogLines.Text;
+    except
+      Result := 'Не удалось прочитать файл журнала:' + #13#10 + FileName;
+    end;
+  finally
+    LogLines.Free;
+  end;
 end;
 
 procedure SelectCadesSdkLogTab(Sender: TObject);
@@ -429,7 +437,8 @@ begin
   { Install/validate CryptoPro prerequisites before stopping or changing an existing service. }
   if not EnsureCryptoProRuntime(NeedsRestart, FailureMessage) then
   begin
-    ShowCadesInstallLogs;
+    if not WizardSilent then
+      ShowCadesInstallLogs;
     Result := FailureMessage + ' Существующая служба не была остановлена.';
     exit;
   end;
