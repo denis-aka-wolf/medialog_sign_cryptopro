@@ -212,11 +212,11 @@ internal static class Program
             "user" => throw new InvalidOperationException("Для пользовательской учётной записи не задано имя."),
             _ => throw new InvalidOperationException("Неизвестный тип учётной записи службы.")
         });
+        if (existingAccount is null && accountMode == "user")
+            GrantServiceLogonRight(ResolveSid(targetAccount));
         var servicePassword = existingAccount is null && accountMode == "user"
             ? PromptForServicePassword(targetAccount)
             : null;
-        if (existingAccount is null && accountMode == "user")
-            GrantServiceLogonRight(ResolveSid(targetAccount));
         CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
