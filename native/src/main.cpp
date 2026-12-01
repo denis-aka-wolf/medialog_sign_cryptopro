@@ -283,7 +283,7 @@ static std::string LastErrorHex(DWORD e) { std::ostringstream o; o << "0x" << st
 
 static std::string ListCertificates() {
     HCERTSTORE store = OpenMyStore();
-    std::ostringstream out; out << "{\"store\":\"LocalMachine\\\\MY\",\"certificates\":["; bool first = true;
+    std::ostringstream out; out << "{\"store\":" << JsonEscape(SignerStoreLabel()) << ",\"certificates\":["; bool first = true;
     PCCERT_CONTEXT c = nullptr;
     while ((c = CertEnumCertificatesInStore(store, c)) != nullptr) {
         std::string thumb = Thumbprint(c);
@@ -599,7 +599,7 @@ static std::string Dispatch(const std::map<std::string, std::string>& req, std::
     auto it = req.find("action"); if (it == req.end() || it->second.empty()) throw BridgeError("ACTION_REQUIRED", "Не указано поле action.");
     action = it->second;
     if (action == "status") {
-        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":\"LocalMachine\\\\MY\",\"cadesDllLoaded\":"
+        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":" << JsonEscape(SignerStoreLabel()) << ",\"cadesDllLoaded\":"
             << (GetModuleHandleW(L"cades.dll") ? "true" : "false") << "," << ProviderStatus().substr(1); return o.str();
     }
     if (action == "list-certificates") return ListCertificates();
