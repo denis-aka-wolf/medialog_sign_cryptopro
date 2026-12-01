@@ -7,12 +7,13 @@ The release installer is `installer/Inno/Server.iss` (Inno Setup 6/7). It packag
 The target machine must have the following vendor components installed before running Setup:
 
 - CryptoPro CSP x64, installed, licensed and configured.
-- CryptoPro CAdES C API Runtime x64. The server installer includes the repository's official `cades-x64.msi` and installs it silently only when the initial Native Bridge preflight fails.
+- CryptoPro CAdES SDK 2.0.15273 x64 assembly `CryptoPro.PKI.CAdES` version 2.0.0.0. The server installer includes the vendor package `cadessdk_2.0.15273.msi` and installs it silently only when the exact x64 assembly is absent from the GAC.
+- CryptoPro CAdES C API Runtime x64. The server installer also includes `cades-x64.msi` and installs it only if the Native Bridge preflight still reports a missing C API runtime after the SDK assembly check/install.
 - No separate Microsoft Visual C++ Redistributable is required for Native Bridge: it is built with the MSVC runtime statically linked.
 
-Do not confuse the CAdES C API Runtime with the separate COM runtime package `cadescom-x64.msi`. The COM package does not replace `cades-x64.msi`. The full SDK installer is a development dependency, not a production runtime prerequisite.
+These are two distinct MSI packages with separate roles in this deployment. The SDK MSI supplies the Side-by-Side/GAC assembly referenced by the Native Bridge manifest; the C API Runtime MSI supplies the native CAdES runtime DLL. The COM package `cadescom-x64.msi` is not a replacement for either package.
 
-CryptoPro CSP remains a separate machine-level prerequisite and is not installed automatically because its licensed installer is not part of this repository. The CAdES C API Runtime MSI is bundled with the server installer; confirm that redistribution is permitted by the applicable CryptoPro license and deploy only the vendor-provided package.
+CryptoPro CSP remains a separate machine-level prerequisite and is not installed automatically because its licensed installer is not part of this repository. Both bundled CryptoPro MSI packages must be redistributed only where permitted by the applicable CryptoPro license.
 
 ## Installation preflight
 
@@ -21,7 +22,7 @@ Before stopping or modifying an existing Medialog Windows service, Setup launche
 - the CAdES DLL is loaded by the x64 process;
 - at least one CryptoPro CSP provider is registered and visible.
 
-Setup first runs a silent Native Bridge preflight. Only when the helper identifies a missing CAdES DLL/runtime does Setup run the bundled `cades-x64.msi` with `/qn /norestart`, write a verbose MSI log to `%ProgramData%\Medialog\SigningService\logs\cades-runtime-install.log`, and repeat the Bridge check. Other preflight failures, such as a missing CryptoPro CSP provider, abort without running the MSI. If the post-install check fails, Setup aborts before stopping or modifying the existing service. Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem.
+Before the Native Bridge preflight, Setup checks for the exact x64 GAC assembly at `%WINDIR%\assembly\GAC_64\CryptoPro.PKI.CAdES\2.0.0.0__a6d31b994cfcddc4\CryptoPro.PKI.CAdES.DLL`. If it is absent, Setup installs the bundled `cadessdk_2.0.15273.msi` silently with `/qn /norestart`, logs to `%ProgramData%\Medialog\SigningService\logs\cades-sdk-install.log`, and verifies that the assembly appeared. It then runs the Native Bridge preflight. Only when the helper identifies a missing native CAdES DLL/runtime does Setup install `cades-x64.msi`, log to `cades-runtime-install.log`, and repeat the Bridge check. A missing CryptoPro CSP provider or any other unrelated preflight failure aborts without attempting to install either MSI. If any post-install check fails, Setup aborts before stopping or modifying the existing service. Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem.
 
 The same check is repeated by the provisioning helper immediately before service configuration. This machine-level preflight runs under the elevated installer identity. It does not prove that the configured service identity can access a certificate or private-key container.
 
