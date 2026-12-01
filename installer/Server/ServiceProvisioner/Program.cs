@@ -82,8 +82,18 @@ internal static class Program
             if (options?.ContainsKey("preflight") == true)
             {
                 var details = ex.ToString();
+                var hasSideBySideActivationError = false;
+                for (Exception? current = ex; current is not null; current = current.InnerException)
+                {
+                    if (current is Win32Exception { NativeErrorCode: 14001 })
+                    {
+                        hasSideBySideActivationError = true;
+                        break;
+                    }
+                }
+
                 var missingCadesSideBySideAssembly =
-                    ex.InnerException is Win32Exception { NativeErrorCode: 14001 } &&
+                    hasSideBySideActivationError &&
                     details.Contains("CryptoPro.PKI.CAdES", StringComparison.OrdinalIgnoreCase);
 
                 if (details.Contains("cades.dll", StringComparison.OrdinalIgnoreCase) ||
