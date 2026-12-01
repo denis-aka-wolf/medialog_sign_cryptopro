@@ -121,7 +121,7 @@ SDK официально демонстрирует повышение BES до 
 
 ## Windows store scope for server signing
 
-Windows Native Bridge opens the signer certificate store `LocalMachine\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). It does not enumerate the interactive administrator's `CurrentUser\MY` store and does not use the Windows service-specific certificate store as a substitute.
+Windows Native Bridge selects the signer certificate store from its actual process token SID. For a regular user identity it opens `CurrentUser\MY` (`CERT_SYSTEM_STORE_CURRENT_USER`); for `NT SERVICE\...`, LocalSystem, LocalService or NetworkService it opens `LocalMachine\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). The service's own Root CA, Issuing CA and HTTPS certificate remain in `CurrentUser\MY` in either mode.
 
 The signing certificate must be installed in the local-computer Personal store and linked to a CryptoPro machine key container. Grant `NT SERVICE\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
 
