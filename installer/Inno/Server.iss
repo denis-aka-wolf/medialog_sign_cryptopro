@@ -332,6 +332,8 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
+    if not FileCopy(TempBridgePath, ExpandConstant('{app}\cryptopro_native_bridge.exe'), False) then
+      RaiseException('Не удалось установить выбранный Native Bridge в каталог сервера.');
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
     Params := '--install --install-root "' + ExpandConstant('{app}') +
       '" --bind "' + Trim(NetworkPage.Values[0]) +
