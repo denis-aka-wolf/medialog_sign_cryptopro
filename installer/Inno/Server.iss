@@ -198,19 +198,29 @@ begin
   end;
 
   { First probe: do not run MSI when the required runtime is already healthy. }
-  if Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
-      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+  if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    FailureMessage := 'Не удалось запустить предварительную проверку Native Bridge. Установка остановлена.';
+    exit;
+  end;
+  if ResultCode = 0 then
   begin
     Log('CryptoPro preflight passed. CAdES Runtime installation is not required.');
     Result := True;
     exit;
   end;
+  if ResultCode <> 10 then
+  begin
+    FailureMessage := 'Предварительная проверка CryptoPro выявила проблему, не связанную с отсутствующим CAdES Runtime. Проверьте CryptoPro CSP x64 и журнал помощника. Код проверки: ' + IntToStr(ResultCode);
+    exit;
+  end;
 
-  { Install the bundled official x64 CAdES C API Runtime, then repeat the Bridge check. }
-  RuntimeLogPath := ExpandConstant('{commonappdata}\Medialog\SigningService\logs\cades-runtime-install.log');
+  { Exit code 10 means cades.dll/CAdES C API Runtime is missing. Install the bundled MSI. }
+  RuntimeLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-runtime-install.log');
   ForceDirectories(ExtractFileDir(RuntimeLogPath));
-  MsiExecPath := ExpandConstant('{sys}\msiexec.exe');
-  Log('CryptoPro preflight failed. Installing bundled cades-x64.msi silently.');
+  MsiExecPath := ExpandConstant('{sys}\\msiexec.exe');
+  Log('CAdES C API Runtime is missing. Installing bundled cades-x64.msi silently.');
   if not Exec(MsiExecPath,
       '/i "' + TempCadesRuntimePath + '" /qn /norestart /L*v "' + RuntimeLogPath + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
