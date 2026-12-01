@@ -8,7 +8,7 @@ The target machine must have the following vendor components installed before ru
 
 - CryptoPro CSP x64, installed, licensed and configured.
 - CryptoPro CAdES C API Runtime x64. The required runtime DLL is `cades.dll`; use the official `cades-x64.msi` package.
-- Microsoft Visual C++ Redistributable x64, unless the required MSVC runtime DLLs are supplied alongside Native Bridge in the server payload.
+- No separate Microsoft Visual C++ Redistributable is required for Native Bridge: it is built with the MSVC runtime statically linked.
 
 Do not confuse the CAdES C API Runtime with the separate COM runtime package `cadescom-x64.msi`. The COM package does not replace `cades-x64.msi`. The full SDK installer is a development dependency, not a production runtime prerequisite.
 
