@@ -36,7 +36,6 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $ServiceProject = Join-Path $ProjectRoot 'service\Medialog.SigningService\Medialog.SigningService.csproj'
 $BootstrapProject = Join-Path $ProjectRoot 'service\Medialog.SigningService.AdminBootstrap\Medialog.SigningService.AdminBootstrap.csproj'
 $NativeDir = Join-Path $ProjectRoot 'native'
-$BuildDir = Join-Path $NativeDir 'build-x64'
 $LocalArtifactsRoot = Join-Path $ProjectRoot 'artifacts\local'
 $OutputRoot = Join-Path $LocalArtifactsRoot 'server'
 if ([string]::IsNullOrWhiteSpace($SdkArchiveRoot)) { $SdkArchiveRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs' }
@@ -58,6 +57,9 @@ if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
 }
 if (-not (Get-Command cmake -ErrorAction SilentlyContinue)) {
     throw 'CMake 3.24 or newer was not found in PATH.'
+}
+if (-not (Get-Command Expand-Archive -ErrorAction SilentlyContinue)) {
+    throw 'PowerShell Expand-Archive is required to unpack CryptoPro SDK archives.'
 }
 foreach ($version in $SdkVersions) {
     $archive = Join-Path $SdkArchiveRoot "sdk_$version.zip"
