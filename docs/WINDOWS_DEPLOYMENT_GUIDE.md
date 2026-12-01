@@ -35,6 +35,7 @@ CryptoPro CAdES C API Runtime x64 + CryptoPro CSP x64
 ### 2.1. Системные требования
 
 - Windows x64. Конкретную редакцию/сборку сверять с матрицей совместимости и результатами испытаний релиза.
+- Отдельная установка .NET Runtime на сервере не требуется: Signing Service, ServiceProvisioner и AdminBootstrap публикуются self-contained.
 - Локальные права администратора для установки, настройки службы, ACL и firewall.
 - Диск для Program Files и %ProgramData%.
 - Свободный TCP-порт HTTPS.
