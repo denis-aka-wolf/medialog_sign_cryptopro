@@ -215,7 +215,7 @@ internal static class Program
         static string? ParseVersion(object? value)
         {
             if (value is null) return null;
-            var match = Regex.Match(Convert.ToString(value) ?? string.Empty, @"(?<!\\d)(\\d+\\.\\d+\\.\\d+)(?!\\d)");
+            var match = Regex.Match(Convert.ToString(value) ?? string.Empty, @"(?<!\d)(\d+\.\d+\.\d+)(?!\d)");
             return match.Success ? match.Groups[1].Value : null;
         }
 
@@ -226,9 +226,9 @@ internal static class Program
             using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
             foreach (var keyPath in new[]
             {
-                @"SOFTWARE\\Crypto Pro\\Cryptography\\CurrentVersion",
-                @"SOFTWARE\\Crypto Pro\\Cryptography",
-                @"SOFTWARE\\Crypto Pro\\CSP"
+                @"SOFTWARE\Crypto Pro\Cryptography\CurrentVersion",
+                @"SOFTWARE\Crypto Pro\Cryptography",
+                @"SOFTWARE\Crypto Pro\CSP"
             })
             {
                 using var key = hive.OpenSubKey(keyPath);
@@ -247,8 +247,8 @@ internal static class Program
             using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
             foreach (var uninstallPath in new[]
             {
-                @"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
-                @"SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+                @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+                @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
             })
             {
                 using var uninstall = hive.OpenSubKey(uninstallPath);
@@ -552,7 +552,7 @@ internal static class Program
         string user;
         var normalized = account.StartsWith(@".\", StringComparison.Ordinal)
             ? Environment.MachineName + account[1..] : account;
-        var separator = normalized.IndexOf('\\');
+        var separator = normalized.IndexOf('\');
         if (separator >= 0)
         {
             domain = normalized[..separator];
