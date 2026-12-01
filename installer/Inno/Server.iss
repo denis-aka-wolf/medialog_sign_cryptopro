@@ -52,6 +52,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#BridgePayloadDir}\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#InstallerOutputDir}\Server\Runtime\cades-x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#InstallerOutputDir}\Server\Runtime\cadessdk_2.0.15273.msi"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 [Dirs]
@@ -72,6 +73,7 @@ var
   TempHelperPath: string;
   TempBridgePath: string;
   TempCadesRuntimePath: string;
+  TempCadesSdkPath: string;
   ExistingSettingsLoaded: Boolean;
 
 function InitializeSetup(): Boolean;
@@ -104,9 +106,11 @@ begin
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
   ExtractTemporaryFile('cryptopro_native_bridge.exe');
   ExtractTemporaryFile('cades-x64.msi');
+  ExtractTemporaryFile('cadessdk_2.0.15273.msi');
   TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
   TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
   TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
+  TempCadesSdkPath := ExpandConstant('{tmp}\\cadessdk_2.0.15273.msi');
   ExistingSettingsLoaded := False;
 end;
 
@@ -183,19 +187,29 @@ begin
   end;
 end;
 
+function IsCadesSdkAssemblyInstalled: Boolean;
+var
+  AssemblyPath: String;
+begin
+  AssemblyPath := ExpandConstant('{win}\\assembly\\GAC_64\\CryptoPro.PKI.CAdES\\2.0.0.0__a6d31b994cfcddc4\\CryptoPro.PKI.CAdES.DLL');
+  Result := FileExists(AssemblyPath);
+end;
+
 function EnsureCryptoProRuntime(var NeedsRestart: Boolean; var FailureMessage: String): Boolean;
 var
   ResultCode: Integer;
   RuntimeLogPath: String;
+  SdkLogPath: String;
   MsiExecPath: String;
 begin
   Result := False;
   FailureMessage := '';
 
   if not FileExists(TempHelperPath) or
-     not FileExists(TempCadesRuntimePath) then
+     not FileExists(TempCadesRuntimePath) or
+     not FileExists(TempCadesSdkPath) then
   begin
-    FailureMessage := 'Не удалось подготовить помощник, Native Bridge или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
+    FailureMessage := 'Не удалось подготовить помощник, Native Bridge, CAdES Runtime или CAdES SDK. Установка остановлена, существующая служба не изменена.';
     exit;
   end;
 
@@ -206,7 +220,42 @@ begin
     exit;
   end;
 
-  { First probe: do not run MSI when the required runtime is already healthy. }
+  { The Native Bridge manifest has a hard Side-by-Side dependency on the
+    CryptoPro.PKI.CAdES 2.0.0.0 assembly installed by the full CAdES SDK MSI.
+    Install the SDK only when that exact x64 GAC assembly is absent. }
+  if not IsCadesSdkAssemblyInstalled then
+  begin
+    SdkLogPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\cades-sdk-install.log');
+    ForceDirectories(ExtractFileDir(SdkLogPath));
+    MsiExecPath := ExpandConstant('{sys}\\msiexec.exe');
+    Log('CryptoPro.PKI.CAdES 2.0.0.0 assembly is missing. Installing cadessdk_2.0.15273.msi silently.');
+    if not Exec(MsiExecPath,
+        '/i "' + TempCadesSdkPath + '" /qn /norestart /L*v "' + SdkLogPath + '"',
+        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      FailureMessage := 'Не удалось запустить установку CryptoPro CAdES SDK 2.0.15273. Журнал: ' + SdkLogPath;
+      exit;
+    end;
+    if (ResultCode <> 0) and (ResultCode <> 3010) and (ResultCode <> 1638) then
+    begin
+      FailureMessage := 'Не удалось установить CryptoPro CAdES SDK 2.0.15273. Код Windows Installer: ' +
+        IntToStr(ResultCode) + '. Журнал: ' + SdkLogPath;
+      exit;
+    end;
+    if ResultCode = 3010 then
+      NeedsRestart := True;
+    if not IsCadesSdkAssemblyInstalled then
+    begin
+      FailureMessage := 'Установщик CryptoPro CAdES SDK завершился с кодом ' + IntToStr(ResultCode) +
+        ', но сборка CryptoPro.PKI.CAdES 2.0.0.0 не появилась в x64 GAC. Журнал: ' + SdkLogPath;
+      exit;
+    end;
+    Log('CryptoPro CAdES SDK assembly is present after SDK installation.');
+  end
+  else
+    Log('CryptoPro CAdES SDK assembly is already installed. Skipping SDK MSI.');
+
+  { First probe: do not run the C API runtime MSI when the Bridge is already healthy. }
   if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
