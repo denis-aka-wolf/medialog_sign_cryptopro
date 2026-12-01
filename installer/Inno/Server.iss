@@ -68,7 +68,6 @@ Name: "{group}\Удалить сервер и все данные"; Filename: "{
 [Code]
 var
   NetworkPage: TInputQueryWizardPage;
-  ServiceAccountPage: TInputQueryWizardPage;
   TempHelperPath: string;
   TempBridgePath: string;
   TempCadesRuntimePath: string;
@@ -93,13 +92,6 @@ begin
   NetworkPage.Values[0] := '0.0.0.0';
   NetworkPage.Values[1] := GetComputerNameString;
   NetworkPage.Values[2] := '8443';
-
-  ServiceAccountPage := CreateInputQueryPage(NetworkPage.ID,
-    'Учётная запись службы',
-    'Выберите отдельную учётную запись Windows.',
-    'LocalSystem запрещён. При обновлении существующая учётная запись сохраняется. При первой установке или если Windows отклонит сохранённый пароль, пароль будет запрошен в защищённом окне. Убедитесь, что учётная запись имеет доступ к CryptoPro CSP, CAdES Runtime и закрытым ключам.');
-  ServiceAccountPage.Add('Учётная запись (например, .\MedialogSign):', False);
-  ServiceAccountPage.Values[0] := '.\MedialogSign';
 
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
   ExtractTemporaryFile('cryptopro_native_bridge.exe');
@@ -165,22 +157,7 @@ begin
       exit;
     end;
   end;
-  if CurPageID = ServiceAccountPage.ID then
-  begin
-    if Trim(ServiceAccountPage.Values[0]) = '' then
-    begin
-      MsgBox('Укажите отдельную учётную запись службы.', mbError, MB_OK);
-      Result := False;
-      exit;
-    end;
-    if (CompareText(Trim(ServiceAccountPage.Values[0]), 'LocalSystem') = 0) or
-       (CompareText(Trim(ServiceAccountPage.Values[0]), 'SYSTEM') = 0) or
-       (CompareText(Trim(ServiceAccountPage.Values[0]), 'NT AUTHORITY\SYSTEM') = 0) then
-    begin
-      MsgBox('Запуск службы от LocalSystem запрещён политикой Medialog Sign.', mbCriticalError, MB_OK);
-      Result := False;
-    end;
-  end;
+
 end;
 
 function EnsureCryptoProRuntime(var NeedsRestart: Boolean; var FailureMessage: String): Boolean;
@@ -387,7 +364,7 @@ begin
       '" --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
       '" --port "' + Trim(NetworkPage.Values[2]) +
-      '" --account "' + Trim(ServiceAccountPage.Values[0]) + '"';
+      '" --account ".\\MedialogSign"';
     if not Exec(HelperPath, Params, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
       RaiseException('Не удалось запустить помощник настройки Windows-службы.');
     if ResultCode = 2 then
