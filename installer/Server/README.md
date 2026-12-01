@@ -32,6 +32,10 @@ CryptoPro CSP не входит в репозиторий и не устанав
 
 Inno Setup объявляет `PrivilegesRequired=admin`, поэтому Windows запрашивает UAC elevation. При прямом запуске ServiceProvisioner без повышенного administrator token показывается предупреждение. Автоматический silent preflight исключён из предупреждения, чтобы не блокировать работу Inno Setup. Сама операция установки дополнительно проверяет administrator role.
 
+## Права администратора
+
+Inno Setup требует UAC elevation. При прямом запуске ServiceProvisioner без повышенного administrator token показывается предупреждение о необходимости закрыть helper и запустить его от имени администратора. Автоматический silent Native Bridge preflight исключён из предупреждения, чтобы не блокировать работу Inno Setup. Сама операция установки дополнительно проверяет administrator role.
+
 ## Учётная запись службы
 
 Мастер Inno собирает bind IP, advertised DNS/IP и HTTPS port. При настройке службы helper показывает текущую identity при обновлении и наличие локальной `.\MedialogSign`.
