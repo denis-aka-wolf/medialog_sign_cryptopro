@@ -90,7 +90,7 @@ Client:
 
 - Server и Client Setup на чистых целевых Windows x64 машинах.
 - Client per-user/per-machine, upgrade, normal uninstall и full cleanup.
-- Server first install, создание/выбор service account, неправильный пароль, deny logon policy, занятый порт, preflight failure, upgrade, отмену и uninstall.
+- Server first install с NT SERVICE\\MedialogSign, создание Service SID и ACL, занятый порт, preflight failure, upgrade с legacy-службой и старым локальным профилем, rollback, отмену и uninstall.
 - Reboot persistence и сохранность ProgramData.
 - TLS SAN, Root CA trust, mTLS и роли.
 - CryptoPro CSP/CAdES и реальную CAdES подпись/проверку под service identity.
