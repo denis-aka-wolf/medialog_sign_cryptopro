@@ -7,12 +7,12 @@ The release installer is `installer/Inno/Server.iss` (Inno Setup 6/7). It packag
 The target machine must have the following vendor components installed before running Setup:
 
 - CryptoPro CSP x64, installed, licensed and configured.
-- CryptoPro CAdES C API Runtime x64. The required runtime DLL is `cades.dll`; use the official `cades-x64.msi` package.
+- CryptoPro CAdES C API Runtime x64. The server installer includes the repository's official `cades-x64.msi` and installs it silently only when the initial Native Bridge preflight fails.
 - No separate Microsoft Visual C++ Redistributable is required for Native Bridge: it is built with the MSVC runtime statically linked.
 
 Do not confuse the CAdES C API Runtime with the separate COM runtime package `cadescom-x64.msi`. The COM package does not replace `cades-x64.msi`. The full SDK installer is a development dependency, not a production runtime prerequisite.
 
-CryptoPro CSP and CAdES Runtime are licensed vendor components. They are not embedded into the Medialog installer and must be obtained and installed according to CryptoPro licensing and deployment terms.
+CryptoPro CSP remains a separate machine-level prerequisite and is not installed automatically because its licensed installer is not part of this repository. The CAdES C API Runtime MSI is bundled with the server installer; confirm that redistribution is permitted by the applicable CryptoPro license and deploy only the vendor-provided package.
 
 ## Installation preflight
 
@@ -21,7 +21,7 @@ Before stopping or modifying an existing Medialog Windows service, Setup launche
 - the CAdES DLL is loaded by the x64 process;
 - at least one CryptoPro CSP provider is registered and visible.
 
-If Native Bridge cannot start, Setup reports its Windows process exit code. In particular, `0xC0000135` points to a missing DLL dependency; the diagnostic directs the administrator to check CAdES C API Runtime x64 (`cades-x64.msi`). Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem. A failed preflight aborts the installation before the existing service is stopped.
+Setup first runs a silent Native Bridge preflight. If it fails, Setup automatically runs the bundled `cades-x64.msi` with `/qn /norestart`, writes a verbose MSI log to `%ProgramData%\\Medialog\\SigningService\\logs\\cades-runtime-install.log`, and repeats the Bridge check. If the second check fails, Setup aborts before stopping or modifying the existing service. This also catches a missing CryptoPro CSP provider: installing CAdES Runtime alone cannot replace CryptoPro CSP. Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem.
 
 The same check is repeated by the provisioning helper immediately before service configuration. This machine-level preflight runs under the elevated installer identity. It does not prove that the configured service identity can access a certificate or private-key container.
 
