@@ -21,7 +21,7 @@ Before stopping or modifying an existing Medialog Windows service, Setup launche
 - the CAdES DLL is loaded by the x64 process;
 - at least one CryptoPro CSP provider is registered and visible.
 
-If Native Bridge cannot start, Setup reports its Windows process exit code. In particular, `0xC0000135` points to a missing DLL dependency; the diagnostic directs the administrator to check CAdES C API Runtime x64 (`cades-x64.msi`) and the MSVC x64 runtime. `0xC000007B` indicates an architecture or binary-format problem. A failed preflight aborts the installation before the existing service is stopped.
+If Native Bridge cannot start, Setup reports its Windows process exit code. In particular, `0xC0000135` points to a missing DLL dependency; the diagnostic directs the administrator to check CAdES C API Runtime x64 (`cades-x64.msi`). Native Bridge statically links the MSVC runtime. `0xC000007B` indicates an architecture or binary-format problem. A failed preflight aborts the installation before the existing service is stopped.
 
 The same check is repeated by the provisioning helper immediately before service configuration. This machine-level preflight runs under the elevated installer identity. It does not prove that the configured service identity can access a certificate or private-key container.
 
