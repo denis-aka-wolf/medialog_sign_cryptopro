@@ -46,10 +46,13 @@ VersionInfoProductVersion={#AppVersion}
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
-Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Excludes: "native-bridges\*"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{app}\tools"; Flags: ignoreversion
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
-Source: "{#ServerPayloadDir}\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#ServerPayloadDir}\native-bridges\5.0.11455\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.11455.exe"; Flags: dontcopy
+Source: "{#ServerPayloadDir}\native-bridges\5.0.12000\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.12000.exe"; Flags: dontcopy
+Source: "{#ServerPayloadDir}\native-bridges\5.0.13003\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13003.exe"; Flags: dontcopy
+Source: "{#ServerPayloadDir}\native-bridges\5.0.13840\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; DestName: "bridge-5.0.13840.exe"; Flags: dontcopy
 Source: "{#InstallerOutputDir}\Server\Runtime\cades-x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
 
 [Dirs]
@@ -100,10 +103,13 @@ begin
   ServiceAccountPage.Values[0] := '.\MedialogSign';
 
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
-  ExtractTemporaryFile('cryptopro_native_bridge.exe');
+  ExtractTemporaryFile('bridge-5.0.11455.exe');
+  ExtractTemporaryFile('bridge-5.0.12000.exe');
+  ExtractTemporaryFile('bridge-5.0.13003.exe');
+  ExtractTemporaryFile('bridge-5.0.13840.exe');
   ExtractTemporaryFile('cades-x64.msi');
   TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
-  TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
+  TempBridgePath := ExpandConstant('{tmp}\\selected-bridge.exe');
   TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
   ExistingSettingsLoaded := False;
 end;
@@ -190,10 +196,30 @@ begin
   Result := False;
   FailureMessage := '';
 
-  if not FileExists(TempHelperPath) or not FileExists(TempBridgePath) or
+  if not FileExists(TempHelperPath) or
+     not FileExists(ExpandConstant('{tmp}\\bridge-5.0.11455.exe')) or
+     not FileExists(ExpandConstant('{tmp}\\bridge-5.0.12000.exe')) or
+     not FileExists(ExpandConstant('{tmp}\\bridge-5.0.13003.exe')) or
+     not FileExists(ExpandConstant('{tmp}\\bridge-5.0.13840.exe')) or
      not FileExists(TempCadesRuntimePath) then
   begin
-    FailureMessage := 'Не удалось подготовить файлы предварительной проверки или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
+    FailureMessage := 'Не удалось подготовить помощник, варианты Native Bridge или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
+    exit;
+  end;
+
+  { Detect the installed CSP build and materialize only its matching Bridge in the temporary directory. }
+  if not Exec(TempHelperPath,
+      '--select-bridge --bridge-root "' + ExpandConstant('{tmp}') +
+      '" --output "' + TempBridgePath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    FailureMessage := 'Не удалось запустить определение версии CryptoPro CSP и выбор Native Bridge.';
+    exit;
+  end;
+  if (ResultCode <> 0) or not FileExists(TempBridgePath) then
+  begin
+    FailureMessage := 'Не удалось подобрать Native Bridge для установленной версии CryptoPro CSP. Код: ' +
+      IntToStr(ResultCode) + '. Подробности: ' + ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\installer.log');
     exit;
   end;
 
