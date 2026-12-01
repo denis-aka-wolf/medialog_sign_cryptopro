@@ -195,7 +195,7 @@ begin
   if not FileExists(TempHelperPath) or
      not FileExists(TempCadesRuntimePath) then
   begin
-    FailureMessage := 'Не удалось подготовить помощник, варианты Native Bridge или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
+    FailureMessage := 'Не удалось подготовить помощник, Native Bridge или CAdES Runtime. Установка остановлена, существующая служба не изменена.';
     exit;
   end;
 
