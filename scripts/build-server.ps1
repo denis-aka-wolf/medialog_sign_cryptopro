@@ -112,31 +112,6 @@ try {
 
     Copy-Item -LiteralPath $BridgeExe -Destination (Join-Path $StagingRoot 'cryptopro_native_bridge.exe') -Force
 
-    # The Bridge is built with the dynamic MSVC runtime (/MD). Include the matching
-    # x64 runtime DLLs when Visual Studio Build Tools exposes its redistributable folder.
-    $ProgramFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
-    if ([string]::IsNullOrWhiteSpace($ProgramFilesX86)) {
-        $ProgramFilesX86 = $env:ProgramFiles
-    }
-    $VsWhere = Join-Path $ProgramFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'
-    if (Test-Path -LiteralPath $VsWhere) {
-        $VsInstall = & $VsWhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Redist.14.Latest -property installationPath
-        if ($LASTEXITCODE -eq 0 -and $VsInstall) {
-            $RedistRoot = Join-Path $VsInstall 'VC\Redist\MSVC'
-            if (Test-Path -LiteralPath $RedistRoot) {
-                $RuntimeDirs = Get-ChildItem -LiteralPath $RedistRoot -Directory -Recurse -Filter 'x64' |
-                    ForEach-Object { Join-Path $_.FullName 'Microsoft.VC143.CRT' } |
-                    Where-Object { Test-Path -LiteralPath $_ } |
-                    Sort-Object -Descending
-                $RuntimeDir = $RuntimeDirs | Select-Object -First 1
-                if ($RuntimeDir) {
-                    Get-ChildItem -LiteralPath $RuntimeDir -File -Filter '*.dll' |
-                        Copy-Item -Destination $StagingRoot -Force
-                }
-            }
-        }
-    }
-
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
         'Medialog.SigningService.exe',
@@ -174,9 +149,7 @@ REQUIRED ON THE TARGET WINDOWS x64 MACHINE:
 - HTTPS certificate/PKI provisioning and firewall configuration appropriate for the host.
 
 CryptoPro CSP and CAdES Runtime are machine-level licensed components. They are intentionally
-not copied from the SDK or bundled with this application. The MSVC x64 runtime DLLs are copied
-when found in the Visual Studio Build Tools redistributable directory. If they are absent from
-this folder, install the Microsoft Visual C++ x64 Redistributable on the target machine.
+not copied from the SDK or bundled with this application. The Native Bridge links the MSVC runtime statically, so a separate Microsoft Visual C++ Redistributable is not required for the Bridge itself.
 The CryptoPro SDK is needed only to build cryptopro_native_bridge.exe.
 
 Default HTTPS port: 8443.
