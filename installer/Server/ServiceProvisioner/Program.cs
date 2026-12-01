@@ -92,9 +92,10 @@ internal static class Program
                     }
                 }
 
-                var missingCadesSideBySideAssembly =
-                    hasSideBySideActivationError &&
-                    details.Contains("CryptoPro.PKI.CAdES", StringComparison.OrdinalIgnoreCase);
+                // This preflight launches only the bundled x64 CAdES Native Bridge.
+                // Windows error 14001 means its activation context could not be created;
+                // allow the installer to install the matching x64 CAdES Runtime MSI.
+                var missingCadesSideBySideAssembly = hasSideBySideActivationError;
 
                 if (details.Contains("cades.dll", StringComparison.OrdinalIgnoreCase) ||
                     details.Contains("cades-x64.msi", StringComparison.OrdinalIgnoreCase) ||
