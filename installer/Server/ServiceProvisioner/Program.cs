@@ -187,11 +187,16 @@ internal static class Program
         if (!File.Exists(serviceExe) || !File.Exists(defaultsPath) || !File.Exists(bridgePath))
             throw new FileNotFoundException("Пакет сервера неполон: отсутствует EXE, appsettings.defaults.json или Native Bridge.");
 
-        using var portProbe = new Socket(bindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
-        try { portProbe.Bind(new IPEndPoint(bindAddress, port)); }
-        catch (SocketException ex)
+        // Probe the requested endpoint, then release the socket before starting Kestrel.
+        // A using declaration here would keep the port bound until Install() returns,
+        // causing the service itself to fail with AddressAlreadyInUse.
+        using (var portProbe = new Socket(bindAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp))
         {
-            throw new InvalidOperationException($"Порт {port} на адресе {bind} недоступен. Возможно, он уже занят другой службой.", ex);
+            try { portProbe.Bind(new IPEndPoint(bindAddress, port)); }
+            catch (SocketException ex)
+            {
+                throw new InvalidOperationException($"Порт {port} на адресе {bind} недоступен. Возможно, он уже занят другой службой.", ex);
+            }
         }
 
         RunBridgePreflight(bridgePath);
