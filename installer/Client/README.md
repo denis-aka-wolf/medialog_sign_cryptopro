@@ -1,13 +1,38 @@
 # Client Setup 2.0
 
-The release installer is `installer/Inno/Client.iss` (Inno Setup 6). It packages the Flutter Windows x64 release bundle.
+Клиентский установщик собирается сценарием `scripts/build-client-installer.ps1` и компилируется из `installer/Inno/Client.iss`. Полная инструкция: [Сборка инсталляторов](../../docs/INSTALLER_BUILD_GUIDE.md) и [Развёртывание сервера и клиента](../../docs/WINDOWS_DEPLOYMENT_GUIDE.md).
 
-Supported install scopes:
-- Current user: `%LOCALAPPDATA%\Programs\Medialog\SigningClient`.
-- All users: `%ProgramFiles%\Medialog\SigningClient` (UAC elevation).
+## Состав пакета
 
-Normal uninstall removes the application files and shortcuts. The explicit “remove with settings” action also removes the client-owned `%APPDATA%\Medialog\SigningClient` settings directory. It does not remove server data, Root CA certificates, or private keys.
+Установщик содержит Flutter Windows x64 Release bundle из `artifacts/local/client/`. Весь bundle копируется целиком: EXE, Flutter engine DLL, data/flutter_assets, плагины и runtime файлы. Установка отдельной Windows-службы не выполняется.
 
-Server endpoint selection, Root CA trust and CSR enrollment are not yet implemented in the installer. Those remain separate client onboarding work.
+## Поддерживаемые режимы
 
-Build and acceptance instructions: [Installer README](../README.md) and [Installer 2.0 audit](../INSTALLER_2_0_AUDIT.md).
+- **Текущий пользователь:** по умолчанию, `%LOCALAPPDATA%\Programs\Medialog\SigningClient`, обычно без повышения привилегий.
+- **Все пользователи:** `%ProgramFiles%\Medialog\SigningClient`, требует UAC elevation.
+
+Создаются ярлык меню «Пуск» и, по выбору пользователя, ярлык рабочего стола. После установки доступен запуск приложения.
+
+## Требования целевой машины
+
+- Windows x64.
+- Microsoft Visual C++ Redistributable 2015–2022 x64, если необходимые MSVC runtime libraries ещё не установлены.
+- Сетевой доступ к серверному HTTPS endpoint.
+- Доверенный Root CA сервера в Windows.
+- Действующий клиентский сертификат с доступным private key в `CurrentUser\MY` текущего пользователя и EKU Client Authentication.
+
+CryptoPro CSP и CAdES Runtime на клиентской машине не требуются: криптографическое подписание выполняет сервер.
+
+## Подключение и сертификаты
+
+Приложение позволяет указать базовый HTTPS URL и выбрать доступный клиентский сертификат. Native Windows transport использует WinHTTP; проверка TLS сервера не отключается. Клиентский сертификат выбирается из хранилища CurrentUser\MY профиля вошедшего пользователя и должен иметь закрытый ключ, clientAuth EKU и действующий срок.
+
+Установщик не настраивает endpoint, не устанавливает Root CA, не создаёт ключевую пару/CSR и не выполняет автоматическое enrollment. API-консоль содержит ручные формы вызова API, но законченный мастер безопасного выпуска и установки клиентского ключа/сертификата не входит в текущий installer flow. Root CA fingerprint следует получить и проверить по независимому доверенному каналу.
+
+## Удаление
+
+Обычное удаление удаляет приложение и ярлыки, сохраняя пользовательские настройки. Отдельный пункт «Удалить Medialog Sign вместе с настройками» запускает `/FULLCLEANUP` и удаляет только `%APPDATA%\Medialog\SigningClient`. Серверные данные, Root CA и сертификаты/ключи Windows не удаляются.
+
+## Ограничения
+
+Компиляция Inno Setup не подтверждает установку и запуск на всех Windows редакциях. Перед распространением проверить per-user/per-machine установку, обновление, запуск, оба режима удаления, TLS trust и реальный mTLS запрос на тестовом сервере.
