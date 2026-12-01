@@ -16,7 +16,7 @@ internal static class Program
 {
     private const string ServiceName = "MedialogSign";
     private const string LegacyServiceName = "MedialogSigningService";
-    private const string ServiceAccount = @"NT SERVICE\\MedialogSign";
+    private const string ServiceAccount = @"NT SERVICE\MedialogSign";
     private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
     private const string FirewallRuleName = "Medialog Signing Service HTTPS";
 
@@ -220,7 +220,7 @@ internal static class Program
 
         WriteLog($"Service started and HTTPS health check passed. Identity={ServiceAccount}; service={ServiceName}; endpoint={advertised}:{port}.");
         MessageBox.Show(
-            $"Служба Windows запущена под виртуальной учётной записью {ServiceAccount}. HTTPS endpoint отвечает на /api/v1/health.\\n\\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписание. Эти проверки выполняются отдельно в административной диагностике.",
+            $"Служба Windows запущена под виртуальной учётной записью {ServiceAccount}. HTTPS endpoint отвечает на /api/v1/health.\\n\\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешного тестового подписания. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
