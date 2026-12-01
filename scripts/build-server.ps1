@@ -109,18 +109,40 @@ try {
         $null = New-Item -ItemType Directory -Force -Path $extractRoot
         Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
 
+        # SDK archives are not guaranteed to have the same top-level directory.
+        # Resolve the SDK root from the x64 import library, then verify that its
+        # matching CAdES header belongs to the same SDK tree.
         $sdkRoot = $null
-        $headers = Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse
-        foreach ($header in $headers) {
-            $candidateRoot = $header.Directory.Parent.FullName
-            $candidateLibrary = Join-Path $candidateRoot 'lib\amd64\cades.lib'
-            if (Test-Path -LiteralPath $candidateLibrary -PathType Leaf) {
+        $headers = @(Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse -ErrorAction Stop)
+        $libraries = @(Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.lib' -File -Recurse -ErrorAction Stop |
+            Where-Object {
+                $_.Directory.Name -ieq 'amd64' -and
+                $_.Directory.Parent -and
+                $_.Directory.Parent.Name -ieq 'lib'
+            })
+
+        foreach ($library in $libraries) {
+            $candidateRoot = $library.Directory.Parent.Parent.FullName
+            $includeRoot = Join-Path $candidateRoot 'include'
+            $matchingHeader = $headers | Where-Object {
+                $_.FullName.StartsWith($includeRoot + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)
+            } | Select-Object -First 1
+
+            if ($null -ne $matchingHeader) {
                 $sdkRoot = $candidateRoot
                 break
             }
         }
+
         if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
-            throw "SDK $version archive must contain matching include\cades.h and lib\amd64\cades.lib."
+            $headerPaths = @($headers | Select-Object -First 10 | ForEach-Object { $_.FullName.Replace($extractRoot, '<SDK>') })
+            $libraryPaths = @(Get-ChildItem -LiteralPath $extractRoot -Filter '*.lib' -File -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -ieq 'cades.lib' -or $_.Directory.Name -ieq 'amd64' } |
+                Select-Object -First 20 |
+                ForEach-Object { $_.FullName.Replace($extractRoot, '<SDK>') })
+
+            throw ("SDK {0} archive layout is unsupported. Expected cades.h under an include directory and cades.lib under lib\\amd64. Found headers: [{1}]. Found candidate libraries: [{2}]." -f
+                $version, ($headerPaths -join '; '), ($libraryPaths -join '; '))
         }
 
         Invoke-Checked -FilePath 'cmake' -Arguments @(
