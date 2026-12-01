@@ -67,6 +67,8 @@ Name: "{group}\Удалить сервер и все данные"; Filename: "{
 
 [Code]
 var
+  AccountPage: TInputOptionWizardPage;
+  UserAccountPage: TInputQueryWizardPage;
   NetworkPage: TInputQueryWizardPage;
   TempHelperPath: string;
   TempBridgePath: string;
@@ -82,7 +84,23 @@ end;
 
 procedure InitializeWizard;
 begin
-  NetworkPage := CreateInputQueryPage(wpWelcome,
+  AccountPage := CreateInputOptionPage(wpWelcome,
+    'Учётная запись Windows-службы',
+    'Выберите, от имени какой учётной записи будет работать служба подписания.',
+    'При обновлении существующей службы её текущая учётная запись сохраняется независимо от выбранного здесь значения.',
+    True, False);
+  AccountPage.Add('Виртуальная учётная запись NT SERVICE\\MedialogSign (рекомендуется)');
+  AccountPage.Add('LocalSystem (полные локальные системные полномочия)');
+  AccountPage.Add('Обычная локальная или доменная учётная запись');
+  AccountPage.SelectedValueIndex := 0;
+
+  UserAccountPage := CreateInputQueryPage(AccountPage.ID,
+    'Пользовательская учётная запись',
+    'Укажите имя учётной записи Windows.',
+    'Форматы: DOMAIN\\user, .\\user или user@domain. Пароль будет запрошен отдельно помощником настройки службы и не попадёт в командную строку.');
+  UserAccountPage.Add('Имя учётной записи:', False);
+
+  NetworkPage := CreateInputQueryPage(UserAccountPage.ID,
     'Сетевые параметры сервера',
     'Укажите адреса, по которым будет доступна служба подписания.',
     'Адрес прослушивания может быть 0.0.0.0. Внешний адрес должен быть реальным DNS-именем или IP-адресом и будет включён в TLS SAN.');
@@ -134,6 +152,26 @@ begin
   Result := True;
   if CurPageID = wpWelcome then
     LoadExistingSettings;
+
+  if CurPageID = UserAccountPage.ID then
+  begin
+    if AccountPage.SelectedValueIndex = 2 then
+    begin
+      if Trim(UserAccountPage.Values[0]) = '' then
+      begin
+        MsgBox('Укажите локальную или доменную учётную запись Windows.', mbError, MB_OK);
+        Result := False;
+        exit;
+      end;
+      if (Pos('"', UserAccountPage.Values[0]) > 0) or (Pos(#13, UserAccountPage.Values[0]) > 0) or
+         (Pos(#10, UserAccountPage.Values[0]) > 0) then
+      begin
+        MsgBox('Имя учётной записи содержит недопустимые символы.', mbError, MB_OK);
+        Result := False;
+        exit;
+      end;
+    end;
+  end;
 
   if CurPageID = NetworkPage.ID then
   begin
@@ -370,7 +408,14 @@ begin
       RaiseException('Не удалось установить выбранный Native Bridge в каталог сервера.');
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
     Params := '--install --install-root "' + ExpandConstant('{app}') +
-      '" --bind "' + Trim(NetworkPage.Values[0]) +
+      '" --account-mode "' +
+      (ifthen(AccountPage.SelectedValueIndex = 1, 'system',
+        ifthen(AccountPage.SelectedValueIndex = 2, 'user', 'virtual'))) +
+      '"';
+    if AccountPage.SelectedValueIndex = 2 then
+      Params := Params + ' --service-account "' + Trim(UserAccountPage.Values[0]) + '"';
+    Params := Params +
+      ' --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
       '" --port "' + Trim(NetworkPage.Values[2]) +
       '"';
