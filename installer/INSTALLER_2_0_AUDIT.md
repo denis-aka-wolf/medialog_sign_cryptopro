@@ -45,7 +45,10 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - До остановки существующей службы выполняется Native Bridge preflight.
 - При необходимости устанавливается x64 CAdES Runtime, после чего preflight повторяется.
 - Внутреннее имя Windows-службы: `MedialogSign`.
-- Service identity: встроенная виртуальная учётная запись `NT SERVICE\MedialogSign`. Локальный пользователь не создаётся, пароль не запрашивается и `SeServiceLogonRight` вручную не назначается.
+- Мастер предлагает `NT SERVICE\MedialogSign` (по умолчанию), `LocalSystem` или обычную локальную/доменную учётную запись.
+- Для пользовательской identity пароль запрашивается отдельным masked WinForms prompt в ServiceProvisioner и передаётся непосредственно в SCM через unmanaged buffer; пароль не передаётся в аргументах процесса и не сохраняется в файлах/логах.
+- ServiceProvisioner назначает пользовательской identity право `SeServiceLogonRight` через LSA API.
+- При обновлении существующей `MedialogSign` настроенная ранее identity сохраняется, независимо от выбора в мастере.
 - Helper включает Service SID типа `UNRESTRICTED`, применяет ACL по SID службы, регистрирует и запускает службу.
 - При обновлении legacy-служба `MedialogSigningService` останавливается; она остаётся зарегистрированной, но её автозапуск отключается для безопасного отката.
 - Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
