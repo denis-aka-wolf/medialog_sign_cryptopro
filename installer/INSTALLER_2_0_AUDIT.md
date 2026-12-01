@@ -49,7 +49,7 @@ The Inno branch now contains:
 - Client per-user/per-machine scope, migration of the old WinForms uninstall record, normal removal and explicit settings cleanup.
 - Server network settings prefilled from an existing `appsettings.json`; existing configuration is preserved and merged with new defaults instead of being overwritten on upgrade.
 - Server helper packaged as a self-contained .NET 10 executable. It preserves the existing service identity during upgrades, grants/checks service-logon rights, prompts for a password only on first install or when the stored credentials fail, applies ACLs by SID, manages the firewall rule and waits for HTTPS health.
-- A machine-level Native Bridge preflight that checks CAdES Runtime loading and the presence of CryptoPro CSP providers. This runs as the elevated installer identity, not the service identity.
+- Four version-specific Native Bridge builds generated from the archived CryptoPro SDKs and embedded in the Server Setup. The helper detects the installed CSP build from machine registry data, selects an exact version match, and runs a machine-level preflight for CAdES Runtime loading and CryptoPro CSP providers. Only the selected Bridge is copied into the installed server directory; unknown or ambiguous CSP versions stop setup before the existing service is stopped.
 - Normal server uninstall preserves ProgramData and copies `appsettings.json` there for reinstall. Full uninstall removes ProgramData after explicit confirmation.
 - Release orchestration now stages client/server payloads and compiles Inno packages rather than building the old WinForms setup executables.
 
