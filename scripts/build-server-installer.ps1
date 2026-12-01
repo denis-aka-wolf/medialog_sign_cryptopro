@@ -73,7 +73,7 @@ Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionP
 if (-not (Test-Path -LiteralPath $BundleRoot -PathType Container)) {
     throw "Server bundle was not produced: $BundleRoot"
 }
-foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','cryptopro_native_bridge.exe','admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe','README-SERVER.txt')) {
+foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe','README-SERVER.txt','native-bridges\5.0.11455\cryptopro_native_bridge.exe','native-bridges\5.0.12000\cryptopro_native_bridge.exe','native-bridges\5.0.13003\cryptopro_native_bridge.exe','native-bridges\5.0.13840\cryptopro_native_bridge.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $BundleRoot $relative))) {
         throw "Required server bundle item is missing: $relative"
     }
