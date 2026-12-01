@@ -648,6 +648,18 @@ app.MapPost("/api/v1/admin/pki/server-certificate/rotate", async (
 app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationToken) =>
 {
     var identity = WindowsIdentity.GetCurrent();
+    var identitySid = identity.User?.Value ?? string.Empty;
+    var identityType = identitySid.StartsWith("S-1-5-80-", StringComparison.OrdinalIgnoreCase)
+        ? "VirtualServiceAccount"
+        : identitySid is "S-1-5-18" or "S-1-5-19" or "S-1-5-20"
+            ? "BuiltInServiceAccount"
+            : "UserAccount";
+    var signerStoreLocation = identityType == "UserAccount"
+        ? StoreLocation.CurrentUser
+        : StoreLocation.LocalMachine;
+    var signerStoreLocationName = signerStoreLocation == StoreLocation.CurrentUser
+        ? "CurrentUser"
+        : "LocalMachine";
     var configuredBridgePath = serviceOptions.Bridge.ExecutablePath;
     var bridgeExecutable = string.IsNullOrWhiteSpace(configuredBridgePath)
         ? string.Empty
@@ -728,6 +740,9 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         service = "running",
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
+        processIdentitySid = identitySid,
+        identityType,
+        signerCertificateStoreLocation = signerStoreLocationName,
         userName = Environment.UserName,
         userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         userProfileDirectoryExists = Directory.Exists(
@@ -753,8 +768,9 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             certificatesWithPrivateKeys,
             errorType = certificateStoreErrorType
         },
-        localMachineSignerCertificateStore = new
+        signerCertificateStore = new
         {
+            location = signerStoreLocationName,
             readable = signerStoreReadable,
             certificateCount = signerCertificateCount,
             certificatesWithPrivateKeys = signerCertificatesWithPrivateKeys,
