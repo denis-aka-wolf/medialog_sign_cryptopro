@@ -217,6 +217,8 @@ internal static class Program
         var servicePassword = existingAccount is null && accountMode == "user"
             ? PromptForServicePassword(targetAccount)
             : null;
+        if (servicePassword is not null)
+            ValidateServiceCredentials(targetAccount, servicePassword);
         CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
@@ -550,6 +552,32 @@ internal static class Program
         }
     }
 
+    private static void ValidateServiceCredentials(string account, System.Security.SecureString password)
+    {
+        var userName = account;
+        string? domain = null;
+        var separator = account.IndexOf('\\');
+        if (separator >= 0)
+        {
+            domain = account[..separator];
+            userName = account[(separator + 1)..];
+            if (domain == ".") domain = Environment.MachineName;
+        }
+
+        var passwordPointer = Marshal.SecureStringToGlobalAllocUnicode(password);
+        try
+        {
+            if (!Native.LogonUser(userName, domain, passwordPointer, 5, 0, out var token))
+                throw new Win32Exception(Marshal.GetLastWin32Error(),
+                    "Windows не смогла проверить имя/пароль выбранной учётной записи для входа службы. Проверьте пароль и политику входа.");
+            Native.CloseHandle(token);
+        }
+        finally
+        {
+            Marshal.ZeroFreeGlobalAllocUnicode(passwordPointer);
+        }
+    }
+
     private static void GrantServiceLogonRight(SecurityIdentifier accountSid)
     {
         const uint policyCreateAccount = 0x0010;
@@ -858,6 +886,12 @@ internal static class Program
             public IntPtr ServiceStartName;
             public IntPtr DisplayName;
         }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool LogonUser(string userName, string? domain, IntPtr password,
+            int logonType, int logonProvider, out IntPtr token);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern bool CloseHandle(IntPtr handle);
 
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
