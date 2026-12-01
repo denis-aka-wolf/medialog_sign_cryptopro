@@ -48,6 +48,14 @@ internal static class Program
                 ShowDiagnostics();
                 return 0;
             }
+            if (options.ContainsKey("preflight"))
+            {
+                RunBridgePreflight(Required(options, "bridge"));
+                MessageBox.Show(
+                    "CryptoPro CSP и CAdES Runtime x64 обнаружены. Предварительная проверка Native Bridge пройдена.",
+                    "Medialog Sign: проверка компонентов", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 0;
+            }
             if (!options.ContainsKey("install"))
                 throw new ArgumentException("Неизвестный режим помощника установки.");
 
@@ -89,7 +97,7 @@ internal static class Program
         {
             var key = args[i].TrimStart('-', '/');
             if (key.Length == 0) continue;
-            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "install")
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "install" or "preflight")
                 result[key] = "true";
             else if (i + 1 < args.Length)
                 result[key] = args[++i];
@@ -187,8 +195,19 @@ internal static class Program
             Task.WaitAll(stdoutTask, stderrTask);
 
             if (process.ExitCode != 0)
+            {
+                var exitCode = unchecked((uint)process.ExitCode);
+                var exitHex = $"0x{exitCode:X8}";
+                var diagnostic = exitCode switch
+                {
+                    0xC0000135 => "Windows не смогла загрузить одну из DLL-зависимостей Native Bridge. В первую очередь проверьте CAdES C API Runtime x64 (cades.dll): установите официальный пакет cades-x64.msi. Пакет cadescom-x64.msi не является его заменой. Также проверьте Microsoft Visual C++ Redistributable x64.",
+                    0xC000007B => "Windows обнаружила DLL или EXE неверной разрядности либо повреждённый бинарный файл. Проверьте, что Native Bridge, CAdES Runtime и MSVC runtime установлены в вариантах x64.",
+                    0xC0000142 => "Не удалось инициализировать одну из DLL Native Bridge. Проверьте совместимость и установку CAdES Runtime x64 и Microsoft Visual C++ Redistributable x64.",
+                    _ => "Проверьте CryptoPro CSP x64, CAdES Runtime x64 и Microsoft Visual C++ Redistributable x64."
+                };
                 throw new InvalidOperationException(
-                    $"Native Bridge не прошёл системную проверку (код {process.ExitCode}). {stderrTask.Result.Trim()}");
+                    $"Native Bridge завершился до ответа. ExitCode={process.ExitCode} ({exitHex}). {diagnostic}\nПуть: {bridgePath}\nВывод: {stdoutTask.Result.Trim()}\nОшибки: {stderrTask.Result.Trim()}");
+            }
 
             using var document = JsonDocument.Parse(stdoutTask.Result);
             var root = document.RootElement;
