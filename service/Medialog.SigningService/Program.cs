@@ -729,6 +729,10 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
         userName = Environment.UserName,
+        userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        userProfileDirectoryExists = Directory.Exists(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
+        appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         machineName = Environment.MachineName,
         sessionId = Process.GetCurrentProcess().SessionId,
         httpsPort = serviceOptions.Https.Port,
