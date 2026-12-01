@@ -212,7 +212,7 @@ begin
   end;
   if ResultCode <> 10 then
   begin
-    FailureMessage := 'Предварительная проверка CryptoPro выявила проблему, не связанную с отсутствующим CAdES Runtime. Проверьте CryptoPro CSP x64 и журнал помощника. Код проверки: ' + IntToStr(ResultCode);
+    FailureMessage := 'Предварительная проверка CryptoPro не пройдена. Код: ' + IntToStr(ResultCode) + '. Подробности: ' + ExpandConstant('{commonappdata}\\Medialog\\SigningService\\logs\\installer.log') + '. Проверьте регистрацию CryptoPro CSP x64.';
     exit;
   end;
 
