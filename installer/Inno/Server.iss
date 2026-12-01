@@ -66,6 +66,7 @@ var
   NetworkPage: TInputQueryWizardPage;
   ServiceAccountPage: TInputQueryWizardPage;
   TempHelperPath: string;
+  ExistingSettingsLoaded: Boolean;
 
 function InitializeSetup(): Boolean;
 begin
@@ -75,9 +76,6 @@ begin
 end;
 
 procedure InitializeWizard;
-var
-  SettingsPath, ExportParams: string;
-  ResultCode: Integer;
 begin
   NetworkPage := CreateInputQueryPage(wpWelcome,
     'Сетевые параметры сервера',
@@ -119,6 +117,9 @@ var
   PortValue: Integer;
 begin
   Result := True;
+  if CurPageID = wpWelcome then
+    LoadExistingSettings;
+
   if CurPageID = NetworkPage.ID then
   begin
     if (Trim(NetworkPage.Values[0]) = '') or (Trim(NetworkPage.Values[1]) = '') then
