@@ -919,7 +919,6 @@ internal static class Program
                     SelectedAccount = _otherAccount.Text.Trim();
                 else
                 {
-                    e.Cancel = true;
                     MessageBox.Show(this, "Выберите учётную запись и заполните её имя.", "Medialog Sign",
                         MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
