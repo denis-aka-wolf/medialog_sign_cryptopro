@@ -117,3 +117,14 @@ SDK официально демонстрирует повышение BES до 
 Текущая конфигурация Native Bridge не определяет `CADES_PARA_HAS_EXTRA_FIELDS` и `CADES_PARA_HAS_EXTRA_TIME_FIELDS`. Поэтому optional поля, зависящие от этих макросов, не используются. В `native/src/main.cpp` добавлены x64 `static_assert` размеров четырёх структур, чтобы сборка остановилась при неожиданном изменении layout.
 
 Реализация в исходниках: повышение BES до T/X Long Type 1, необязательный адрес TSP, выбор ожидаемого профиля при проверке, извлечение метки времени подписи. Не подтверждено до сборки и запуска на Windows: реальный обмен с TSP/OCSP, наличие лицензий, совместимость повышения профиля с отсоединёнными и присоединёнными подписями, а также соответствие итоговых CMS независимому средству проверки.
+
+
+## Windows store scope for server signing
+
+Windows Native Bridge opens the signer certificate store `LocalMachine\\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). It does not enumerate the interactive administrator's `CurrentUser\\MY` store and does not use the Windows service-specific certificate store as a substitute.
+
+The signing certificate must be installed in the local-computer Personal store and linked to a CryptoPro machine key container. Grant `NT SERVICE\\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
+
+This scope applies only to document-signing certificates. The Signing Service's own Root CA, Issuing CA and HTTPS TLS certificate remain managed by `PkiBootstrapService` in the service process `CurrentUser\\MY` store. Keep these two certificate roles separate.
+
+A certificate's presence and `CERT_KEY_PROV_INFO_PROP_ID` link do not prove that the service can use its private key. The acceptance test is a real CAdES sign + verify request sent through the running Signing API, so Native Bridge executes under the service token.
