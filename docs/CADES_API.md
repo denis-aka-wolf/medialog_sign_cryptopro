@@ -121,10 +121,10 @@ SDK официально демонстрирует повышение BES до 
 
 ## Windows store scope for server signing
 
-Windows Native Bridge opens the signer certificate store `LocalMachine\\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). It does not enumerate the interactive administrator's `CurrentUser\\MY` store and does not use the Windows service-specific certificate store as a substitute.
+Windows Native Bridge opens the signer certificate store `LocalMachine\MY` (`CERT_SYSTEM_STORE_LOCAL_MACHINE`). It does not enumerate the interactive administrator's `CurrentUser\MY` store and does not use the Windows service-specific certificate store as a substitute.
 
-The signing certificate must be installed in the local-computer Personal store and linked to a CryptoPro machine key container. Grant `NT SERVICE\\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
+The signing certificate must be installed in the local-computer Personal store and linked to a CryptoPro machine key container. Grant `NT SERVICE\MedialogSign` read/use permission to the actual private key using the certificate's **Manage Private Keys** workflow where the provider exposes it. Do not apply guessed filesystem or registry ACLs: CryptoPro container storage depends on CSP and key-media type.
 
-This scope applies only to document-signing certificates. The Signing Service's own Root CA, Issuing CA and HTTPS TLS certificate remain managed by `PkiBootstrapService` in the service process `CurrentUser\\MY` store. Keep these two certificate roles separate.
+This scope applies only to document-signing certificates. The Signing Service's own Root CA, Issuing CA and HTTPS TLS certificate remain managed by `PkiBootstrapService` in the service process `CurrentUser\MY` store. Keep these two certificate roles separate.
 
 A certificate's presence and `CERT_KEY_PROV_INFO_PROP_ID` link do not prove that the service can use its private key. The acceptance test is a real CAdES sign + verify request sent through the running Signing API, so Native Bridge executes under the service token.
