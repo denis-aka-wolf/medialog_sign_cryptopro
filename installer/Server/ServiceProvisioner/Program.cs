@@ -215,6 +215,8 @@ internal static class Program
         var servicePassword = existingAccount is null && accountMode == "user"
             ? PromptForServicePassword(targetAccount)
             : null;
+        if (existingAccount is null && accountMode == "user")
+            GrantServiceLogonRight(ResolveSid(targetAccount));
         CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
@@ -548,6 +550,44 @@ internal static class Program
         }
     }
 
+    private static void GrantServiceLogonRight(SecurityIdentifier accountSid)
+    {
+        const uint policyCreateAccount = 0x0010;
+        var attributes = new Native.LsaObjectAttributes
+        {
+            Length = (uint)Marshal.SizeOf<Native.LsaObjectAttributes>()
+        };
+        var status = Native.LsaOpenPolicy(IntPtr.Zero, ref attributes, policyCreateAccount, out var policy);
+        if (status != 0)
+            throw new Win32Exception(Native.LsaNtStatusToWinError(status),
+                "Не удалось открыть локальную политику безопасности для назначения права входа службы.");
+
+        var sidBytes = new byte[accountSid.BinaryLength];
+        accountSid.GetBinaryForm(sidBytes, 0);
+        var sidPointer = Marshal.AllocHGlobal(sidBytes.Length);
+        var rightBuffer = Marshal.StringToHGlobalUni("SeServiceLogonRight");
+        try
+        {
+            Marshal.Copy(sidBytes, 0, sidPointer, sidBytes.Length);
+            var right = new Native.LsaUnicodeString
+            {
+                Length = (ushort)("SeServiceLogonRight".Length * sizeof(char)),
+                MaximumLength = (ushort)(("SeServiceLogonRight".Length + 1) * sizeof(char)),
+                Buffer = rightBuffer
+            };
+            status = Native.LsaAddAccountRights(policy, sidPointer, ref right, 1);
+            if (status != 0)
+                throw new Win32Exception(Native.LsaNtStatusToWinError(status),
+                    "Не удалось назначить учётной записи право «Вход в систему в качестве службы».");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(rightBuffer);
+            Marshal.FreeHGlobal(sidPointer);
+            Native.LsaClose(policy);
+        }
+    }
+
     private static System.Security.SecureString PromptForServicePassword(string account)
     {
         using var form = new Form
@@ -775,6 +815,36 @@ internal static class Program
 
     private static class Native
     {
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaObjectAttributes
+        {
+            public uint Length;
+            public IntPtr RootDirectory;
+            public IntPtr ObjectName;
+            public uint Attributes;
+            public IntPtr SecurityDescriptor;
+            public IntPtr SecurityQualityOfService;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaUnicodeString
+        {
+            public ushort Length;
+            public ushort MaximumLength;
+            public IntPtr Buffer;
+        }
+
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaOpenPolicy(IntPtr systemName, ref LsaObjectAttributes objectAttributes,
+            uint desiredAccess, out IntPtr policyHandle);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaAddAccountRights(IntPtr policyHandle, IntPtr accountSid,
+            ref LsaUnicodeString userRights, uint countOfRights);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaClose(IntPtr policyHandle);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaNtStatusToWinError(uint status);
+
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal struct QueryServiceConfigData
         {
