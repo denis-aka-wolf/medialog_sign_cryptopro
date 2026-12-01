@@ -51,9 +51,6 @@ internal static class Program
             if (options.ContainsKey("preflight"))
             {
                 RunBridgePreflight(Required(options, "bridge"));
-                MessageBox.Show(
-                    "CryptoPro CSP и CAdES Runtime x64 обнаружены. Предварительная проверка Native Bridge пройдена.",
-                    "Medialog Sign: проверка компонентов", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 0;
             }
             if (!options.ContainsKey("install"))
