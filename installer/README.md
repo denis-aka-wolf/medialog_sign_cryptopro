@@ -12,13 +12,13 @@ Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup
 - Inno Setup 6 for both graphical setup wizards, version registration, file deployment, upgrades and uninstall entry points.
 - Existing Medialog application icon and Russian-language wizard pages.
 - A separate .NET 10 Windows helper performs service-account validation and Windows Service Control Manager operations. It is not a second installer.
-- CryptoPro CSP and CAdES Runtime remain vendor prerequisites and are not bundled.
+- CryptoPro CSP remains a vendor prerequisite and is not bundled. The x64 CAdES C API Runtime MSI (`cades-x64.msi`) is bundled in the server installer and installed silently only when the selected Native Bridge preflight reports that `cades.dll` is missing. `cadescom-x64.msi` is not a substitute.
 
 ## Build architecture
 
 The application deployment bundles and installer packages are separate stages. The canonical application builders remain the only scripts that compile the service and Flutter client:
 
-- `scripts/build-server.ps1` builds the complete server deployment folder at `artifacts/local/server/`. It also builds Native Bridge as part of the server build and includes AdminBootstrap and its dependencies.
+- `scripts/build-server.ps1` builds the complete server deployment folder at `artifacts/local/server/`. It builds four Native Bridge variants from the versioned SDK archives (`sdk_5.0.11455.zip`, `sdk_5.0.12000.zip`, `sdk_5.0.13003.zip`, `sdk_5.0.13840.zip`) and includes all four under `native-bridges/<version>/`, plus AdminBootstrap and its dependencies.
 - `scripts/build-client.ps1` builds the standalone Flutter deployment folder at `artifacts/local/client/`.
 
 The installer scripts call those builders. Do not call `build-bridge.ps1` separately and do not duplicate `dotnet publish` or `flutter build windows` in the installer orchestration.
@@ -72,7 +72,7 @@ Build prerequisites on Windows x64:
 - Flutter SDK with Windows desktop support
 - Inno Setup 6
 - Visual Studio Build Tools and CMake
-- CryptoPro SDK headers/import libraries required by the Native Bridge build
+- the four versioned SDK archives under `docs/pki_sdk_docs/` (the release builder extracts and compiles each independently)
 
 CryptoPro CSP and CAdES Runtime are target-machine prerequisites. Their vendor installers are not bundled.
 
@@ -93,9 +93,11 @@ The wizard collects:
 - HTTPS port
 - Dedicated Windows service account
 
+The server installer embeds all four Native Bridge executables but installs only the one matching the detected machine-level CryptoPro CSP build. The helper reads CryptoPro's current-version registry registration, with the uninstall registry as a fallback. It requires an exact match to one of `5.0.11455`, `5.0.12000`, `5.0.13003` or `5.0.13840`; an unknown or ambiguous CSP version stops setup before an existing service is stopped. The selected Bridge is then copied to the server application root as `cryptopro_native_bridge.exe`.
+
 The service helper:
 - preserves the registered service identity during upgrades and repairs; it only asks for the password on first install or if Windows rejects the stored service credentials;
-- runs Native Bridge `status` as a machine-level preflight and checks that CAdES Runtime and at least one CryptoPro CSP provider are present;
+- detects the installed CSP build, chooses its exact matching Native Bridge, then runs Native Bridge `status` as a machine-level preflight and checks that CAdES Runtime and at least one CryptoPro CSP provider are present;
 - validates the account SID;
 - assigns and checks \`SeServiceLogonRight\`;
 - detects a direct \`SeDenyServiceLogonRight\` assignment;
