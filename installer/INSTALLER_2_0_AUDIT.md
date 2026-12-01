@@ -47,7 +47,7 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - Внутреннее имя Windows-службы: `MedialogSign`.
 - Service identity: встроенная виртуальная учётная запись `NT SERVICE\MedialogSign`. Локальный пользователь не создаётся, пароль не запрашивается и `SeServiceLogonRight` вручную не назначается.
 - Helper включает Service SID типа `UNRESTRICTED`, применяет ACL по SID службы, регистрирует и запускает службу.
-- При обновлении legacy-служба `MedialogSigningService` останавливается; её регистрация удаляется только после успешного запуска новой службы и HTTPS health check.
+- При обновлении legacy-служба `MedialogSigningService` останавливается; она остаётся зарегистрированной, но её автозапуск отключается для безопасного отката.
 - Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
 - Существующая конфигурация резервируется и объединяется с defaults; ProgramData сохраняется при обычном удалении.
 
