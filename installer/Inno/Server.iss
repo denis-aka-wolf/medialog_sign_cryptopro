@@ -74,6 +74,9 @@ var
   TempBridgePath: string;
   TempCadesRuntimePath: string;
   ExistingSettingsLoaded: Boolean;
+  CompletionPage: TWizardPage;
+  CompletionMemo: TNewMemo;
+  ConnectionInfoPath: string;
 
 function InitializeSetup(): Boolean;
 begin
@@ -84,6 +87,18 @@ end;
 
 procedure InitializeWizard;
 begin
+  CompletionPage := CreateCustomPage(wpInstalling,
+    'Установка завершена',
+    'Служба запущена и прошла проверку доступности HTTPS. Адреса подключения:');
+  CompletionMemo := TNewMemo.Create(WizardForm);
+  CompletionMemo.Parent := CompletionPage.Surface;
+  CompletionMemo.SetBounds(0, 0, CompletionPage.SurfaceWidth, CompletionPage.SurfaceHeight);
+  CompletionMemo.Anchors := [akLeft, akTop, akRight, akBottom];
+  CompletionMemo.ReadOnly := True;
+  CompletionMemo.ScrollBars := ssVertical;
+  CompletionMemo.WordWrap := True;
+  CompletionMemo.Text := 'После запуска службы здесь появятся адреса подключения.';
+
   AccountPage := CreateInputOptionPage(wpWelcome,
     'Учётная запись Windows-службы',
     'Выберите, от имени какой учётной записи будет работать служба подписания.',
@@ -118,6 +133,7 @@ begin
   TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
   TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
   ExistingSettingsLoaded := False;
+  ConnectionInfoPath := ExpandConstant('{tmp}\Medialog.ConnectionInfo.txt');
 end;
 
 procedure LoadExistingSettings;
@@ -419,6 +435,7 @@ begin
       '" --account-mode "' + AccountMode + '"';
     if AccountPage.SelectedValueIndex = 2 then
       Params := Params + ' --service-account "' + Trim(UserAccountPage.Values[0]) + '"';
+    Params := Params + ' --result-file "' + ConnectionInfoPath + '"';
     Params := Params +
       ' --bind "' + Trim(NetworkPage.Values[0]) +
       '" --advertised "' + Trim(NetworkPage.Values[1]) +
@@ -430,6 +447,10 @@ begin
       RaiseException('Настройка службы отменена. Установочные файлы сохранены, служба не изменена.');
     if ResultCode <> 0 then
       RaiseException('Настройка службы не завершилась успешно. Файлы установщика и ProgramData сохранены для диагностики. Откройте журнал установки.');
+    if FileExists(ConnectionInfoPath) then
+      CompletionMemo.Text := ReadDiagnosticLog(ConnectionInfoPath)
+    else
+      CompletionMemo.Text := 'Служба запущена, но файл со списком адресов подключения не создан.';
   end;
 end;
 
