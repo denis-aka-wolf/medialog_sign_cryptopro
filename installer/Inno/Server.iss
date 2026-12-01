@@ -198,16 +198,15 @@ begin
     exit;
   end;
 
-  { Use the single Bridge built against the shared CAdES SDK. }
+  { The Bridge is x64 and was linked against the x64 CAdES SDK import library. }
   if not FileExists(TempBridgePath) then
   begin
     FailureMessage := 'Не найден Native Bridge. Установка остановлена, существующая служба не изменена.';
     exit;
   end;
 
-  { Probe the x64 Native Bridge first. If its CAdES SxS/native runtime is absent,
-    install the architecture-matched cades-x64.msi below. }
-  { First probe: do not run the C API runtime MSI when the Bridge is already healthy. }
+  { Probe first. If the x64 Bridge cannot activate its CAdES dependency, install
+    the architecture-matched cades-x64.msi and repeat the same probe. }
   if not Exec(TempHelperPath, '--preflight --bridge "' + TempBridgePath + '"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
