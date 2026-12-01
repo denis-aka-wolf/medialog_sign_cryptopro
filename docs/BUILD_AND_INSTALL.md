@@ -54,6 +54,29 @@ cmake --build .\native\build-x64 --config Release
 
 Ожидаются JSON ответы для `status` и `list-certificates`. Если `cades.dll` отсутствует, процесс может не стартовать ещё до выполнения команды `status`, потому что DLL является импортной зависимостью `cades.lib`.
 
+## Полная серверная сборка для Installer 2.0
+
+Для выпуска серверного пакета не нужно вручную выбирать установленный SDK и запускать `build-bridge.ps1`. Канонический сценарий `scripts/build-server.ps1` извлекает четыре архивных SDK из `docs/pki_sdk_docs/`, отдельно собирает Native Bridge для каждого и проверяет наличие всех четырёх результатов:
+
+- `sdk_5.0.11455.zip` -> `native-bridges/5.0.11455/cryptopro_native_bridge.exe`
+- `sdk_5.0.12000.zip` -> `native-bridges/5.0.12000/cryptopro_native_bridge.exe`
+- `sdk_5.0.13003.zip` -> `native-bridges/5.0.13003/cryptopro_native_bridge.exe`
+- `sdk_5.0.13840.zip` -> `native-bridges/5.0.13840/cryptopro_native_bridge.exe`
+
+Полная сборка сервера и инсталлятора:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
+```
+
+Полный релиз клиента и сервера:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
+```
+
+В установщике все четыре варианта Bridge упакованы, но на целевой машине выбирается и устанавливается только вариант с точным совпадением версии CryptoPro CSP. При неизвестной или неоднозначной версии установка завершается до остановки существующей службы. После выбора выполняется preflight; если отсутствует CAdES C API Runtime, установщик запускает включённый `cades-x64.msi` и повторяет проверку. Сам CryptoPro CSP и его лицензия в пакет не включаются.
+
 ## Flutter Workbench
 
 ```powershell
