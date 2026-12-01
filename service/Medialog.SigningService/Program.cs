@@ -117,6 +117,14 @@ builder.Services
     .AddCertificate(options =>
     {
         options.AllowedCertificateTypes = CertificateTypes.Chained;
+
+        // Validate Medialog client certificates against this service's own PKI instead of
+        // writing the CA certificates into the Windows CurrentUser or LocalMachine trust stores.
+        // The root is the only trust anchor; the Issuing CA is supplied as an intermediate.
+        options.ChainTrustValidationMode = X509ChainTrustMode.CustomRootTrust;
+        options.CustomTrustStore.Add(pkiResult.RootCaCertificate);
+        options.AdditionalChainCertificates.Add(pkiResult.IssuingCaCertificate);
+
         // Internal Medialog client certificates are checked against the SQLite registry in
         // OnCertificateValidated. CRL/OCSP distribution is a separate, not-yet-implemented gate.
         options.RevocationMode = X509RevocationMode.NoCheck;
