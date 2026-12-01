@@ -56,12 +56,14 @@ $BundleRoot = Join-Path $RepositoryRoot 'artifacts\local\server'
 $StagingRoot = Join-Path $RepositoryRoot 'artifacts\local\installer-staging\server'
 $PayloadRoot = Join-Path $StagingRoot 'Server\Service'
 $ProvisionerOutput = Join-Path $StagingRoot 'Server\ServiceProvisioner'
+$RuntimeSource = Join-Path $RepositoryRoot 'docs\pki_sdk_docs\SDK\bin\cades-x64.msi'
+$RuntimeStaging = Join-Path $StagingRoot 'Server\Runtime'
 $InstallerRoot = Join-Path $OutputRoot 'Server'
 $InnoScript = Join-Path $RepositoryRoot 'installer\Inno\Server.iss'
 $ProvisionerProject = Join-Path $RepositoryRoot 'installer\Server\ServiceProvisioner\Medialog.ServiceProvisioner.csproj'
 $ArtworkScript = Join-Path $RepositoryRoot 'installer\scripts\generate-wizard-assets.ps1'
 
-foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScript)) {
+foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScript, $RuntimeSource)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required input not found: $path" }
 }
 
@@ -78,8 +80,12 @@ foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.d
 }
 
 if (Test-Path -LiteralPath $StagingRoot) { Remove-Item -LiteralPath $StagingRoot -Recurse -Force }
-New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$InstallerRoot -Force | Out-Null
+New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$RuntimeStaging,$InstallerRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
+Copy-Item -LiteralPath $RuntimeSource -Destination (Join-Path $RuntimeStaging 'cades-x64.msi') -Force
+if ((Get-Item -LiteralPath (Join-Path $RuntimeStaging 'cades-x64.msi')).Length -lt 100KB) {
+    throw 'Bundled CAdES Runtime MSI appears incomplete.'
+}
 
 # The installer helper merges this defaults file into appsettings.json at install time.
 # Keep the original deployment bundle unchanged for manual deployments.
