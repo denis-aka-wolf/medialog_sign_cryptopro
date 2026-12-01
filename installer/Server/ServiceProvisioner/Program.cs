@@ -798,3 +798,85 @@ internal static class Program
             {
                 if (_password.Text.Length == 0)
                     MessageBox.Show(this, "Введите пароль учётной записи.", "Medialog Sign", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                else
+                {
+                    DialogResult = DialogResult.OK;
+                    Close();
+                }
+            };
+        }
+
+        private static SecureString ToSecureString(string value)
+        {
+            var result = new SecureString();
+            foreach (var ch in value) result.AppendChar(ch);
+            result.MakeReadOnly();
+            return result;
+        }
+    }
+
+    private static class Native
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct QueryServiceConfigData
+        {
+            public uint ServiceType;
+            public uint StartType;
+            public uint ErrorControl;
+            public IntPtr BinaryPathName;
+            public IntPtr LoadOrderGroup;
+            public uint TagId;
+            public IntPtr Dependencies;
+            public IntPtr ServiceStartName;
+            public IntPtr DisplayName;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaObjectAttributes
+        {
+            public int Length; public IntPtr RootDirectory; public IntPtr ObjectName;
+            public uint Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        internal struct LsaUnicodeString
+        {
+            public ushort Length; public ushort MaximumLength; public IntPtr Buffer;
+        }
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool LogonUser(string user, string domain, IntPtr password, int logonType, int logonProvider, out IntPtr token);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        internal static extern bool CloseHandle(IntPtr handle);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool QueryServiceConfig(IntPtr service, IntPtr config, uint bufferSize, out uint bytesNeeded);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern bool ChangeServiceConfig(IntPtr service, uint serviceType, uint startType,
+            uint errorControl, string binaryPath, string? loadGroup, IntPtr tagId, string? dependencies,
+            string? serviceStartName, IntPtr password, string displayName);
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        internal static extern IntPtr CreateService(IntPtr manager, string name, string display, uint access,
+            uint serviceType, uint startType, uint errorControl, string binaryPath, string? loadGroup,
+            IntPtr tagId, string? dependencies, string account, IntPtr password);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        internal static extern bool StartService(IntPtr service, int argc, IntPtr argv);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        internal static extern bool CloseServiceHandle(IntPtr handle);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaOpenPolicy(IntPtr systemName, ref LsaObjectAttributes attributes, uint access, out IntPtr policy);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaAddAccountRights(IntPtr policy, IntPtr sid, ref LsaUnicodeString rights, uint count);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaEnumerateAccountRights(IntPtr policy, IntPtr sid, out IntPtr rights, out uint count);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaFreeMemory(IntPtr buffer);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaClose(IntPtr policy);
+        [DllImport("advapi32.dll")]
+        internal static extern uint LsaNtStatusToWinError(uint status);
+    }
+}
