@@ -46,6 +46,8 @@ $manifest = [ordered]@{
     server = [ordered]@{
         deploymentBundle = 'artifacts/local/server'
         installer = 'Server/Medialog-Server-Setup.exe'
+        nativeBridgeVersions = @('5.0.11455', '5.0.12000', '5.0.13003', '5.0.13840')
+        bridgeSelection = 'Exact installed CryptoPro CSP version match; only the selected Bridge is installed.'
         sha256 = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
     }
     client = [ordered]@{
@@ -53,7 +55,7 @@ $manifest = [ordered]@{
         installer = 'Client/Medialog-Client-Setup.exe'
         sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
     }
-    note = 'The full release orchestrator runs scripts/build-server.ps1 and scripts/build-client.ps1, then packages the resulting bundles into Windows installers.'
+    note = 'The server builder compiles four Native Bridge variants from the versioned CryptoPro SDK archives. The server installer selects the exact CSP-matched Bridge and preflights it before changing the existing service.'
 }
 $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
 $manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
