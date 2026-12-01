@@ -79,7 +79,11 @@ if (!System.Net.IPAddress.TryParse(bindAddressText, out var bindAddress))
 
 options.Listen(bindAddress, serviceOptions.Https.Port, listen =>
     {
-        listen.UseHttps(https =>
+        // Supply the bootstrap certificate explicitly so Kestrel never falls back to
+        // the ASP.NET Core developer certificate lookup in a Windows service.
+        // OnAuthenticate below supplies the current certificate context (including
+        // the issuing CA) for each TLS handshake and therefore supports rotation.
+        listen.UseHttps(serverCertificate, https =>
         {
             https.OnAuthenticate = (_, sslOptions) =>
             {
