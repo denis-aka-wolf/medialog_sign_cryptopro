@@ -7,12 +7,14 @@ on:
       - "installer/Inno/**"
       - "installer/Server/ServiceProvisioner/**"
       - "installer/scripts/**"
+      - "scripts/build-*.ps1"
       - ".github/workflows/installer-2.0-inno.yml"
   pull_request:
     paths:
       - "installer/Inno/**"
       - "installer/Server/ServiceProvisioner/**"
       - "installer/scripts/**"
+      - "scripts/build-*.ps1"
       - ".github/workflows/installer-2.0-inno.yml"
   workflow_dispatch:
 
