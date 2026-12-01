@@ -721,8 +721,8 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     string? signerStoreErrorType = null;
     try
     {
-        // Document-signing certificates are enumerated by Native Bridge from LocalMachine\\MY.
-        using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
+        // Match Native Bridge: regular user identities use CurrentUser; service identities use LocalMachine.
+        using var store = new X509Store(StoreName.My, signerStoreLocation);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         signerCertificateCount = store.Certificates.Count;
         signerCertificatesWithPrivateKeys = store.Certificates
