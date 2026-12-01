@@ -638,7 +638,17 @@ internal static class Program
     {
         var query = RunProcess("sc.exe", $"queryex {ServiceName}");
         var config = RunProcess("sc.exe", $"qc {ServiceName}");
-        MessageBox.Show($"Состояние службы:\n{query.Output}\n\nКонфигурация:\n{config.Output}\n\nКаталог данных:\n{DataRoot}",
+        var serviceAccount = GetServiceAccount() ?? "Служба не зарегистрирована";
+        var accountType = serviceAccount.StartsWith(@"NT SERVICE\\", StringComparison.OrdinalIgnoreCase)
+            ? "Virtual Service Account (NT SERVICE)"
+            : serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
+              serviceAccount.Equals(@"NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
+              serviceAccount.Equals(@"NT AUTHORITY\\NetworkService", StringComparison.OrdinalIgnoreCase)
+                ? "Встроенная системная учётная запись"
+                : serviceAccount == "Служба не зарегистрирована"
+                    ? "Не определено"
+                    : "Обычная пользовательская учётная запись";
+        MessageBox.Show($"Тип identity: {accountType}\nУчётная запись: {serviceAccount}\n\nСостояние службы:\n{query.Output}\n\nКонфигурация:\n{config.Output}\n\nКаталог данных:\n{DataRoot}",
             "Medialog Sign: диагностика", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
