@@ -58,10 +58,9 @@ CSP не входит в репозиторий и не устанавливае
 
 ### 2.3. Сертификат подписанта и закрытый ключ
 
-Native Bridge перечисляет сертификаты подписантов в машинном хранилище LocalMachine\MY. Поэтому:
-- сертификат подписанта устанавливается в «Сертификаты (локальный компьютер) → Личное»;
-- сертификат должен быть связан с машинным контейнером CryptoPro, а не с пользовательским контейнером интерактивного администратора;
-- через «Управление закрытыми ключами» выдать NT SERVICE\MedialogSign право чтения/использования закрытого ключа;
+Native Bridge определяет тип identity по SID фактического процесса и выбирает хранилище автоматически:
+- обычная пользовательская учётная запись (`DOMAIN\user` или `.\user`): сертификат подписанта размещается в `CurrentUser\MY` профиля этой учётной записи и связывается с её пользовательским контейнером CryptoPro;
+- виртуальная учётная запись `NT SERVICE\MedialogSign` или встроенная системная identity: сертификат размещается в `LocalMachine\MY`, связывается с машинным контейнером CryptoPro, а `NT SERVICE\MedialogSign` получает право чтения/использования закрытого ключа через «Управление закрытыми ключами»;
 - для аппаратного токена отдельно проверяются драйвер, доступность контейнера в Session 0 и сценарий PIN. Интерактивный PIN prompt нельзя считать доступным службе;
 - после установки требуется фактическая тестовая подпись под service identity. Наличие сертификата или hasPrivateKey не заменяет реальную операцию.
 
@@ -182,8 +181,8 @@ Invoke-WebRequest 'https://localhost:8443/api/v1/health'
 & 'C:\Program Files\Medialog\SigningService\tools\Medialog.ServiceProvisioner.exe' --diagnostics
 ~~~
 
-4. Проверить GET /api/v1/admin/diagnostics: identity, Bridge, CSP/CAdES Runtime, CurrentUser\MY и LocalMachine\MY.
-5. Убедиться, что сертификат подписанта находится в LocalMachine\MY, связан с машинным контейнером и имеет ACL для NT SERVICE\MedialogSign.
+4. Проверить GET /api/v1/admin/diagnostics: process identity, SID, тип учётной записи, путь профиля, выбранное signer store, соответствие выбора Native Bridge, CSP/CAdES Runtime и доступность хранилищ.
+5. Убедиться, что сертификат подписанта находится в хранилище, выбранном по типу identity, и что закрытый ключ доступен этой identity.
 6. Вызвать POST /api/v1/admin/diagnostics/signing-test/{thumbprint} с mTLS-сертификатом администратора. Endpoint создаст временный документ, подпишет его CAdES-BES detached и проверит подпись в контексте службы.
 7. Перезагрузить сервер и повторить health/diagnostics/sign test.
 
@@ -369,8 +368,8 @@ Get-ChildItem Cert:\CurrentUser\My |
 - [ ] HTTPS health доступен с доверенной клиентской машины.
 - [ ] Root CA fingerprint передан и проверен независимым каналом.
 - [ ] PKI private keys защищены, существует проверенный backup/recovery plan.
-- [ ] Сертификат подписанта установлен в LocalMachine\MY и связан с машинным контейнером CryptoPro.
-- [ ] NT SERVICE\MedialogSign имеет право использования закрытого ключа.
+- [ ] Сертификат подписанта установлен в хранилище, соответствующем типу identity службы, и связан с доступным ей контейнером CryptoPro.
+- [ ] У фактической identity службы есть право использования закрытого ключа.
 - [ ] POST /api/v1/admin/diagnostics/signing-test/{thumbprint} успешно выполняет CAdES-BES sign + verify под service identity.
 - [ ] Обычное удаление сохраняет ProgramData; full cleanup отдельно проверен на тестовой машине.
 
