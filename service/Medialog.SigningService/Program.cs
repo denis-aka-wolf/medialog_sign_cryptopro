@@ -905,9 +905,9 @@ app.MapPost("/api/v1/admin/diagnostics/signing-test/{thumbprint}", async (
             exception.Code,
             cancellationToken: CancellationToken.None);
         return Results.Problem(
-            title = "CryptoPro service-identity signing test failed.",
-            detail = exception.Code,
-            statusCode = StatusCodes.Status422UnprocessableEntity);
+            title: "CryptoPro service-identity signing test failed.",
+            detail: exception.Code,
+            statusCode: StatusCodes.Status422UnprocessableEntity);
     }
     catch (Exception exception)
     {
@@ -917,8 +917,8 @@ app.MapPost("/api/v1/admin/diagnostics/signing-test/{thumbprint}", async (
             cancellationToken: CancellationToken.None);
         return Results.Problem(
             title = "CryptoPro service-identity signing test failed.",
-            detail = exception.GetType().Name,
-            statusCode = StatusCodes.Status503ServiceUnavailable);
+            detail: exception.GetType().Name,
+            statusCode: StatusCodes.Status503ServiceUnavailable);
     }
     finally
     {
