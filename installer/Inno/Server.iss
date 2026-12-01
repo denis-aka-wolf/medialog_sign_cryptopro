@@ -73,8 +73,6 @@ var
   TempBridgePath: string;
   TempCadesRuntimePath: string;
   ExistingSettingsLoaded: Boolean;
-  CadesRuntimeLogMemo: TNewMemo;
-  CadesRuntimeTabButton: TNewButton;
 
 function InitializeSetup(): Boolean;
 begin
