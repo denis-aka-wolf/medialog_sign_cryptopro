@@ -79,7 +79,15 @@ internal static class Program
             // MessageBox here: the installer must be able to install the runtime
             // and then repeat the probe automatically.
             if (options?.ContainsKey("preflight") == true)
-                return 1;
+            {
+                var details = ex.ToString();
+                if (details.Contains("cades.dll", StringComparison.OrdinalIgnoreCase) ||
+                    details.Contains("cades-x64.msi", StringComparison.OrdinalIgnoreCase) ||
+                    details.Contains("0xC0000135", StringComparison.OrdinalIgnoreCase) ||
+                    ex.InnerException is Win32Exception { NativeErrorCode: 126 })
+                    return 10; // CAdES C API Runtime is missing; installer may install its MSI.
+                return 11; // A different prerequisite or Bridge check failed.
+            }
 
             MessageBox.Show(ex.Message, "Medialog Sign: ошибка настройки службы",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
