@@ -690,6 +690,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     string? certificateStoreErrorType = null;
     try
     {
+        // The service's own Root CA, Issuing CA and HTTPS certificate remain in CurrentUser\\My.
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         certificateCount = store.Certificates.Count;
@@ -700,6 +701,25 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     catch (Exception exception)
     {
         certificateStoreErrorType = exception.GetType().Name;
+    }
+
+    var signerStoreReadable = false;
+    var signerCertificateCount = 0;
+    var signerCertificatesWithPrivateKeys = 0;
+    string? signerStoreErrorType = null;
+    try
+    {
+        // Document-signing certificates are enumerated by Native Bridge from LocalMachine\\MY.
+        using var store = new X509Store(StoreName.My, StoreLocation.LocalMachine);
+        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        signerCertificateCount = store.Certificates.Count;
+        signerCertificatesWithPrivateKeys = store.Certificates
+            .OfType<X509Certificate2>().Count(certificate => certificate.HasPrivateKey);
+        signerStoreReadable = true;
+    }
+    catch (Exception exception)
+    {
+        signerStoreErrorType = exception.GetType().Name;
     }
 
     return Results.Ok(new
@@ -728,6 +748,13 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             certificateCount,
             certificatesWithPrivateKeys,
             errorType = certificateStoreErrorType
+        },
+        localMachineSignerCertificateStore = new
+        {
+            readable = signerStoreReadable,
+            certificateCount = signerCertificateCount,
+            certificatesWithPrivateKeys = signerCertificatesWithPrivateKeys,
+            errorType = signerStoreErrorType
         }
     });
 }).RequireAuthorization("Admin");
@@ -805,6 +832,101 @@ app.MapGet("/api/v1/admin/certificates", async (CancellationToken cancellationTo
         return Results.Problem(
             title: "CryptoPro certificate enumeration failed.",
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/diagnostics/signing-test/{thumbprint}", async (
+    string thumbprint,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedThumbprint = CertificateStore.NormalizeThumbprint(thumbprint);
+    if (normalizedThumbprint.Length != 40)
+        return Results.BadRequest(new
+        {
+            code = "INVALID_THUMBPRINT",
+            message = "A complete SHA-1 certificate thumbprint is required."
+        });
+
+    var workDirectory = Path.Combine(
+        Path.GetTempPath(), "MedialogSign-CryptoPro-Test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(workDirectory);
+    var inputPath = Path.Combine(workDirectory, "diagnostic.txt");
+    var signaturePath = Path.Combine(workDirectory, "diagnostic.p7s");
+
+    try
+    {
+        await File.WriteAllTextAsync(
+            inputPath,
+            "Medialog Sign CryptoPro service identity signing diagnostic",
+            new System.Text.UTF8Encoding(false),
+            cancellationToken);
+
+        await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "sign-detached",
+            ["inputPath"] = inputPath,
+            ["outputPath"] = signaturePath,
+            ["thumbprint"] = normalizedThumbprint,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+
+        var verification = await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "verify-detached",
+            ["inputPath"] = inputPath,
+            ["signaturePath"] = signaturePath,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+
+        var valid = verification["valid"]?.GetValue<bool>() == true &&
+                    verification["apiSucceeded"]?.GetValue<bool>() == true;
+
+        await dailyLog.ServiceAsync("ADMIN_CRYPTO_SIGNING_TEST", new
+        {
+            certificateThumbprint = normalizedThumbprint,
+            valid,
+            processIdentity = WindowsIdentity.GetCurrent().Name
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            success = valid,
+            profile = "CAdES-BES",
+            detached = true,
+            certificateThumbprint = normalizedThumbprint,
+            processIdentity = WindowsIdentity.GetCurrent().Name,
+            verificationStatus = verification["status"]?.GetValue<string>()
+        });
+    }
+    catch (BridgeOperationException exception)
+    {
+        await dailyLog.ErrorAsync(
+            "ADMIN_CRYPTO_SIGNING_TEST_FAILED",
+            exception.Code,
+            cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title = "CryptoPro service-identity signing test failed.",
+            detail = exception.Code,
+            statusCode = StatusCodes.Status422UnprocessableEntity);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "ADMIN_CRYPTO_SIGNING_TEST_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title = "CryptoPro service-identity signing test failed.",
+            detail = exception.GetType().Name,
+            statusCode = StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        try { if (Directory.Exists(workDirectory)) Directory.Delete(workDirectory, recursive: true); }
+        catch (Exception cleanupError)
+        {
+            logger.LogWarning(cleanupError, "Could not remove CryptoPro diagnostic temporary directory.");
+        }
     }
 }).RequireAuthorization("Admin");
 
