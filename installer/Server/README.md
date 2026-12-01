@@ -79,9 +79,9 @@ Native Bridge для CAdES-подписания использует `LocalMachi
 
 Внутренние Root CA, Issuing CA и TLS-сертификат HTTPS-сервера остаются в `CurrentUser\MY` контекста службы и управляются `PkiBootstrapService`. Не смешивать эти сертификаты с сертификатами подписантов документов.
 
-Административная диагностика `GET /api/v1/admin/diagnostics` отдельно показывает `CurrentUser\\MY` (внутренняя PKI/TLS) и `LocalMachine\\MY` (сертификаты подписантов). `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из машинного хранилища через Native Bridge.
+Административная диагностика `GET /api/v1/admin/diagnostics` отдельно показывает `CurrentUser\MY` (внутренняя PKI/TLS) и `LocalMachine\MY` (сертификаты подписантов). `GET /api/v1/admin/certificates` перечисляет сертификаты подписантов из машинного хранилища через Native Bridge.
 
-Для проверки фактического доступа к ключу добавлен endpoint `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`. Он создаёт временный документ, подписывает его CAdES-BES detached и проверяет подпись в контексте процесса службы. Запрос требует mTLS-клиентский сертификат с ролью Admin. Это и есть решающая проверка под `NT SERVICE\\MedialogSign`; повторить её после перезагрузки Windows.
+Для проверки фактического доступа к ключу добавлен endpoint `POST /api/v1/admin/diagnostics/signing-test/{thumbprint}`. Он создаёт временный документ, подписывает его CAdES-BES detached и проверяет подпись в контексте процесса службы. Запрос требует mTLS-клиентский сертификат с ролью Admin. Это и есть решающая проверка под `NT SERVICE\MedialogSign`; повторить её после перезагрузки Windows.
 
 ## PKI security gate
 
