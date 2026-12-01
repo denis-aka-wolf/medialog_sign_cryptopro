@@ -177,7 +177,7 @@ internal static class Program
         var createLocalAccount = accountSelection.CreateLocalAccount;
         if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
             serviceAccount.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            serviceAccount.Equals(@"NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            serviceAccount.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
 
         using var password = accountSelection.KeepExistingAccount ? null : PromptPassword(serviceAccount);
@@ -844,8 +844,8 @@ internal static class Program
             };
             layout.Controls.Add(intro, 0, 0);
 
-            var isCurrentMedialog = string.Equals(existingAccount, @".\\MedialogSign", StringComparison.OrdinalIgnoreCase) ||
-                                    string.Equals(existingAccount, Environment.MachineName + @"\\MedialogSign", StringComparison.OrdinalIgnoreCase);
+            var isCurrentMedialog = string.Equals(existingAccount, @".\MedialogSign", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(existingAccount, Environment.MachineName + @"\MedialogSign", StringComparison.OrdinalIgnoreCase);
             var row = 1;
             if (existingAccount is not null)
             {
@@ -859,14 +859,14 @@ internal static class Program
             {
                 if (localAccountExists)
                 {
-                    _useMedialog.Text = @"Использовать существующую учётную запись .\\MedialogSign";
+                    _useMedialog.Text = @"Использовать существующую учётную запись .\MedialogSign";
                     _useMedialog.AutoSize = true;
                     _useMedialog.Checked = existingAccount is null;
                     layout.Controls.Add(_useMedialog, 0, row++);
                 }
                 else
                 {
-                    _createMedialog.Text = @"Создать локальную учётную запись .\\MedialogSign";
+                    _createMedialog.Text = @"Создать локальную учётную запись .\MedialogSign";
                     _createMedialog.AutoSize = true;
                     _createMedialog.Checked = existingAccount is null;
                     layout.Controls.Add(_createMedialog, 0, row++);
@@ -909,10 +909,10 @@ internal static class Program
                     KeepExistingAccount = true;
                 }
                 else if (_useMedialog.Checked)
-                    SelectedAccount = @".\\MedialogSign";
+                    SelectedAccount = @".\MedialogSign";
                 else if (_createMedialog.Checked)
                 {
-                    SelectedAccount = @".\\MedialogSign";
+                    SelectedAccount = @".\MedialogSign";
                     CreateLocalAccount = true;
                 }
                 else if (_useOther.Checked && !string.IsNullOrWhiteSpace(_otherAccount.Text))
