@@ -496,9 +496,12 @@ internal static class Program
             service = Native.OpenService(manager, ServiceName, 0xF01FF);
             if (service != IntPtr.Zero)
             {
+                var existingServiceAccount = GetServiceAccount();
+                if (string.IsNullOrWhiteSpace(existingServiceAccount))
+                    throw new InvalidOperationException("Не удалось определить текущую учётную запись службы. Обновление остановлено, чтобы не изменить identity неожиданно.");
                 StopServiceByName(ServiceName);
                 if (!Native.ChangeServiceConfig(service, 0xFFFFFFFF, 0x2, 0xFFFFFFFF,
-                    $"\"{exe}\"", null, IntPtr.Zero, null, GetServiceAccount() ?? ServiceAccount, IntPtr.Zero, ServiceDisplayName))
+                    $"\"{exe}\"", null, IntPtr.Zero, null, existingServiceAccount, IntPtr.Zero, ServiceDisplayName))
                     throw new Win32Exception(Marshal.GetLastWin32Error(), "Не удалось обновить конфигурацию существующей службы.");
             }
             else
