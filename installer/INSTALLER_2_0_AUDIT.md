@@ -44,15 +44,14 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - Мастер собирает bind IP, advertised DNS/IP и HTTPS port.
 - До остановки существующей службы выполняется Native Bridge preflight.
 - При необходимости устанавливается x64 CAdES Runtime, после чего preflight повторяется.
-- ServiceProvisioner показывает текущую identity службы при обновлении.
-- На первой установке можно использовать/создать локальную `.\MedialogSign` или указать другую Windows account.
-- При обновлении можно сохранить текущую identity и SCM credentials или выбрать другую запись.
-- LocalSystem запрещён.
-- Helper проверяет credentials, SID и service logon right, применяет ACL, регистрирует службу и firewall rule.
-- Helper запускает службу и ждёт HTTPS `/api/v1/health`.
+- Внутреннее имя Windows-службы: `MedialogSign`.
+- Service identity: встроенная виртуальная учётная запись `NT SERVICE\\MedialogSign`. Локальный пользователь не создаётся, пароль не запрашивается и `SeServiceLogonRight` вручную не назначается.
+- Helper включает Service SID типа `UNRESTRICTED`, применяет ACL по SID службы, регистрирует и запускает службу.
+- При обновлении legacy-служба `MedialogSigningService` останавливается; её регистрация удаляется только после успешного запуска новой службы и HTTPS health check.
+- Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
 - Существующая конфигурация резервируется и объединяется с defaults; ProgramData сохраняется при обычном удалении.
 
-Health check не подтверждает доступ к приватному ключу и реальное подписание. После установки нужны CryptoPro diagnostics и test sign/verify под service identity.
+Health check не подтверждает доступ к приватному ключу и реальное подписание. После установки нужны CryptoPro diagnostics и test sign/verify под виртуальной service identity.
 
 ## Текущая реализация Client Setup
 
