@@ -201,21 +201,39 @@ It requires the CSR and output paths described by the AdminBootstrap command-lin
     }
 
     try {
-        Move-Item -LiteralPath $StagingRoot -Destination $OutputRoot -ErrorAction Stop
+        # Moving a freshly published directory can fail on Windows when a process
+        # briefly holds a handle to one of its files (for example, antivirus scanning).
+        # Copy the validated contents into the output directory instead. The previous
+        # bundle remains in BackupRoot until the copy and post-copy validation succeed.
+        $null = New-Item -ItemType Directory -Path $OutputRoot -Force
+        Get-ChildItem -LiteralPath $StagingRoot -Force | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination $OutputRoot -Recurse -Force -ErrorAction Stop
+        }
+
+        foreach ($RelativePath in $RequiredFiles) {
+            $InstalledPath = Join-Path $OutputRoot $RelativePath
+            if (-not (Test-Path -LiteralPath $InstalledPath -PathType Leaf)) {
+                throw "Copied server bundle is incomplete. Required file is missing: $RelativePath"
+            }
+        }
+
         $NewOutputInstalled = $true
     }
     catch {
-        $moveError = $_
+        $copyError = $_
+        if (Test-Path -LiteralPath $OutputRoot) {
+            Remove-DirectoryBestEffort -Path $OutputRoot
+        }
         if ($PreviousOutputMoved -and (Test-Path -LiteralPath $BackupRoot) -and -not (Test-Path -LiteralPath $OutputRoot)) {
             try {
                 Move-Item -LiteralPath $BackupRoot -Destination $OutputRoot -ErrorAction Stop
                 $PreviousOutputMoved = $false
             }
             catch {
-                throw "Failed to install the new server bundle and failed to restore the previous bundle. New bundle remains at '$StagingRoot'; backup remains at '$BackupRoot'. Install error: $($moveError.Exception.Message). Restore error: $($_.Exception.Message)"
+                throw "Failed to copy the new server bundle and failed to restore the previous bundle. Staging remains at '$StagingRoot'; backup remains at '$BackupRoot'. Copy error: $($copyError.Exception.Message). Restore error: $($_.Exception.Message)"
             }
         }
-        throw "Could not move the validated server bundle into place at '$OutputRoot'. The previous bundle has been restored when one existed. Details: $($moveError.Exception.Message)"
+        throw "Could not install the validated server bundle into '$OutputRoot'. The previous bundle has been restored when one existed. Details: $($copyError.Exception.Message)"
     }
 
     Write-Host ''
