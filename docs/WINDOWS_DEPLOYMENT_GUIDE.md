@@ -210,7 +210,7 @@ Bootstrap выполняется локально на сервере и не я
 - medialog-admin.csr — публичный PKCS#10 CSR;
 - medialog-admin.inf — параметры запроса.
 
-Передайте на сервер только medialog-admin.csr по защищённому каналу. Не копируйте закрытый ключ и не экспортируйте его в PFX.
+Передайте на сервер только medialog-admin.csr по защищённому каналу и поместите его в каталог bootstrap-transfer под ProgramData (пример команды ниже). Не копируйте закрытый ключ и не экспортируйте его в PFX.
 
 ### 7.2. Выпуск сертификата на сервере
 
@@ -222,7 +222,9 @@ Bootstrap выполняется локально на сервере и не я
 $root = "$env:ProgramFiles\Medialog\SigningService"
 $bootstrap = Join-Path $root 'admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe'
 $config = Join-Path $root 'appsettings.json'
-& $bootstrap --config $config --csr 'C:\MedialogAdminEnrollment\medialog-admin.csr' --display-name 'Medialog Signing Administrator' --certificate-out 'C:\MedialogAdminEnrollment\medialog-admin.cer' --issuing-ca-out 'C:\MedialogAdminEnrollment\medialog-issuing-ca.cer' --root-ca-out 'C:\MedialogAdminEnrollment\medialog-root-ca.cer'
+$transfer = Join-Path $env:ProgramData 'Medialog\SigningService\bootstrap-transfer'
+New-Item -ItemType Directory -Path $transfer -Force | Out-Null
+& $bootstrap --config $config --csr (Join-Path $transfer 'medialog-admin.csr') --display-name 'Medialog Signing Administrator' --certificate-out (Join-Path $transfer 'medialog-admin.cer') --issuing-ca-out (Join-Path $transfer 'medialog-issuing-ca.cer') --root-ca-out (Join-Path $transfer 'medialog-root-ca.cer')
 if ($LASTEXITCODE -ne 0) { throw "Admin bootstrap failed: $LASTEXITCODE" }
 ~~~
 
@@ -233,7 +235,7 @@ Bootstrap инициализирует/проверяет PKI, выпускае�
 
 Утилита выводит ClientId и thumbprint. Сохраните эти значения в защищённой административной документации. Если в Clients уже есть хотя бы одна запись, bootstrap откажет; не очищайте registry ради повторного создания администратора.
 
-Скопируйте три публичных .cer файла обратно на компьютер администратора по доверенному каналу. Закрытый ключ администратора остаётся на компьютере, где создавался CSR.
+Скопируйте три публичных .cer файла из bootstrap-transfer обратно на компьютер администратора по доверенному каналу. После завершения удалите временный каталог, если в нём больше нет необходимости. Закрытый ключ администратора остаётся на компьютере, где создавался CSR.
 
 ### 7.3. Установка доверия и принятие сертификата администратора
 
