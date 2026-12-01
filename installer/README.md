@@ -68,7 +68,8 @@ Server Setup:
 - показывает текущую service identity при обновлении;
 - предлагает `NT SERVICE\MedialogSign` (по умолчанию), `LocalSystem` или обычную локальную/доменную учётную запись; при обновлении существующей `MedialogSign` сохраняет её фактическую identity;
 - настраивает service logon right, ACL, Windows service и firewall rule;
-- запускает службу и ожидает HTTPS `/api/v1/health`.
+- запускает службу и ожидает HTTPS `/api/v1/health`;
+- после успешной проверки показывает итоговую страницу с advertised URL, localhost, 127.0.0.1, именем компьютера, найденным DNS/FQDN и активными IPv4-адресами.
 
 Preflight выполняется под elevated identity установщика и не доказывает, что выбранная service identity имеет доступ к сертификату/закрытому ключу. Health check подтверждает запуск приложения, но не реальное подписание. После установки обязательны диагностика и тестовая CAdES подпись под service identity.
 
