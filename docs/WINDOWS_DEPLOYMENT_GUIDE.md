@@ -85,13 +85,13 @@ Signing Service перечисляет сертификаты CryptoPro в Curre
 
 ### 3.2. Учётная запись службы
 
-Служба регистрируется с внутренним именем `MedialogSign` и запускается от встроенной виртуальной учётной записи Windows `NT SERVICE\\MedialogSign`.
+Служба регистрируется с внутренним именем `MedialogSign` и запускается от встроенной виртуальной учётной записи Windows `NT SERVICE\MedialogSign`.
 
 Это специальная service identity, которую Windows предоставляет автоматически. Она не является обычным локальным пользователем, не создаётся через NetUserAdd и не отображается в списке «Локальные пользователи и группы». Пароль не задаётся и не хранится. Для виртуальной учётной записи Windows автоматически обеспечивает право входа в качестве службы, поэтому установщик не назначает `SeServiceLogonRight` вручную.
 
-Установщик включает Service SID типа `UNRESTRICTED`, получает SID `NT SERVICE\\MedialogSign` и назначает ему ACL:
+Установщик включает Service SID типа `UNRESTRICTED`, получает SID `NT SERVICE\MedialogSign` и назначает ему ACL:
 - Read/Execute для каталога приложения в Program Files;
-- Modify для `%ProgramData%\\Medialog\\SigningService`, включая data, logs и backups.
+- Modify для `%ProgramData%\Medialog\SigningService`, включая data, logs и backups.
 
 При обновлении прежняя служба с внутренним именем `MedialogSigningService` останавливается. Установщик регистрирует новую службу `MedialogSign`; старую регистрацию удаляет только после запуска новой службы и успешного HTTPS health check.
 
@@ -360,7 +360,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 - [ ] CAdES Runtime x64 присутствует; Bridge preflight проходит.
 - [ ] Setup выполнен с UAC elevation.
 - [ ] Выбрана и зафиксирована service identity.
-- [ ] Служба работает под NT SERVICE\\MedialogSign, Service SID включён, ACL Program Files и ProgramData корректны.
+- [ ] Служба работает под NT SERVICE\MedialogSign, Service SID включён, ACL Program Files и ProgramData корректны.
 - [ ] Служба запускается после reboot.
 - [ ] Bind IP, DNS/IP SAN, порт и firewall проверены с клиентской сети.
 - [ ] HTTPS health доступен с доверенной клиентской машины.
