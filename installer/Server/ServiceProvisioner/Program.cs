@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using Microsoft.Win32;
+using System.Text.RegularExpressions;
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
@@ -47,6 +49,11 @@ internal static class Program
             if (options.ContainsKey("diagnostics"))
             {
                 ShowDiagnostics();
+                return 0;
+            }
+            if (options.ContainsKey("select-bridge"))
+            {
+                SelectBridge(Required(options, "bridge-root"), Required(options, "output"));
                 return 0;
             }
             if (options.ContainsKey("preflight"))
@@ -110,7 +117,7 @@ internal static class Program
         {
             var key = args[i].TrimStart('-', '/');
             if (key.Length == 0) continue;
-            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "install" or "preflight")
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "install" or "preflight" or "select-bridge")
                 result[key] = "true";
             else if (i + 1 < args.Length)
                 result[key] = args[++i];
@@ -179,6 +186,97 @@ internal static class Program
             "Служба Windows запущена, HTTPS endpoint отвечает на /api/v1/health.\n\nЭто подтверждает запуск приложения, но ещё не подтверждает доступность CryptoPro, закрытых ключей и успешное тестовое подписание. Эти проверки выполняются отдельно в административной диагностике.",
             "Medialog Sign: установка службы завершена",
             MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private static void SelectBridge(string bridgeRoot, string outputPath)
+    {
+        var cspVersion = DetectCryptoProCspVersion();
+        var source = Path.Combine(Path.GetFullPath(bridgeRoot), $"bridge-{cspVersion}.exe");
+        if (!File.Exists(source))
+        {
+            var available = Directory.Exists(bridgeRoot)
+                ? string.Join(", ", Directory.GetFiles(bridgeRoot, "bridge-*.exe")
+                    .Select(Path.GetFileName).OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
+                : "каталог вариантов отсутствует";
+            throw new InvalidOperationException(
+                $"Для установленной CryptoPro CSP версии {cspVersion} нет Native Bridge. " +
+                $"Поддерживаемые сборки: 5.0.11455, 5.0.12000, 5.0.13003, 5.0.13840. " +
+                $"Найденные файлы: {available}. Обновите CryptoPro CSP или используйте совместимый установочный пакет.");
+        }
+
+        var destination = Path.GetFullPath(outputPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        File.Copy(source, destination, overwrite: true);
+        WriteLog($"Selected Native Bridge for CryptoPro CSP {cspVersion}: {source}");
+    }
+
+    private static string DetectCryptoProCspVersion()
+    {
+        static string? ParseVersion(object? value)
+        {
+            if (value is null) return null;
+            var match = Regex.Match(Convert.ToString(value) ?? string.Empty, @"(?<!\\d)(\\d+\\.\\d+\\.\\d+)(?!\\d)");
+            return match.Success ? match.Groups[1].Value : null;
+        }
+
+        // Prefer CryptoPro's machine-level current-version registration. The uninstall
+        // registry is a fallback for installations that do not expose this key.
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            foreach (var keyPath in new[]
+            {
+                @"SOFTWARE\\Crypto Pro\\Cryptography\\CurrentVersion",
+                @"SOFTWARE\\Crypto Pro\\Cryptography",
+                @"SOFTWARE\\Crypto Pro\\CSP"
+            })
+            {
+                using var key = hive.OpenSubKey(keyPath);
+                if (key is null) continue;
+                foreach (var valueName in new[] { "CSPVersion", "ProductVersion", "Version", "BuildVersion" })
+                {
+                    var version = ParseVersion(key.GetValue(valueName));
+                    if (version is not null) return version;
+                }
+            }
+        }
+
+        var detected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            foreach (var uninstallPath in new[]
+            {
+                @"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+                @"SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"
+            })
+            {
+                using var uninstall = hive.OpenSubKey(uninstallPath);
+                if (uninstall is null) continue;
+                foreach (var subKeyName in uninstall.GetSubKeyNames())
+                {
+                    using var product = uninstall.OpenSubKey(subKeyName);
+                    if (product is null) continue;
+                    var displayName = Convert.ToString(product.GetValue("DisplayName")) ?? string.Empty;
+                    var normalized = displayName.Replace("-", string.Empty).Replace(" ", string.Empty);
+                    if (!normalized.Contains("CryptoPro", StringComparison.OrdinalIgnoreCase) ||
+                        !normalized.Contains("CSP", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var version = ParseVersion(product.GetValue("DisplayVersion")) ?? ParseVersion(displayName);
+                    if (version is not null) detected.Add(version);
+                }
+            }
+        }
+
+        if (detected.Count == 1) return detected.Single();
+        if (detected.Count > 1)
+            throw new InvalidOperationException(
+                "В реестре обнаружено несколько версий CryptoPro CSP: " +
+                string.Join(", ", detected.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)) +
+                ". Не удалось однозначно определить активную версию CSP.");
+        throw new InvalidOperationException(
+            "Не удалось определить версию CryptoPro CSP x64. Проверьте установку CSP и его регистрацию в HKLM.");
     }
 
     private static void RunBridgePreflight(string bridgePath)
