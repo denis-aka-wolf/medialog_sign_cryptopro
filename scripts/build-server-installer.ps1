@@ -1,0 +1,108 @@
+[CmdletBinding()]
+param(
+    [string]$Configuration = 'Release',
+    [string]$Runtime = 'win-x64',
+    [string]$OutputRoot = ''
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
+    $OutputRoot = Join-Path $RepositoryRoot 'artifacts\local\installers'
+}
+elseif (-not [System.IO.Path]::IsPathRooted($OutputRoot)) {
+    $OutputRoot = Join-Path $RepositoryRoot $OutputRoot
+}
+$OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
+
+function Invoke-Checked {
+    param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments)
+    & $FilePath @Arguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Command failed ($LASTEXITCODE): $FilePath $($Arguments -join ' ')"
+    }
+}
+
+function Get-InnoCompiler {
+    $command = Get-Command 'ISCC.exe' -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+
+    $programFilesX86 = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFilesX86)
+    $candidate = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
+    if (Test-Path -LiteralPath $candidate) { return $candidate }
+
+    throw 'Inno Setup 6 compiler (ISCC.exe) was not found. Install Inno Setup 6.'
+}
+
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'The server installer must be built on Windows.'
+}
+if ($Runtime -ne 'win-x64') { throw 'Installer 2.0 currently supports win-x64 only.' }
+
+$BundleScript = Join-Path $PSScriptRoot 'build-server.ps1'
+$BundleRoot = Join-Path $RepositoryRoot 'artifacts\local\server'
+$StagingRoot = Join-Path $RepositoryRoot 'artifacts\local\installer-staging\server'
+$PayloadRoot = Join-Path $StagingRoot 'Server\Service'
+$ProvisionerOutput = Join-Path $StagingRoot 'Server\ServiceProvisioner'
+$InstallerRoot = Join-Path $OutputRoot 'Server'
+$InnoScript = Join-Path $RepositoryRoot 'installer\Inno\Server.iss'
+$ProvisionerProject = Join-Path $RepositoryRoot 'installer\Server\ServiceProvisioner\Medialog.ServiceProvisioner.csproj'
+$ArtworkScript = Join-Path $RepositoryRoot 'installer\scripts\generate-wizard-assets.ps1'
+
+foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScript)) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required input not found: $path" }
+}
+
+Write-Host '[1/5] Building standalone server bundle...' -ForegroundColor Cyan
+Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionPolicy','Bypass','-File',$BundleScript,'-Configuration',$Configuration,'-RuntimeIdentifier',$Runtime)
+
+if (-not (Test-Path -LiteralPath $BundleRoot -PathType Container)) {
+    throw "Server bundle was not produced: $BundleRoot"
+}
+foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.dll','appsettings.json','cryptopro_native_bridge.exe','admin-bootstrap\Medialog.SigningService.AdminBootstrap.exe','README-SERVER.txt')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $BundleRoot $relative))) {
+        throw "Required server bundle item is missing: $relative"
+    }
+}
+
+if (Test-Path -LiteralPath $StagingRoot) { Remove-Item -LiteralPath $StagingRoot -Recurse -Force }
+New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$InstallerRoot -Force | Out-Null
+Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
+
+# The installer helper merges this defaults file into appsettings.json at install time.
+# Keep the original deployment bundle unchanged for manual deployments.
+Rename-Item -LiteralPath (Join-Path $PayloadRoot 'appsettings.json') -NewName 'appsettings.defaults.json'
+
+Write-Host '[2/5] Publishing service provisioning helper...' -ForegroundColor Cyan
+Invoke-Checked -FilePath 'dotnet' -Arguments @(
+    'publish',$ProvisionerProject,'--configuration',$Configuration,
+    '--runtime',$Runtime,'--self-contained','true',
+    '-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
+    '--output',$ProvisionerOutput
+)
+$helper = Join-Path $ProvisionerOutput 'Medialog.ServiceProvisioner.exe'
+if (-not (Test-Path -LiteralPath $helper)) { throw 'Medialog.ServiceProvisioner.exe was not produced.' }
+
+Write-Host '[3/5] Generating installer artwork...' -ForegroundColor Cyan
+Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionPolicy','Bypass','-File',$ArtworkScript)
+
+Write-Host '[4/5] Compiling server installer...' -ForegroundColor Cyan
+$iscc = Get-InnoCompiler
+Invoke-Checked -FilePath $iscc -Arguments @(
+    "/DServerPayloadDir=$PayloadRoot",
+    "/DInstallerOutputDir=$StagingRoot",
+    $InnoScript
+)
+
+$installer = Join-Path $StagingRoot 'Installers\Server\Medialog-Server-Setup.exe'
+if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Server installer was not produced: $installer" }
+$destination = Join-Path $InstallerRoot 'Medialog-Server-Setup.exe'
+Copy-Item -LiteralPath $installer -Destination $destination -Force
+$hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
+
+Write-Host '[5/5] Server installer ready.' -ForegroundColor Green
+Write-Host "Server bundle: $BundleRoot"
+Write-Host "Server installer: $destination"
+Write-Host "SHA-256: $hash"
