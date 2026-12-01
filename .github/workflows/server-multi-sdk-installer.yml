@@ -1,4 +1,4 @@
-name: Server multi-SDK installer build
+name: Server installer build
 
 on:
   push:
@@ -13,7 +13,6 @@ on:
       - "installer/Server/ServiceProvisioner/**"
       - "native/**"
       - "docs/pki_sdk_docs/SDK/**"
-      - "docs/pki_sdk_docs/SDK/bin/cades-x64.msi"
       - ".github/workflows/server-multi-sdk-installer.yml"
   pull_request:
     paths:
@@ -58,7 +57,7 @@ jobs:
           $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'The Visual C++ x64 toolchain was not found.' }
 
-      - name: Build all four Native Bridge variants and Server installer
+      - name: Build Native Bridge and Server installer
         shell: pwsh
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
@@ -67,7 +66,7 @@ jobs:
       - name: Upload server bundle and installer
         uses: actions/upload-artifact@v4
         with:
-          name: medialog-sign-cryptopro-server-multi-sdk
+          name: medialog-sign-cryptopro-server-installer
           path: |
             artifacts/local/server/**
             artifacts/local/installers/Server/Medialog-Server-Setup.exe
