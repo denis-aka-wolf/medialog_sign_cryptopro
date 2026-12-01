@@ -248,7 +248,7 @@ static std::string LastErrorHex(DWORD e) { std::ostringstream o; o << "0x" << st
 
 static std::string ListCertificates() {
     HCERTSTORE store = OpenMyStore();
-    std::ostringstream out; out << "{\"certificates\":["; bool first = true;
+    std::ostringstream out; out << "{\"store\":\"LocalMachine\\\\MY\",\"certificates\":["; bool first = true;
     PCCERT_CONTEXT c = nullptr;
     while ((c = CertEnumCertificatesInStore(store, c)) != nullptr) {
         std::string thumb = Thumbprint(c);
