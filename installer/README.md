@@ -2,14 +2,14 @@
 
 **Status: implementation in progress. Do not distribute as a production installer until the Windows acceptance matrix is complete.**
 
-Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup 6 packages:
+Installer 2.0 replaces the custom WinForms setup executables with two Inno Setup 6/7 packages:
 
 - \`Medialog-Client-Setup.exe\` — Flutter Windows client.
 - \`Medialog-Server-Setup.exe\` — self-contained Signing Service, Native Bridge, and a dedicated Windows service provisioning helper.
 
 ## Technology decision
 
-- Inno Setup 6 for both graphical setup wizards, version registration, file deployment, upgrades and uninstall entry points.
+- Inno Setup 6 or 7 for both graphical setup wizards, version registration, file deployment, upgrades and uninstall entry points.
 - Existing Medialog application icon and Russian-language wizard pages.
 - A separate .NET 10 Windows helper performs service-account validation and Windows Service Control Manager operations. It is not a second installer.
 - CryptoPro CSP remains a vendor prerequisite and is not bundled. The x64 CAdES C API Runtime MSI (`cades-x64.msi`) is bundled in the server installer and installed silently only when the selected Native Bridge preflight reports that `cades.dll` is missing. `cadescom-x64.msi` is not a substitute.
@@ -74,7 +74,7 @@ Build prerequisites on Windows x64:
 - Visual Studio Build Tools and CMake
 - the four versioned SDK archives under `docs/pki_sdk_docs/` (the release builder extracts and compiles each independently)
 
-CryptoPro CSP and CAdES Runtime are target-machine prerequisites. Their vendor installers are not bundled.
+CryptoPro CSP remains a target-machine prerequisite and is not bundled. The x64 CAdES C API Runtime MSI is bundled and installed automatically when required.
 
 ## Client setup
 
