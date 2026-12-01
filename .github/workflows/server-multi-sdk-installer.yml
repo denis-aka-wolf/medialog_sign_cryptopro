@@ -1,0 +1,75 @@
+name: Server multi-SDK installer build
+
+on:
+  push:
+    branches:
+      - main
+      - feature/installer-2.0-inno-clean
+    paths:
+      - "scripts/build-server.ps1"
+      - "scripts/build-server-installer.ps1"
+      - "scripts/build-all-installers.ps1"
+      - "installer/Inno/Server.iss"
+      - "installer/Server/ServiceProvisioner/**"
+      - "native/**"
+      - "docs/pki_sdk_docs/sdk_*.zip"
+      - "docs/pki_sdk_docs/SDK/bin/cades-x64.msi"
+      - ".github/workflows/server-multi-sdk-installer.yml"
+  pull_request:
+    paths:
+      - "scripts/build-server.ps1"
+      - "scripts/build-server-installer.ps1"
+      - "installer/Inno/Server.iss"
+      - "installer/Server/ServiceProvisioner/**"
+      - "native/**"
+      - "docs/pki_sdk_docs/sdk_*.zip"
+      - "docs/pki_sdk_docs/SDK/bin/cades-x64.msi"
+      - ".github/workflows/server-multi-sdk-installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-server-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installation failed: $LASTEXITCODE" }
+
+      - name: Verify native build tools
+        shell: pwsh
+        run: |
+          cmake --version
+          dotnet --version
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          if (-not (Test-Path $vswhere)) { throw 'Visual Studio Build Tools were not found.' }
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw 'The Visual C++ x64 toolchain was not found.' }
+
+      - name: Build all four Native Bridge variants and Server installer
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Server installer build failed: $LASTEXITCODE" }
+
+      - name: Upload server bundle and installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: medialog-sign-cryptopro-server-multi-sdk
+          path: |
+            artifacts/local/server/**
+            artifacts/local/installers/Server/Medialog-Server-Setup.exe
+          if-no-files-found: error
+          retention-days: 14
