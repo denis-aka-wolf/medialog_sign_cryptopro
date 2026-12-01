@@ -108,7 +108,7 @@ begin
   if ExistingSettingsLoaded then
     exit;
 
-  InstallRoot := ExpandConstant('{app}');
+  InstallRoot := WizardDirValue;
   SettingsPath := ExpandConstant('{tmp}\\Medialog.ServerSetup.ini');
   ExportParams := '--export-settings --install-root "' + InstallRoot +
     '" --output "' + SettingsPath + '"';
