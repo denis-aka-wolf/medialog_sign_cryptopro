@@ -21,7 +21,7 @@
 ### Реализовано в коде и локально проверено
 
 - [x] Первичный Windows CNG bootstrap Medialog Root CA, Issuing CA и server TLS certificate.
-- [x] Автоматическая установка публичных Root/Issuing сертификатов в CurrentUser trust stores.
+- [x] Проверка клиентской цепочки через CustomRootTrust внутри ASP.NET Core Certificate Authentication: Root CA является trust anchor, Issuing CA передаётся как intermediate; системные хранилища Windows не изменяются.
 - [x] Kestrel использует TLS-сертификат, выпущенный Medialog PKI; ручной thumbprint удалён.
 - [x] Метод проверки доступности возвращает публичные отпечатки PKI и server certificate.
 - [x] Повторный запуск сохраняет прежние Root, Issuing и Server TLS thumbprints.
