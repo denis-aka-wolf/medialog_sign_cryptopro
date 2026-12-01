@@ -55,6 +55,7 @@ $BundleScript = Join-Path $PSScriptRoot 'build-server.ps1'
 $BundleRoot = Join-Path $RepositoryRoot 'artifacts\local\server'
 $StagingRoot = Join-Path $RepositoryRoot 'artifacts\local\installer-staging\server'
 $PayloadRoot = Join-Path $StagingRoot 'Server\Service'
+$BridgeSourceRoot = Join-Path $BundleRoot 'native-bridges'
 $ProvisionerOutput = Join-Path $StagingRoot 'Server\ServiceProvisioner'
 $RuntimeSource = Join-Path $RepositoryRoot 'docs\pki_sdk_docs\SDK\bin\cades-x64.msi'
 $RuntimeStaging = Join-Path $StagingRoot 'Server\Runtime'
@@ -82,6 +83,7 @@ foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.d
 if (Test-Path -LiteralPath $StagingRoot) { Remove-Item -LiteralPath $StagingRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$RuntimeStaging,$InstallerRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
+Remove-Item -LiteralPath (Join-Path $PayloadRoot 'native-bridges') -Recurse -Force
 Copy-Item -LiteralPath $RuntimeSource -Destination (Join-Path $RuntimeStaging 'cades-x64.msi') -Force
 if ((Get-Item -LiteralPath (Join-Path $RuntimeStaging 'cades-x64.msi')).Length -lt 100KB) {
     throw 'Bundled CAdES Runtime MSI appears incomplete.'
@@ -108,6 +110,7 @@ Write-Host '[4/5] Compiling server installer...' -ForegroundColor Cyan
 $iscc = Get-InnoCompiler
 Invoke-Checked -FilePath $iscc -Arguments @(
     "/DServerPayloadDir=$PayloadRoot",
+    "/DBridgePayloadDir=$BridgeSourceRoot",
     "/DInstallerOutputDir=$StagingRoot",
     $InnoScript
 )
