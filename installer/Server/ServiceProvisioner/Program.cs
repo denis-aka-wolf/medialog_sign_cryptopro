@@ -877,7 +877,7 @@ internal static class Program
             _useOther.AutoSize = true;
             _useOther.Checked = existingAccount is null && !localAccountExists;
             layout.Controls.Add(_useOther, 0, row++);
-            _otherAccount.Text = suggestedAccount;
+            _otherAccount.Text = string.Empty;
             _otherAccount.Dock = DockStyle.Top;
             _otherAccount.Enabled = _useOther.Checked;
             layout.Controls.Add(_otherAccount, 0, row++);
