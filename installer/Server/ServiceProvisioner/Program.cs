@@ -217,9 +217,17 @@ internal static class Program
         var servicePassword = existingAccount is null && accountMode == "user"
             ? PromptForServicePassword(targetAccount)
             : null;
-        if (servicePassword is not null)
-            ValidateServiceCredentials(targetAccount, servicePassword);
-        CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
+        try
+        {
+            if (servicePassword is not null)
+                ValidateServiceCredentials(targetAccount, servicePassword);
+            CreateOrUpdateService(serviceExe, targetAccount, servicePassword);
+        }
+        catch
+        {
+            servicePassword?.Dispose();
+            throw;
+        }
         var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
         if (sidType.ExitCode != 0)
