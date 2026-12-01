@@ -179,7 +179,7 @@ internal static class Program
         try
         {
             process.Start();
-            process.StandardInput.WriteLine("{\\"action\\":\\"status\\"}");
+            process.StandardInput.WriteLine("{\"action\":\"status\"}");
             process.StandardInput.Close();
             var stdoutTask = process.StandardOutput.ReadToEndAsync();
             var stderrTask = process.StandardError.ReadToEndAsync();
