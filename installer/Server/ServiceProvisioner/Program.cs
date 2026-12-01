@@ -759,7 +759,6 @@ internal static class Program
         public CredentialForm(string account)
         {
             Text = "Учётные данные службы Medialog Sign";
-            Text = "Учётные данные службы Medialog Sign";
             Font = new Font("Segoe UI", 9F);
             BackColor = Color.White;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -772,10 +771,10 @@ internal static class Program
             // Keep the complete credential prompt visible on high-DPI and compact displays.
             // The form remains resizable if Windows text scaling or localization needs more room.
             var workingArea = Screen.FromPoint(Cursor.Position).WorkingArea;
-            var targetWidth = Math.Min(640, Math.Max(520, workingArea.Width - 40));
-            var targetHeight = Math.Min(380, Math.Max(300, workingArea.Height - 40));
+            var targetWidth = Math.Max(420, Math.Min(640, workingArea.Width - 40));
+            var targetHeight = Math.Max(260, Math.Min(380, workingArea.Height - 40));
             ClientSize = new Size(targetWidth, targetHeight);
-            MinimumSize = new Size(Math.Min(520, targetWidth), Math.Min(300, targetHeight));
+            MinimumSize = new Size(Math.Min(480, targetWidth), Math.Min(300, targetHeight));
 
             var layout = new TableLayoutPanel
             {
