@@ -642,8 +642,8 @@ internal static class Program
         var accountType = serviceAccount.StartsWith(@"NT SERVICE\\", StringComparison.OrdinalIgnoreCase)
             ? "Virtual Service Account (NT SERVICE)"
             : serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
-              serviceAccount.Equals(@"NT AUTHORITY\\LocalService", StringComparison.OrdinalIgnoreCase) ||
-              serviceAccount.Equals(@"NT AUTHORITY\\NetworkService", StringComparison.OrdinalIgnoreCase)
+              serviceAccount.Equals(@"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase) ||
+              serviceAccount.Equals(@"NT AUTHORITY\NetworkService", StringComparison.OrdinalIgnoreCase)
                 ? "Встроенная системная учётная запись"
                 : serviceAccount == "Служба не зарегистрирована"
                     ? "Не определено"
