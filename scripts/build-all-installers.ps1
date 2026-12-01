@@ -39,7 +39,7 @@ foreach ($path in @($server,$client)) {
 $manifest = [ordered]@{
     product = 'Medialog Sign CryptoPro'
     installerGeneration = '2.0'
-    installerTechnology = 'Inno Setup 6'
+    installerTechnology = 'Inno Setup (ISCC)'
     architecture = $Runtime
     configuration = $Configuration
     createdAtUtc = [DateTime]::UtcNow.ToString('O')
