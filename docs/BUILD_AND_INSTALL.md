@@ -56,12 +56,23 @@ cmake --build .\native\build-x64 --config Release
 
 ## Полная серверная сборка для Installer 2.0
 
-Для выпуска серверного пакета не нужно вручную выбирать установленный SDK и запускать `build-bridge.ps1`. Канонический сценарий `scripts/build-server.ps1` извлекает четыре архивных SDK из `docs/pki_sdk_docs/`, отдельно собирает Native Bridge для каждого и проверяет наличие всех четырёх результатов:
+В репозитории используется одна общая версия **CryptoPro ЭЦП SDK 2.0.15273** для Windows. Она находится в:
 
-- `sdk_5.0.11455.zip` -> `native-bridges/5.0.11455/cryptopro_native_bridge.exe`
-- `sdk_5.0.12000.zip` -> `native-bridges/5.0.12000/cryptopro_native_bridge.exe`
-- `sdk_5.0.13003.zip` -> `native-bridges/5.0.13003/cryptopro_native_bridge.exe`
-- `sdk_5.0.13840.zip` -> `native-bridges/5.0.13840/cryptopro_native_bridge.exe`
+```text
+docs/pki_sdk_docs/SDK/
+├── include/cades.h
+├── lib/amd64/cades.lib
+└── bin/cades-x64.msi
+```
+
+Именно этот SDK используется для компиляции Native Bridge. Каталоги `sdk_5.0.11455`, `sdk_5.0.12000`, `sdk_5.0.13003` и `sdk_5.0.13840` содержат материалы соответствующих версий CryptoPro CSP SDK, но текущий Native Bridge не компилируется отдельно из каждого из них: его исходный код использует CAdES API из общего SDK и системные Windows CryptoAPI.
+
+Канонический сценарий `scripts/build-server.ps1`:
+1. Публикует self-contained Windows x64 Signing Service.
+2. Публикует AdminBootstrap.
+3. Компилирует один Native Bridge против `docs/pki_sdk_docs/SDK`.
+4. Проверяет и помещает результат в `artifacts/local/server/native-bridge/cryptopro_native_bridge.exe`.
+5. Собирает готовую папку сервера в `artifacts/local/server`.
 
 Полная сборка сервера и инсталлятора:
 
@@ -75,7 +86,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
 ```
 
-В установщике все четыре варианта Bridge упакованы, но на целевой машине выбирается и устанавливается только вариант с точным совпадением версии CryptoPro CSP. При неизвестной или неоднозначной версии установка завершается до остановки существующей службы. После выбора выполняется preflight; если отсутствует CAdES C API Runtime, установщик запускает включённый `cades-x64.msi` и повторяет проверку. Сам CryptoPro CSP и его лицензия в пакет не включаются.
+Установщик включает один Native Bridge. Он не выбирает бинарник по версии CSP: перед изменением существующей службы выполняется preflight именно этого Bridge на целевой машине. Если отсутствует CAdES C API Runtime, установщик запускает включённый `cades-x64.msi` и повторяет проверку. CryptoPro CSP, его лицензия, сертификаты и закрытые ключи в пакет не включаются.
 
 ## Flutter Workbench
 
