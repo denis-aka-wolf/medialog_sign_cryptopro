@@ -168,18 +168,29 @@ internal static class Program
         RunBridgePreflight(bridgePath);
 
         var existingAccount = GetServiceAccount();
-        var serviceAccount = existingAccount ?? account;
+        var localAccountExists = LocalServiceAccountExists();
+        using var accountSelection = new ServiceAccountSelectionForm(existingAccount, localAccountExists, account);
+        if (accountSelection.ShowDialog() != DialogResult.OK)
+            throw new OperationCanceledException("Выбор учётной записи службы отменён пользователем.");
+
+        var serviceAccount = accountSelection.SelectedAccount;
+        var createLocalAccount = accountSelection.CreateLocalAccount;
         if (serviceAccount.Equals("LocalSystem", StringComparison.OrdinalIgnoreCase) ||
             serviceAccount.Equals("SYSTEM", StringComparison.OrdinalIgnoreCase) ||
-            serviceAccount.Equals(@"NT AUTHORITY\SYSTEM", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Существующая служба настроена на LocalSystem. Это запрещено политикой Medialog Sign; удалите старую регистрацию или выберите отдельную учётную запись.");
+            serviceAccount.Equals(@"NT AUTHORITY\\SYSTEM", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("LocalSystem запрещён политикой Medialog Sign.");
+
+        using var password = accountSelection.KeepExistingAccount ? null : PromptPassword(serviceAccount);
+        if (password is not null)
+        {
+            if (createLocalAccount)
+                CreateLocalServiceAccount(password);
+            else
+                ValidateCredentials(serviceAccount, password, 5);
+        }
 
         var sid = ResolveSid(serviceAccount);
         EnsureServiceLogonRight(sid);
-
-        using var password = existingAccount is null ? PromptPassword(serviceAccount) : null;
-        if (password is not null)
-            ValidateCredentials(serviceAccount, password, 5);
 
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
@@ -281,6 +292,50 @@ internal static class Program
         catch (JsonException ex)
         {
             throw new InvalidOperationException("Native Bridge вернул некорректный ответ при проверке CryptoPro.", ex);
+        }
+    }
+
+    private static bool LocalServiceAccountExists()
+    {
+        try
+        {
+            _ = (SecurityIdentifier)new NTAccount(Environment.MachineName, "MedialogSign")
+                .Translate(typeof(SecurityIdentifier));
+            return true;
+        }
+        catch (IdentityNotMappedException)
+        {
+            return false;
+        }
+    }
+
+    private static void CreateLocalServiceAccount(SecureString password)
+    {
+        var userName = Marshal.StringToHGlobalUni("MedialogSign");
+        var passwordPtr = Marshal.SecureStringToGlobalAllocUnicode(password);
+        var comment = Marshal.StringToHGlobalUni("Medialog Sign Windows service account");
+        try
+        {
+            var info = new Native.UserInfo1
+            {
+                Name = userName,
+                Password = passwordPtr,
+                Privilege = 1,
+                Comment = comment,
+                Flags = 0x0001 | 0x0200
+            };
+            var status = Native.NetUserAdd(null, 1, ref info, out _);
+            if (status == 2224)
+                throw new InvalidOperationException(@"Локальная учётная запись .\MedialogSign уже существует. Повторите выбор учётной записи.");
+            if (status != 0)
+                throw new Win32Exception((int)status,
+                    $"Не удалось создать локальную учётную запись .\\MedialogSign. Код Windows: {status}.");
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(userName);
+            Marshal.ZeroFreeGlobalAllocUnicode(passwordPtr);
+            Marshal.FreeHGlobal(comment);
         }
     }
 
@@ -742,6 +797,140 @@ internal static class Program
         File.AppendAllText(path, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
     }
 
+    private sealed class ServiceAccountSelectionForm : Form
+    {
+        private readonly RadioButton _keepCurrent = new();
+        private readonly RadioButton _useMedialog = new();
+        private readonly RadioButton _createMedialog = new();
+        private readonly RadioButton _useOther = new();
+        private readonly TextBox _otherAccount = new();
+
+        public string SelectedAccount { get; private set; } = string.Empty;
+        public bool CreateLocalAccount { get; private set; }
+        public bool KeepExistingAccount { get; private set; }
+
+        public ServiceAccountSelectionForm(string? existingAccount, bool localAccountExists, string suggestedAccount)
+        {
+            Text = "Учётная запись службы Medialog Sign";
+            Font = new Font("Segoe UI", 9F);
+            BackColor = Color.White;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            StartPosition = FormStartPosition.CenterScreen;
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(620, existingAccount is null ? 300 : 350);
+
+            var layout = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                Padding = new Padding(20),
+                ColumnCount = 1,
+                RowCount = 6
+            };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            for (var i = 0; i < 6; i++)
+                layout.RowStyles.Add(new RowStyle(i == 4 ? SizeType.Percent : SizeType.AutoSize, i == 4 ? 100 : 0));
+
+            var intro = new Label
+            {
+                AutoSize = true,
+                MaximumSize = new Size(560, 0),
+                Margin = new Padding(0, 0, 0, 12),
+                Text = existingAccount is null
+                    ? "Выберите учётную запись, от имени которой будет работать служба Windows."
+                    : $"Сейчас служба работает от имени «{existingAccount}». Вы можете сохранить её или выбрать другую."
+            };
+            layout.Controls.Add(intro, 0, 0);
+
+            var isCurrentMedialog = string.Equals(existingAccount, @".\\MedialogSign", StringComparison.OrdinalIgnoreCase) ||
+                                    string.Equals(existingAccount, Environment.MachineName + @"\\MedialogSign", StringComparison.OrdinalIgnoreCase);
+            var row = 1;
+            if (existingAccount is not null)
+            {
+                _keepCurrent.Text = $"Оставить текущую учётную запись: {existingAccount}";
+                _keepCurrent.AutoSize = true;
+                _keepCurrent.Checked = true;
+                layout.Controls.Add(_keepCurrent, 0, row++);
+            }
+
+            if (!isCurrentMedialog)
+            {
+                if (localAccountExists)
+                {
+                    _useMedialog.Text = @"Использовать существующую учётную запись .\\MedialogSign";
+                    _useMedialog.AutoSize = true;
+                    _useMedialog.Checked = existingAccount is null;
+                    layout.Controls.Add(_useMedialog, 0, row++);
+                }
+                else
+                {
+                    _createMedialog.Text = @"Создать локальную учётную запись .\\MedialogSign";
+                    _createMedialog.AutoSize = true;
+                    _createMedialog.Checked = existingAccount is null;
+                    layout.Controls.Add(_createMedialog, 0, row++);
+                }
+            }
+
+            _useOther.Text = "Использовать другую учётную запись Windows:";
+            _useOther.AutoSize = true;
+            _useOther.Checked = existingAccount is null && !localAccountExists;
+            layout.Controls.Add(_useOther, 0, row++);
+            _otherAccount.Text = suggestedAccount;
+            _otherAccount.Dock = DockStyle.Top;
+            _otherAccount.Enabled = _useOther.Checked;
+            layout.Controls.Add(_otherAccount, 0, row++);
+
+            foreach (var radio in new[] { _keepCurrent, _useMedialog, _createMedialog, _useOther })
+                radio.CheckedChanged += (_, _) => _otherAccount.Enabled = _useOther.Checked;
+
+            var buttons = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.RightToLeft,
+                AutoSize = true,
+                Padding = new Padding(0, 12, 0, 0)
+            };
+            var ok = new Button { Text = "Продолжить", AutoSize = true };
+            var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
+            buttons.Controls.Add(ok);
+            buttons.Controls.Add(cancel);
+            layout.Controls.Add(buttons, 0, 5);
+            Controls.Add(layout);
+            AcceptButton = ok;
+            CancelButton = cancel;
+
+            ok.Click += (_, e) =>
+            {
+                if (_keepCurrent.Checked && existingAccount is not null)
+                {
+                    SelectedAccount = existingAccount;
+                    KeepExistingAccount = true;
+                }
+                else if (_useMedialog.Checked)
+                    SelectedAccount = @".\\MedialogSign";
+                else if (_createMedialog.Checked)
+                {
+                    SelectedAccount = @".\\MedialogSign";
+                    CreateLocalAccount = true;
+                }
+                else if (_useOther.Checked && !string.IsNullOrWhiteSpace(_otherAccount.Text))
+                    SelectedAccount = _otherAccount.Text.Trim();
+                else
+                {
+                    e.Cancel = true;
+                    MessageBox.Show(this, "Выберите учётную запись и заполните её имя.", "Medialog Sign",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                DialogResult = DialogResult.OK;
+                Close();
+            };
+        }
+    }
+
     private sealed class CredentialForm : Form
     {
         private readonly TextBox _account;
@@ -843,6 +1032,19 @@ internal static class Program
     private static class Native
     {
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        internal struct UserInfo1
+        {
+            public IntPtr Name;
+            public IntPtr Password;
+            public uint PasswordAge;
+            public uint Privilege;
+            public IntPtr HomeDirectory;
+            public IntPtr Comment;
+            public uint Flags;
+            public IntPtr ScriptPath;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         internal struct QueryServiceConfigData
         {
             public uint ServiceType;
@@ -869,6 +1071,8 @@ internal static class Program
             public ushort Length; public ushort MaximumLength; public IntPtr Buffer;
         }
 
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        internal static extern uint NetUserAdd(string? serverName, uint level, ref UserInfo1 userInfo, out uint parameterError);
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern bool LogonUser(string user, string domain, IntPtr password, int logonType, int logonProvider, out IntPtr token);
         [DllImport("kernel32.dll", SetLastError = true)]
