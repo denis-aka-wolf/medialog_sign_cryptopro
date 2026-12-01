@@ -41,7 +41,11 @@ $BuildToken = '{0}-{1}' -f $PID, ([Guid]::NewGuid().ToString('N'))
 $StagingRoot = Join-Path $LocalArtifactsRoot "server.building.$BuildToken"
 $BackupRoot = Join-Path $LocalArtifactsRoot "server.backup.$BuildToken"
 $BridgeOutputRoot = Join-Path $StagingRoot 'native-bridge'
-$NativeWorkRoot = Join-Path $StagingRoot '.native-build-work'
+
+# Keep CMake/MSBuild's generated paths short. MSBuild FileTracker can fail with
+# FTK1011 when its .tlog paths are nested too deeply under the repository staging tree.
+$NativeTempRoot = [System.IO.Path]::GetTempPath()
+$NativeWorkRoot = Join-Path $NativeTempRoot "mlsc-native-$BuildToken"
 $CadesSdkRoot = Join-Path $ProjectRoot 'docs\pki_sdk_docs\SDK'
 $PreviousOutputMoved = $false
 $NewOutputInstalled = $false
@@ -98,7 +102,7 @@ try {
     $bridgeDestination = Join-Path $BridgeOutputRoot 'cryptopro_native_bridge.exe'
     Copy-Item -LiteralPath $bridgeExe -Destination $bridgeDestination -Force
     if ((Get-Item -LiteralPath $bridgeDestination).Length -lt 100KB) { throw 'Native Bridge appears incomplete.' }
-    Remove-Item -LiteralPath $NativeWorkRoot -Recurse -Force -ErrorAction Stop
+    Remove-DirectoryBestEffort -Path $NativeWorkRoot
 
     Write-Host '[4/4] Checking bundle contents...' -ForegroundColor Cyan
     $RequiredFiles = @(
@@ -216,6 +220,8 @@ catch {
     throw
 }
 finally {
+    Remove-DirectoryBestEffort -Path $NativeWorkRoot
+
     if (-not $NewOutputInstalled -and $PreviousOutputMoved -and
         (Test-Path -LiteralPath $BackupRoot) -and -not (Test-Path -LiteralPath $OutputRoot)) {
         try {
