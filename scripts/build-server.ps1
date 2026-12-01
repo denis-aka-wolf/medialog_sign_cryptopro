@@ -89,12 +89,18 @@ try {
         $null = New-Item -ItemType Directory -Force -Path $extractRoot
         Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
 
-        $header = Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse | Select-Object -First 1
-        if ($null -eq $header) { throw "SDK $version archive does not contain cades.h." }
-        $sdkRoot = $header.Directory.Parent.FullName
-        $importLibrary = Join-Path $sdkRoot 'lib\amd64\cades.lib'
-        if (-not (Test-Path -LiteralPath $importLibrary -PathType Leaf)) {
-            throw "SDK $version x64 import library not found: $importLibrary"
+        $sdkRoot = $null
+        $headers = Get-ChildItem -LiteralPath $extractRoot -Filter 'cades.h' -File -Recurse
+        foreach ($header in $headers) {
+            $candidateRoot = $header.Directory.Parent.FullName
+            $candidateLibrary = Join-Path $candidateRoot 'lib\amd64\cades.lib'
+            if (Test-Path -LiteralPath $candidateLibrary -PathType Leaf) {
+                $sdkRoot = $candidateRoot
+                break
+            }
+        }
+        if ([string]::IsNullOrWhiteSpace($sdkRoot)) {
+            throw "SDK $version archive must contain matching include\cades.h and lib\amd64\cades.lib."
         }
 
         Invoke-Checked -FilePath 'cmake' -Arguments @(
