@@ -87,11 +87,12 @@ CryptoPro CSP remains a target-machine prerequisite and is not bundled. The x64 
 
 ## Server setup
 
-The wizard collects:
+The Inno wizard collects:
 - Bind IP address
 - Advertised DNS name/IP used for TLS SAN and client endpoint
 - HTTPS port
-- Dedicated Windows service account
+
+The service-provisioning dialog then detects whether the local `.` + `\\` + `MedialogSign` account exists and shows the current Windows service identity on upgrades. On a first install, the operator can use the existing `.` + `\\` + `MedialogSign`, create it, or specify another Windows account. On upgrades, the current identity can always be retained. If it differs from `.` + `\\` + `MedialogSign`, the dialog also offers to use or create `.` + `\\` + `MedialogSign`, or specify another account. If the current identity is already `.` + `\\` + `MedialogSign`, the choices are to retain it or use another account.
 
 The server installer embeds all four Native Bridge executables but installs only the one matching the detected machine-level CryptoPro CSP build. The helper reads CryptoPro's current-version registry registration, with the uninstall registry as a fallback. It requires an exact match to one of `5.0.11455`, `5.0.12000`, `5.0.13003` or `5.0.13840`; an unknown or ambiguous CSP version stops setup before an existing service is stopped. The selected Bridge is then copied to the server application root as `cryptopro_native_bridge.exe`.
 
