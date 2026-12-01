@@ -89,7 +89,7 @@ begin
     'Выберите, от имени какой учётной записи будет работать служба подписания.',
     'При обновлении существующей службы её текущая учётная запись сохраняется независимо от выбранного здесь значения.',
     True, False);
-  AccountPage.Add('Виртуальная учётная запись NT SERVICE\\MedialogSign (рекомендуется)');
+  AccountPage.Add('Виртуальная учётная запись NT SERVICE\MedialogSign (рекомендуется)');
   AccountPage.Add('LocalSystem (полные локальные системные полномочия)');
   AccountPage.Add('Обычная локальная или доменная учётная запись');
   AccountPage.SelectedValueIndex := 0;
@@ -97,7 +97,7 @@ begin
   UserAccountPage := CreateInputQueryPage(AccountPage.ID,
     'Пользовательская учётная запись',
     'Укажите имя учётной записи Windows.',
-    'Форматы: DOMAIN\\user, .\\user или user@domain. Пароль будет запрошен отдельно помощником настройки службы и не попадёт в командную строку.');
+    'Форматы: DOMAIN\user, .\user или user@domain. Пароль будет запрошен отдельно помощником настройки службы и не попадёт в командную строку.');
   UserAccountPage.Add('Имя учётной записи:', False);
 
   NetworkPage := CreateInputQueryPage(UserAccountPage.ID,
