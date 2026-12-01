@@ -916,7 +916,7 @@ app.MapPost("/api/v1/admin/diagnostics/signing-test/{thumbprint}", async (
             exception.GetType().FullName ?? "Exception",
             cancellationToken: CancellationToken.None);
         return Results.Problem(
-            title = "CryptoPro service-identity signing test failed.",
+            title: "CryptoPro service-identity signing test failed.",
             detail: exception.GetType().Name,
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
