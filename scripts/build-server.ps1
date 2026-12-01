@@ -122,7 +122,12 @@ try {
             throw "Native Bridge for SDK $version appears incomplete."
         }
     }
-    Remove-DirectoryBestEffort -Path $NativeWorkRoot
+    try {
+        Remove-Item -LiteralPath $NativeWorkRoot -Recurse -Force -ErrorAction Stop
+    }
+    catch {
+        throw "Could not remove temporary SDK/build files before packaging: $($_.Exception.Message)"
+    }
 
     Write-Host '[2/4] Publishing self-contained Signing Service...' -ForegroundColor Cyan
     Invoke-Checked -FilePath 'dotnet' -Arguments @(
