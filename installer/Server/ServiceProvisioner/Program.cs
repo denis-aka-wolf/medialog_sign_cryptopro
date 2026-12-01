@@ -249,6 +249,24 @@ internal static class Program
             }
         }
 
+        // CryptoPro CSP 5.x MSI registers its product version under Installer\\UserData.
+        // Read that product record explicitly before scanning generic uninstall entries.
+        const string csp5InstallProperties =
+            @"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Installer\\UserData\\S-1-5-18\\Products\\08F19F05793DC7340B8C2621D83E5BE5\\InstallProperties";
+        foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+        {
+            using var hive = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, view);
+            using var product = hive.OpenSubKey(csp5InstallProperties);
+            if (product is null) continue;
+            var displayName = Convert.ToString(product.GetValue("DisplayName")) ?? string.Empty;
+            var normalized = displayName.Replace("-", string.Empty).Replace(" ", string.Empty);
+            var isCryptoPro = normalized.Contains("CryptoPro", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Contains("КриптоПро", StringComparison.OrdinalIgnoreCase);
+            var version = ParseVersion(product.GetValue("DisplayVersion"));
+            if (isCryptoPro && normalized.Contains("CSP", StringComparison.OrdinalIgnoreCase) && version is not null)
+                return version;
+        }
+
         var detected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
         {
