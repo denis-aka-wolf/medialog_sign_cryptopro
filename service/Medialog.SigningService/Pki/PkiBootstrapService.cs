@@ -142,14 +142,24 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             // An existing leaf certificate may predate a newly discovered network interface.
             // Keep the non-exportable key, but issue a replacement leaf with the complete SAN set.
             if (!isCertificateAuthority &&
-                (DateTime.UtcNow > existing.NotAfter.ToUniversalTime() ||
-                 !HasExpectedSubjectAlternativeNames(existing, dnsNames)))
+                DateTime.UtcNow > existing.NotAfter.ToUniversalTime())
                 continue;
 
-            ValidateCertificate(
-                existing, subject, keyName, isCertificateAuthority,
-                issuer, rootCertificate, dnsNames);
-            return (existing, false);
+            try
+            {
+                ValidateCertificate(
+                    existing, subject, keyName, isCertificateAuthority,
+                    issuer, rootCertificate, dnsNames);
+                return (existing, false);
+            }
+            catch (InvalidOperationException ex) when (
+                !isCertificateAuthority &&
+                ex.Message.StartsWith("Server certificate SAN does not match",
+                    StringComparison.Ordinal))
+            {
+                // All other certificate properties were validated before the SAN check.
+                // Continue below and issue a new leaf certificate using the same CNG key.
+            }
         }
 
         using var key = OpenOrCreateKey(keyName);
