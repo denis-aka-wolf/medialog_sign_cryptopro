@@ -870,7 +870,7 @@ internal static class Program
     {
         RunProcess("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
         var result = RunProcess("netsh.exe",
-            $"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=domain,private");
+            $"advfirewall firewall add rule name=\"{FirewallRuleName}\" dir=in action=allow protocol=TCP localport={port} remoteip=localsubnet profile=any");
         if (result.ExitCode != 0) throw new InvalidOperationException($"Не удалось создать правило брандмауэра. Код netsh: {result.ExitCode}.");
     }
 
