@@ -125,8 +125,7 @@ if (-not $DeferReleaseCommit) {
     $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
     $serverVersion = $Matches['version']
-    # Build metadata stays local under artifacts/ and is intentionally excluded from Git.
-    $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
         buildType = 'client'
@@ -140,16 +139,24 @@ if (-not $DeferReleaseCommit) {
             sha256 = $hash
         }
     }
-    $builds = @()
-    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-        $old = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        if ($old.PSObject.Properties.Name -contains 'builds') { $builds = @($old.builds) }
-        else { $builds += $old }
-    }
-    $builds += [pscustomobject]$record
-    [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
-        ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
-    # Client build outputs and release manifest stay local under artifacts/ and are not committed.
-    Write-Host "Client build history entries: $($builds.Count)"
+    $manifestScript = Join-Path $PSScriptRoot 'update-release-manifest.ps1'
+    if (-not (Test-Path -LiteralPath $manifestScript -PathType Leaf)) {
+        throw "Release manifest helper not found: $manifestScript"
+    }
+    $manifestResult = & $manifestScript -Record $record -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
+    Write-Host "Client build history entries: $($manifestResult.BuildCount)"
+
+    & git -C $RepositoryRoot add --force -- release-manifest.json
+    if ($LASTEXITCODE -ne 0) { throw 'Git add failed for release-manifest.json.' }
+    & git -C $RepositoryRoot commit -m "Build client installer $ProductVersion"
+    if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the client release manifest.' }
+
+    $branchName = (& git -C $RepositoryRoot branch --show-current | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branchName)) {
+        throw 'Cannot determine the current branch for pushing the client release.'
+    }
+    & git -C $RepositoryRoot push
+    if ($LASTEXITCODE -ne 0) { throw "Client release was committed locally, but git push failed for branch '$branchName'." }
+    Write-Host "Client release commit pushed to origin/$branchName." -ForegroundColor Green
 }
