@@ -41,13 +41,12 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             store, _options.RootCaSubject, RootKeyName,
             isCertificateAuthority: true, issuer: null, rootCertificate: null,
             validity: TimeSpan.FromDays(_options.RootCaValidityDays), dnsNames: []);
-        PersistPublicRootCertificate(root.Certificate);
-
         var issuing = GetOrCreateCertificate(
             store, _options.IssuingCaSubject, IssuingKeyName,
             isCertificateAuthority: true, issuer: root.Certificate,
             rootCertificate: root.Certificate,
             validity: TimeSpan.FromDays(_options.IssuingCaValidityDays), dnsNames: []);
+        PersistPublicCertificates(root.Certificate, issuing.Certificate);
 
         var server = GetOrCreateCertificate(
             store, _options.ServerCertificateSubject, ServerKeyName,
@@ -128,16 +127,22 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         return !HasExpectedSubjectAlternativeNames(certificate, _options.ServerDnsNames);
     }
 
-    private static void PersistPublicRootCertificate(X509Certificate2 rootCertificate)
+    private static void PersistPublicCertificates(
+        X509Certificate2 rootCertificate, X509Certificate2 issuingCertificate)
     {
         var directory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "Medialog", "SigningService", "pki");
         Directory.CreateDirectory(directory);
 
-        var path = Path.Combine(directory, "root-ca.cer");
+        WritePublicCertificate(Path.Combine(directory, "root-ca.cer"), rootCertificate);
+        WritePublicCertificate(Path.Combine(directory, "issuing-ca.cer"), issuingCertificate);
+    }
+
+    private static void WritePublicCertificate(string path, X509Certificate2 certificate)
+    {
         var temporaryPath = path + ".tmp";
-        File.WriteAllBytes(temporaryPath, rootCertificate.Export(X509ContentType.Cert));
+        File.WriteAllBytes(temporaryPath, certificate.Export(X509ContentType.Cert));
         File.Move(temporaryPath, path, overwrite: true);
     }
 
