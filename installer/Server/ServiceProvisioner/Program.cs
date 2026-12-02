@@ -1061,6 +1061,7 @@ internal static class Program
 
     private static void ProtectTrustDirectory(string directory)
     {
+        var serviceSid = ResolveSid(ServiceAccount);
         // ApplyAcl(DataRoot, serviceSid, ..., /T) also touches existing descendants
         // during upgrades. Reset descendant ACLs first, then disable inheritance and
         // grant access only to SYSTEM and local Administrators.
