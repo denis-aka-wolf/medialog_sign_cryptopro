@@ -384,8 +384,37 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       }
     } catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Не удалось установить доверие: $error')),
+        final details = error.toString();
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Не удалось проверить Root CA'),
+            content: SizedBox(
+              width: 760,
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  details,
+                  style: const TextStyle(
+                    fontFamily: 'Consolas',
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () => Clipboard.setData(
+                  ClipboardData(text: details),
+                ),
+                icon: const Icon(Icons.copy),
+                label: const Text('Копировать диагностику'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          ),
         );
       }
       rethrow;
