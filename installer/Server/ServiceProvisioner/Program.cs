@@ -244,7 +244,7 @@ internal static class Program
         // On upgrades, preserve the identity already configured on the service.
         // On a fresh install, use the account selected in the installer wizard.
         var existingAccount = GetServiceAccount();
-        var retainedAccount = existingAccount ?? ReadRetainedServiceAccount();
+        var retainedAccount = existingAccount ?? ReadRetainedServiceAccount() ?? GetServiceAccount(LegacyServiceName);
         var targetAccount = retainedAccount ?? (accountMode switch
         {
             "virtual" => ServiceAccount,
@@ -485,7 +485,7 @@ internal static class Program
         }
     }
 
-    private static string? GetServiceAccount()
+    private static string? GetServiceAccount(string serviceName = ServiceName)
     {
         var manager = Native.OpenSCManager(null, null, 0x0001);
         if (manager == IntPtr.Zero)
@@ -494,7 +494,7 @@ internal static class Program
         IntPtr buffer = IntPtr.Zero;
         try
         {
-            service = Native.OpenService(manager, ServiceName, 0x0001);
+            service = Native.OpenService(manager, serviceName, 0x0001);
             if (service == IntPtr.Zero)
             {
                 var error = Marshal.GetLastWin32Error();
@@ -526,8 +526,9 @@ internal static class Program
             throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
 
         var installedAccount = GetServiceAccount();
-        var installed = installedAccount is not null || IsLegacyServiceInstalled();
-        var retainedAccount = installedAccount ?? ReadRetainedServiceAccount();
+        var legacyAccount = installedAccount is null ? GetServiceAccount(LegacyServiceName) : null;
+        var installed = installedAccount is not null || legacyAccount is not null;
+        var retainedAccount = installedAccount ?? ReadRetainedServiceAccount() ?? legacyAccount;
         var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
         string installedVersionText = "";
         Version? installedVersion = null;
@@ -556,7 +557,7 @@ internal static class Program
         if (!Version.TryParse(packageVersionText, out var packageVersion))
             throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
 
-        if (GetServiceAccount() is null && !IsLegacyServiceInstalled())
+        if (GetServiceAccount() is null && GetServiceAccount(LegacyServiceName) is null)
             throw new InvalidOperationException("Режим «Обновление» доступен только при наличии установленной службы.");
 
         var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
@@ -646,7 +647,7 @@ internal static class Program
         // After a normal uninstall the service is gone, but the retained ProgramData
         // configuration is still authoritative and must be reused on reinstall.
         string? configPath = null;
-        if ((GetServiceAccount() is not null || IsLegacyServiceInstalled()) && File.Exists(installedConfig))
+        if ((GetServiceAccount() is not null || GetServiceAccount(LegacyServiceName) is not null) && File.Exists(installedConfig))
             configPath = installedConfig;
         else if (File.Exists(retainedConfig))
             configPath = retainedConfig;
