@@ -121,7 +121,8 @@ Write-Host "Client bundle: $BundleRoot"
 Write-Host "Client installer: $destination"
 Write-Host "SHA-256: $hash"
 
-# Advance the client patch version only after the installer exists and its hash is known.
+if (-not $DeferReleaseCommit) {
+    # Advance the client patch version only after the installer exists and its hash is known.
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
 if ($versionLines.Count -ne 2) { throw 'Version file must contain exactly two lines before advancing the client version.' }
 if ($versionLines[0] -notmatch '^s(?<version>\\d+\\.\\d+\\.\\d+)$') { throw 'Invalid server version line in version file.' }
@@ -136,7 +137,6 @@ $updatedVersionContent = "s$serverVersion`r`nc$nextClientVersion`r`n"
 [System.IO.File]::WriteAllText($VersionFile, $updatedVersionContent, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Next client version: $nextClientVersion" -ForegroundColor Green
 
-if (-not $DeferReleaseCommit) {
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
         buildType = 'client'
