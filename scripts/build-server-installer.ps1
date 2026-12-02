@@ -3,7 +3,8 @@ param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
     [string]$OutputRoot = '',
-    [string]$ProductVersion = ''
+    [string]$ProductVersion = '',
+    [switch]$DeferReleaseCommit
 )
 
 $ErrorActionPreference = 'Stop'
@@ -127,3 +128,54 @@ $updatedVersionContent = "s$nextServerVersion`r`nc$clientVersion`r`n"
 [System.IO.File]::WriteAllText($VersionFile, $updatedVersionContent, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Next server version: $nextServerVersion"
 Write-Host "Client version unchanged: $clientVersion"
+
+if (-not $DeferReleaseCommit) {
+    $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+    $record = [ordered]@{
+        createdAtUtc = [DateTime]::UtcNow.ToString('O')
+        buildType = 'server'
+        architecture = $Runtime
+        configuration = $Configuration
+        serverVersion = $ProductVersion
+        clientVersion = $clientVersion
+        server = [ordered]@{
+            deploymentBundle = 'artifacts/local/server'
+            installer = "Server/$installerFileName"
+            nativeBridge = [ordered]@{
+                path = 'artifacts/local/server/native-bridge/cryptopro_native_bridge.exe'
+                sha256 = (Get-FileHash -LiteralPath (Join-Path $BundleRoot 'native-bridge\cryptopro_native_bridge.exe') -Algorithm SHA256).Hash
+                cadesSdkVersion = '2.0.15273'
+            }
+            sha256 = $hash
+        }
+    }
+    $builds = @()
+    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        $old = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($old.PSObject.Properties.Name -contains 'builds') { $builds = @($old.builds) }
+        else { $builds += $old }
+    }
+    $builds += [pscustomobject]$record
+    [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
+        ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+    $repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot" }
+    $relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
+    $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
+    $previousGitIndex = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $gitIndexPath
+        & git -C $RepositoryRoot read-tree HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
+        & git -C $RepositoryRoot add --force -- version "$relativeOutputRoot/Server/$installerFileName" "$relativeOutputRoot/release-manifest.json"
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for server build artifacts.' }
+        & git -C $RepositoryRoot commit -m "Build server installer $ProductVersion"
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for server build artifacts.' }
+    } finally {
+        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $previousGitIndex }
+        if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "Server build history entries: $($builds.Count)"
+}
