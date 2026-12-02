@@ -546,15 +546,14 @@ internal static class Program
         https["Port"] = port;
         var pki = signing["Pki"]?.AsObject()
             ?? throw new InvalidDataException("В конфигурации отсутствует SigningService:Pki.");
-        if (pki["ServerDnsNames"] is JsonArray serverNames)
+        var serverNames = pki["ServerDnsNames"] as JsonArray ?? new JsonArray();
+        foreach (var name in CollectServerDnsNames(advertised))
         {
-            if (!serverNames.Any(name => string.Equals(name?.ToString(), advertised, StringComparison.OrdinalIgnoreCase)))
-                serverNames.Add(JsonValue.Create(advertised));
+            if (!serverNames.Any(existing => string.Equals(
+                existing?.ToString(), name, StringComparison.OrdinalIgnoreCase)))
+                serverNames.Add(JsonValue.Create(name));
         }
-        else
-        {
-            pki["ServerDnsNames"] = new JsonArray(JsonValue.Create(advertised));
-        }
+        pki["ServerDnsNames"] = serverNames;
         var logging = signing["Logging"]?.AsObject();
         if (logging is not null) logging["RootPath"] = Path.Combine(DataRoot, "logs");
         var registry = signing["Registry"]?.AsObject();
@@ -566,6 +565,96 @@ internal static class Program
         var lifecycle = pki["Lifecycle"]?.AsObject();
         if (lifecycle is not null) lifecycle["StatePath"] = Path.Combine(DataRoot, "data", "pki-lifecycle.json");
         File.WriteAllText(path, config.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static IReadOnlyList<string> CollectServerDnsNames(string advertised)
+    {
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "localhost",
+            "127.0.0.1",
+            "::1"
+        };
+
+        static bool IsUsableAddress(IPAddress address)
+        {
+            if (IPAddress.Any.Equals(address) || IPAddress.IPv6Any.Equals(address) ||
+                IPAddress.IsLoopback(address) || address.IsIPv6Multicast ||
+                address.IsIPv6LinkLocal || address.IsIPv6SiteLocal)
+                return false;
+
+            if (address.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var bytes = address.GetAddressBytes();
+                if (bytes[0] == 169 && bytes[1] == 254)
+                    return false;
+                if (bytes[0] >= 224)
+                    return false;
+            }
+
+            return address.AddressFamily is AddressFamily.InterNetwork or AddressFamily.InterNetworkV6;
+        }
+
+        void AddHost(string? value)
+        {
+            var host = value?.Trim().TrimEnd('.');
+            if (string.IsNullOrWhiteSpace(host))
+                return;
+
+            if (IPAddress.TryParse(host, out var address))
+            {
+                if (IPAddress.IsLoopback(address) ||
+                    (address.AddressFamily == AddressFamily.InterNetwork && address.Equals(IPAddress.Any)) ||
+                    (address.AddressFamily == AddressFamily.InterNetworkV6 && address.Equals(IPAddress.IPv6Any)))
+                    return;
+                if (IsUsableAddress(address))
+                    names.Add(address.ToString());
+                return;
+            }
+
+            names.Add(host);
+        }
+
+        AddHost(advertised);
+        AddHost(Environment.MachineName);
+
+        try
+        {
+            var hostEntry = Dns.GetHostEntry(Dns.GetHostName());
+            AddHost(hostEntry.HostName);
+            foreach (var alias in hostEntry.Aliases)
+                AddHost(alias);
+            foreach (var address in hostEntry.AddressList)
+                if (IsUsableAddress(address))
+                    names.Add(address.ToString());
+        }
+        catch (SocketException ex)
+        {
+            WriteLog($"Could not resolve local DNS names while preparing TLS SAN: {ex.Message}");
+        }
+
+        try
+        {
+            foreach (var adapter in NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (adapter.OperationalStatus != OperationalStatus.Up ||
+                    adapter.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    continue;
+
+                foreach (var unicast in adapter.GetIPProperties().UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (IsUsableAddress(address))
+                        names.Add(address.ToString());
+                }
+            }
+        }
+        catch (NetworkInformationException ex)
+        {
+            WriteLog($"Could not enumerate all network interface addresses for TLS SAN: {ex.Message}");
+        }
+
+        return names.ToArray();
     }
 
     private static void MergeDefaults(JsonObject target, JsonObject defaults)
