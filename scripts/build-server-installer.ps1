@@ -82,6 +82,17 @@ foreach ($relative in @('Medialog.SigningService.exe','Medialog.SigningService.d
     }
 }
 
+$expectedVersion = [Version]$ProductVersion
+$actualFileVersionText = (Get-Item -LiteralPath (Join-Path $BundleRoot 'Medialog.SigningService.exe')).VersionInfo.FileVersion
+try { $actualFileVersion = [Version]$actualFileVersionText }
+catch { throw "Signing Service EXE has no valid numeric FileVersion: '$actualFileVersionText'." }
+if ($actualFileVersion.Major -ne $expectedVersion.Major -or
+    $actualFileVersion.Minor -ne $expectedVersion.Minor -or
+    $actualFileVersion.Build -ne $expectedVersion.Build -or
+    ($expectedVersion.Revision -ge 0 -and $actualFileVersion.Revision -ne $expectedVersion.Revision)) {
+    throw "Signing Service FileVersion '$actualFileVersion' does not match release ProductVersion '$ProductVersion'."
+}
+
 if (Test-Path -LiteralPath $StagingRoot) { Remove-Item -LiteralPath $StagingRoot -Recurse -Force }
 New-Item -ItemType Directory -Path $PayloadRoot,$ProvisionerOutput,$RuntimeStaging,$InstallerRoot -Force | Out-Null
 Copy-Item -Path (Join-Path $BundleRoot '*') -Destination $PayloadRoot -Recurse -Force
