@@ -147,6 +147,7 @@ Write-Host "Next server version: $nextServerVersion"
 Write-Host "Client version unchanged: $clientVersion"
 
 if (-not $DeferReleaseCommit) {
+    # Build metadata stays local under artifacts/ and is intentionally excluded from Git.
     $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
@@ -176,26 +177,20 @@ if (-not $DeferReleaseCommit) {
     [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
         ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
-    $repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot" }
-    $relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
     $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
     $previousGitIndex = $env:GIT_INDEX_FILE
     try {
         $env:GIT_INDEX_FILE = $gitIndexPath
         & git -C $RepositoryRoot read-tree HEAD
         if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
-        & git -C $RepositoryRoot add --force -- version "$relativeOutputRoot/Server/$installerFileName" "$relativeOutputRoot/release-manifest.json"
-        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for server build artifacts.' }
-        & git -C $RepositoryRoot commit -m "Build server installer $ProductVersion"
-        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for server build artifacts.' }
+        & git -C $RepositoryRoot add --force -- version
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for the updated version file.' }
+        & git -C $RepositoryRoot commit -m "Bump server version after build to $nextServerVersion"
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the updated version file.' }
     } finally {
         if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $previousGitIndex }
         if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
         if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
     }
-    # The release commit used a temporary index; refresh the user's normal index to the new HEAD.
-    & git -C $RepositoryRoot reset --mixed HEAD
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to refresh Git index after release commit.' }
     Write-Host "Server build history entries: $($builds.Count)"
 }
