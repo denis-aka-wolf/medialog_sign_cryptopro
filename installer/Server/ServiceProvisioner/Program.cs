@@ -64,6 +64,9 @@ internal static class Program
             {
                 if (!options.ContainsKey("full-cleanup"))
                     PreserveConfigurationForUninstall();
+                var serviceAccountBeforeRemoval = GetServiceAccount();
+                if (serviceAccountBeforeRemoval is not null)
+                    PersistServiceIdentity(serviceAccountBeforeRemoval);
                 RemoveService();
                 RemoveFirewallRule();
                 // Product removal never deletes PKI certificates, private keys,
