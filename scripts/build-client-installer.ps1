@@ -9,6 +9,12 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$VersionFile = Join-Path $RepositoryRoot 'version'
+if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) { throw "Version file not found: $VersionFile" }
+$versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($versionLines.Count -ne 2) { throw 'Version file must contain exactly two lines: s<major.minor.patch> and c<major.minor.patch>.' }
+if ($versionLines[1] -notmatch '^c(?<version>\d+\.\d+\.\d+)$') { throw "Invalid client version line in $VersionFile" }
+$ProductVersion = $Matches['version']
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
     $OutputRoot = Join-Path $RepositoryRoot 'artifacts\local\installers'
 }
@@ -81,12 +87,14 @@ $iscc = Get-InnoCompiler
 Invoke-Checked -FilePath $iscc -Arguments @(
     "/DClientPayloadDir=$BundleRoot",
     "/DInstallerOutputDir=$OutputRoot",
+    "/DAppVersion=$ProductVersion",
     $InnoScript
 )
 
-$installer = Join-Path $OutputRoot 'Installers\Client\Medialog-Client-Setup.exe'
+$installerFileName = "Medialog-Client-Setup-$ProductVersion.exe"
+$installer = Join-Path $OutputRoot "Installers\Client\$installerFileName"
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Client installer was not produced: $installer" }
-$destination = Join-Path $InstallerRoot 'Medialog-Client-Setup.exe'
+$destination = Join-Path $InstallerRoot $installerFileName
 Copy-Item -LiteralPath $installer -Destination $destination -Force
 $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
 

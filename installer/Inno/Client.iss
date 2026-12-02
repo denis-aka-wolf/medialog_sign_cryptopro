@@ -7,7 +7,9 @@
 #endif
 #define AppId "{{A4F5C4E1-86E7-4C51-9A2D-6B28A90B82F1}}"
 #define AppName "Medialog Sign CryptoPro"
-#define AppVersion "1.0.0"
+#ifndef AppVersion
+  #define AppVersion "1.0.1"
+#endif
 
 [Setup]
 AppId={#AppId}
@@ -31,7 +33,7 @@ UninstallLogging=yes
 SetupIconFile={#RepoRoot}client\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\medialog_signing_client.exe
 OutputDir={#InstallerOutputDir}\Installers\Client
-OutputBaseFilename=Medialog-Client-Setup
+OutputBaseFilename=Medialog-Client-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 CloseApplications=yes
