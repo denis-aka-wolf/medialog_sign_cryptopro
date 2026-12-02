@@ -2,7 +2,8 @@
 param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
-    [string]$OutputRoot = ''
+    [string]$OutputRoot = '',
+    [string]$ProductVersion = '1.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,7 +28,7 @@ $ServerInstallerScript = Join-Path $PSScriptRoot 'build-server-installer.ps1'
 $ClientInstallerScript = Join-Path $PSScriptRoot 'build-client-installer.ps1'
 
 Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundColor Cyan
-Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
+Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion)
 Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
 
 $server = Join-Path $OutputRoot 'Server\Medialog-Server-Setup.exe'
@@ -42,6 +43,7 @@ $manifest = [ordered]@{
     installerTechnology = 'Inno Setup (ISCC)'
     architecture = $Runtime
     configuration = $Configuration
+    productVersion = $ProductVersion
     createdAtUtc = [DateTime]::UtcNow.ToString('O')
     server = [ordered]@{
         deploymentBundle = 'artifacts/local/server'
