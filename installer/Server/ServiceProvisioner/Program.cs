@@ -639,11 +639,15 @@ internal static class Program
     {
         var directory = Path.Combine(DataRoot, "trust");
         Directory.CreateDirectory(directory);
+
+        // Repair the trust directory ACL before opening any existing file.
+        // Older installers could leave descendants with protected or empty DACLs;
+        // writing first fails even when this process is elevated.
+        ProtectTrustDirectory(directory);
+
         var path = Path.Combine(directory, "service-identity.txt");
         File.WriteAllText(path, account, new System.Text.UTF8Encoding(false));
-        ProtectTrustDirectory(directory);
     }
-
     private static void PreserveConfigurationForUninstall()
     {
         var installRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
@@ -1252,36 +1256,34 @@ internal static class Program
     {
         var serviceSid = ResolveSid(ServiceAccount);
 
-        // Capture descendants before changing ACLs. Apply explicit ACEs to every
-        // existing item instead of relying on icacls /T plus OI/CI propagation:
-        // the previous recursive form could leave certificate files with empty DACLs.
+        // Protect the trust directory itself. SYSTEM and Administrators receive
+        // Full Control; the service SID is denied Full Control. These ACEs are
+        // inherited by all descendants, so files keep the same ACL model as
+        // their parent instead of receiving individually protected DACLs.
+        var protectRoot = RunProcess(
+            "icacls.exe",
+            $"\\"{directory}\\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /deny *{serviceSid.Value}:(OI)(CI)F /C");
+        if (protectRoot.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Не удалось защитить каталог PKI «{directory}». Код icacls: {protectRoot.ExitCode}. {protectRoot.Output}");
+
+        // Remove stale explicit ACLs from existing descendants. /reset restores
+        // inherited permissions from the parent. Process directories before
+        // their children so every level inherits from the already repaired parent.
         var descendants = Directory.GetFileSystemEntries(
-            directory, "*", SearchOption.AllDirectories);
+                directory, "*", SearchOption.AllDirectories)
+            .OrderBy(path => path.Count(ch => ch == Path.DirectorySeparatorChar) +
+                             path.Count(ch => ch == Path.AltDirectorySeparatorChar))
+            .ToArray();
 
-        ProtectTrustPath(directory, serviceSid, isDirectory: true);
         foreach (var path in descendants)
-            ProtectTrustPath(path, serviceSid, Directory.Exists(path));
+        {
+            var reset = RunProcess("icacls.exe", $"\\"{path}\\" /reset /C");
+            if (reset.ExitCode != 0)
+                throw new InvalidOperationException(
+                    $"Не удалось восстановить наследование ACL для «{path}». Код icacls: {reset.ExitCode}. {reset.Output}");
+        }
     }
-
-    private static void ProtectTrustPath(
-        string path, SecurityIdentifier serviceSid, bool isDirectory)
-    {
-        var inheritance = isDirectory ? "(OI)(CI)" : string.Empty;
-        var allow = RunProcess(
-            "icacls.exe",
-            $"\"{path}\" /inheritance:r /grant:r *S-1-5-18:{inheritance}F *S-1-5-32-544:{inheritance}F /C");
-        if (allow.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"Не удалось назначить SYSTEM и Administrators доступ к защищённому объекту «{path}». Код icacls: {allow.ExitCode}. {allow.Output}");
-
-        var deny = RunProcess(
-            "icacls.exe",
-            $"\"{path}\" /deny *{serviceSid.Value}:{inheritance}F /C");
-        if (deny.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"Не удалось запретить Service SID изменение защищённого объекта «{path}». Код icacls: {deny.ExitCode}. {deny.Output}");
-    }
-
     private static void AddPublicCertificateToMachineStore(
         StoreName storeName, X509Certificate2 certificate, string managedFriendlyName)
     {
