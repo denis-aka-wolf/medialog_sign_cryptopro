@@ -511,7 +511,9 @@ end;
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
   Result := ((PageID = ReinstallModePage.ID) and (not ExistingInstallation)) or
-    ((PageID = UserAccountPage.ID) and (AccountPage.SelectedValueIndex <> 2));
+    ((PageID = AccountPage.ID) and (RetainedServiceAccount <> '')) or
+    ((PageID = UserAccountPage.ID) and
+      ((AccountPage.SelectedValueIndex <> 2) or (RetainedServiceAccount <> '')));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
