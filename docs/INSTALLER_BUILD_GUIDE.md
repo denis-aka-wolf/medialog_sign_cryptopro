@@ -72,6 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-insta
 - Configuration: Release по умолчанию.
 - Runtime: win-x64, единственная поддерживаемая сейчас архитектура.
 - OutputRoot: каталог итоговых установщиков; по умолчанию artifacts/local/installers.
+- ProductVersion: версия релиза; по умолчанию 1.0.0. Она записывается в Signing Service и Inno Setup и используется для строгой проверки обновления.
 
 Сценарий вызывает build-server.ps1, проверяет серверный bundle, копирует его во временный staging, добавляет CAdES Runtime MSI, публикует self-contained .NET 10 ServiceProvisioner, генерирует ресурсы мастера и компилирует installer/Inno/Server.iss. Исходная папка развёртывания сервера не изменяется.
 
@@ -96,6 +97,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all-installe
 ~~~powershell
 .\scripts\build-all-installers.ps1 -Configuration Release -Runtime win-x64
 .\scripts\build-all-installers.ps1 -OutputRoot 'D:\Releases\MedialogSign'
+.\scripts\build-all-installers.ps1 -ProductVersion 2.1.0
 ~~~
 
 Относительный OutputRoot разрешается относительно корня репозитория, абсолютный используется как задан.
@@ -228,3 +230,23 @@ Get-Content '.\artifacts\local\installers\release-manifest.json'
 
 Компиляция Setup не доказывает совместимость каждой Windows редакции, работу CryptoPro CSP, доступ службы к приватным ключам, доверие клиента к Root CA, успешную CAdES подпись, а также корректность обновления/удаления. Для этого нужны целевые испытания по [руководству развёртывания](WINDOWS_DEPLOYMENT_GUIDE.md) и [контрольному списку релиза](RELEASE_CHECKLIST.md).
 
+
+## Режимы переустановки и версия релиза
+
+При обнаружении существующей службы Server Setup предлагает:
+- полную переустановку с очисткой программных файлов, SQLite registry, настроек, логов и резервных копий;
+- переустановку с сохранением базы, конфигурации и состояния ProgramData;
+- обновление, только если FileVersion установленного Signing Service строго ниже FileVersion нового пакета.
+
+Равная, более высокая или неопределяемая версия блокирует режим обновления. Проверка выполняется при открытии мастера и повторяется непосредственно перед остановкой службы.
+
+Все режимы сохраняют Root CA, Issuing CA, TLS-сертификат и закрытые ключи, каталоги pki/ и trust/, data/pki-lifecycle.json, машинное доверие Medialog и сертификаты подписантов CryptoPro. Полная переустановка удаляет клиентскую SQLite registry, поэтому клиентские регистрации потребуется создать заново. Исходная service identity хранится в защищённом trust/service-identity.txt и восстанавливается при повторной установке, чтобы сохранить доступ к существующим PKI-ключам. Пароль обычной пользовательской учётной записи не сохраняется и при необходимости вводится заново.
+
+Для каждого нового релиза задавайте новую версию, например:
+
+```powershell
+.\scripts\build-server-installer.ps1 -ProductVersion 2.1.0
+.\scripts\build-all-installers.ps1 -ProductVersion 2.1.0
+```
+
+Не выпускайте новую сборку с прежним ProductVersion, если требуется разрешить режим «Обновление».
