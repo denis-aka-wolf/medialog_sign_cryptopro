@@ -84,6 +84,7 @@ var
   ExistingInstallation: Boolean;
   UpgradeAllowed: Boolean;
   SelectedReinstallMode: Integer;
+  RetainedServiceAccount: string;
 
 function InitializeSetup(): Boolean;
 begin
@@ -122,7 +123,7 @@ begin
   AccountPage := CreateInputOptionPage(ReinstallModePage.ID,
     'Учётная запись Windows-службы',
     'Выберите, от имени какой учётной записи будет работать служба подписания.',
-    'При обновлении существующей службы её текущая учётная запись сохраняется независимо от выбранного здесь значения.',
+    'При переустановке сохраняется identity, которой принадлежат существующие закрытые ключи PKI. При наличии сохранённой identity она будет выбрана автоматически.',
     True, False);
   AccountPage.Add('Виртуальная учётная запись NT SERVICE\MedialogSign (рекомендуется)');
   AccountPage.Add('LocalSystem (полные локальные системные полномочия)');
@@ -167,6 +168,19 @@ begin
     RaiseException('Не удалось безопасно определить установленную версию сервера.');
   ExistingInstallation := GetIniInt('Installation', 'Installed', 0, InstallationInfoPath) = 1;
   UpgradeAllowed := GetIniInt('Installation', 'CanUpgrade', 0, InstallationInfoPath) = 1;
+  RetainedServiceAccount := GetIniString('Installation', 'RetainedServiceAccount', '', InstallationInfoPath);
+  if RetainedServiceAccount <> '' then
+  begin
+    if CompareText(RetainedServiceAccount, 'LocalSystem') = 0 then
+      AccountPage.SelectedValueIndex := 1
+    else if CompareText(RetainedServiceAccount, 'NT SERVICE\MedialogSign') = 0 then
+      AccountPage.SelectedValueIndex := 0
+    else
+    begin
+      AccountPage.SelectedValueIndex := 2;
+      UserAccountPage.Values[0] := RetainedServiceAccount;
+    end;
+  end;
 end;
 
 procedure LoadExistingSettings;
