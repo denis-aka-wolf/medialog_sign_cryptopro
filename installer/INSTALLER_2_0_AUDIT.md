@@ -77,10 +77,10 @@ Health check не подтверждает доступ к приватному 
 ## Сохранение данных и удаление
 
 Server:
-- обычное удаление удаляет службу, продуктовую firewall rule, application binaries и только принадлежащие установщику CA-сертификаты из `LocalMachine\\Root`/`LocalMachine\\CA`;
-- сохраняет `%ProgramData%\Medialog\SigningService`, включая registry, PKI lifecycle state, logs, backups и retained appsettings;
-- full cleanup удаляет ProgramData только после отдельного подтверждения;
-- закрытые ключи Windows/CryptoPro автоматически не удаляются; уже существовавшие до установки CA-сертификаты без installer Friendly Name не удаляются;
+- обычное удаление удаляет службу, продуктовую firewall rule и бинарные файлы, но сохраняет ProgramData, PKI, закрытые ключи и установленные Medialog machine-trust сертификаты;
+- full cleanup удаляет базу данных, настройки, логи и резервные копии, но сохраняет `pki/`, `trust/`, `data/pki-lifecycle.json`, закрытые ключи и machine trust;
+- при полной переустановке программный каталог очищается перед копированием нового payload; PKI и identity службы сохраняются;
+- режим обновления разрешается только при `FileVersion(installed) < FileVersion(package)`; сравнение выполняется дважды и блокирует равную/более старую сборку;
 - Виртуальная service identity не создаёт локального пользователя и не требует отдельного управления паролем или `SeServiceLogonRight`.
 
 Client:
@@ -108,3 +108,9 @@ Client:
 - Authenticode signing итоговых EXE, если доступен release signing certificate.
 
 Сборка выполняется локально на Windows по [Installer Build Guide](../docs/INSTALLER_BUILD_GUIDE.md). Развёртывание описано в [Windows Deployment Guide](../docs/WINDOWS_DEPLOYMENT_GUIDE.md).
+
+
+
+### Режимы обслуживания Server Setup
+
+При обнаружении существующей службы мастер предлагает полную переустановку, переустановку с сохранением данных и обновление. Полная переустановка очищает Program Files и прикладное состояние (SQLite registry, настройки, логи, backups), но сохраняет `pki/`, `trust/`, `data/pki-lifecycle.json`, сертификаты и закрытые ключи Medialog, машинные записи доверия и сертификаты подписантов CryptoPro. Переустановка с сохранением данных оставляет всю базу и конфигурацию. Обновление доступно только при строго меньшей установленной числовой FileVersion; неизвестная версия блокирует операцию. Версия пакета задаётся через `-ProductVersion` в `build-server-installer.ps1`/`build-all-installers.ps1` и штампуется в EXE и Inno Setup.
