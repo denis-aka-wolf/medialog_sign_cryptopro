@@ -1057,6 +1057,16 @@ internal static class Program
 
     private static void ProtectTrustDirectory(string directory)
     {
+        // ApplyAcl(DataRoot, serviceSid, ..., /T) also touches existing descendants
+        // during upgrades. Remove that explicit service-SID grant before restricting
+        // inheritance; otherwise /inheritance:r alone would not remove it.
+        var serviceSid = ResolveSid(ServiceAccount);
+        var removeServiceGrant = RunProcess(
+            "icacls.exe", $"\"{directory}\" /remove:g *{serviceSid.Value} /T /C");
+        if (removeServiceGrant.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Не удалось удалить права изменения каталога для Service SID. Код icacls: {removeServiceGrant.ExitCode}. {removeServiceGrant.Output}");
+
         var result = RunProcess(
             "icacls.exe",
             $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /T /C");
