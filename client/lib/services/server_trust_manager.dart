@@ -182,12 +182,11 @@ class ServerTrustManager {
 
   static String _extractHash(String output) {
     final lines = output
-        .split(RegExp(r'\\r?\\n'))
+        .split(RegExp(r'\r?\n'))
         .map((line) => line.trim())
         .where((line) =>
-            RegExp(r'^(?:[0-9a-fA-F]{2}\\s*){1,32}
-).hasMatch(line));
-    return lines.join().replaceAll(RegExp(r'\\s'), '').toUpperCase();
+            RegExp(r'^(?:[0-9a-fA-F]{2}\s*){1,32}$').hasMatch(line));
+    return lines.join().replaceAll(RegExp(r'\s'), '').toUpperCase();
   }
 
   static Future<String> _buildCertificateDiagnostics({
@@ -215,13 +214,13 @@ class ServerTrustManager {
       return [
         '===== $title =====',
         'FILE: $path',
-        'SHA-1: ${sha1.exitCode == 0 ? _extractHash(sha1.stdout.toString()) : "ERROR: ${sha1.stderr}"}',
-        'SHA-256: ${sha256.exitCode == 0 ? _extractHash(sha256.stdout.toString()) : "ERROR: ${sha256.stderr}"}',
+        'SHA-1: \${sha1.exitCode == 0 ? _extractHash(sha1.stdout.toString()) : "ERROR: \${sha1.stderr}"}',
+        'SHA-256: \${sha256.exitCode == 0 ? _extractHash(sha256.stdout.toString()) : "ERROR: \${sha256.stderr}"}',
         'CERTIFICATE DETAILS (certutil -dump):',
         dump.stdout.toString(),
         if (dump.stderr.toString().trim().isNotEmpty)
-          'DUMP STDERR: ${dump.stderr}',
-      ].join('\\n');
+          'DUMP STDERR: \${dump.stderr}',
+      ].join('\n');
     }
 
     final installed = await Process.run(
@@ -240,11 +239,11 @@ class ServerTrustManager {
       await describe('ISSUING CA RECEIVED FROM SERVER', issuingPath),
       '',
       '===== ROOT CA IN CURRENT USER TRUST STORE =====',
-      'certutil exit code: ${installed.exitCode}',
+      'certutil exit code: \${installed.exitCode}',
       installed.stdout.toString(),
       if (installed.stderr.toString().trim().isNotEmpty)
-        'STORE STDERR: ${installed.stderr}',
-    ].join('\\n');
+        'STORE STDERR: \${installed.stderr}',
+    ].join('\n');
   }
 
   static String _normalize(String value) =>
