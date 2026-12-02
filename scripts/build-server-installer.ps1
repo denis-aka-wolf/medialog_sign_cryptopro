@@ -2,7 +2,8 @@
 param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
-    [string]$OutputRoot = ''
+    [string]$OutputRoot = '',
+    [string]$ProductVersion = '1.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,7 +70,7 @@ foreach ($path in @($BundleScript, $InnoScript, $ProvisionerProject, $ArtworkScr
 }
 
 Write-Host '[1/5] Building standalone server bundle...' -ForegroundColor Cyan
-Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionPolicy','Bypass','-File',$BundleScript,'-Configuration',$Configuration,'-RuntimeIdentifier',$Runtime)
+Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionPolicy','Bypass','-File',$BundleScript,'-Configuration',$Configuration,'-RuntimeIdentifier',$Runtime,'-ProductVersion',$ProductVersion)
 
 if (-not (Test-Path -LiteralPath $BundleRoot -PathType Container)) {
     throw "Server bundle was not produced: $BundleRoot"
@@ -97,7 +98,7 @@ Write-Host '[2/5] Publishing service provisioning helper...' -ForegroundColor Cy
 Invoke-Checked -FilePath 'dotnet' -Arguments @(
     'publish',$ProvisionerProject,'--configuration',$Configuration,
     '--runtime',$Runtime,'--self-contained','true',
-    '-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',
+    '-p:PublishSingleFile=true','-p:IncludeNativeLibrariesForSelfExtract=true',"-p:Version=$ProductVersion",
     '--output',$ProvisionerOutput
 )
 $helper = Join-Path $ProvisionerOutput 'Medialog.ServiceProvisioner.exe'
@@ -112,6 +113,7 @@ Invoke-Checked -FilePath $iscc -Arguments @(
     "/DServerPayloadDir=$PayloadRoot",
     "/DBridgePayloadDir=$BridgeSourceRoot",
     "/DInstallerOutputDir=$StagingRoot",
+    "/DAppVersion=$ProductVersion",
     $InnoScript
 )
 
