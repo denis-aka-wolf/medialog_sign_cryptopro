@@ -505,6 +505,11 @@ begin
       else if ResultCode = 0 then
         Sleep(3000);
     end;
+    if (Result = '') and ExistingInstallation and (SelectedReinstallMode = 0) then
+    begin
+      if not DelTree(ExpandConstant('{app}'), True, True, True) then
+        Result := 'Не удалось полностью очистить каталог предыдущей установки. Переустановка отменена.';
+    end;
   end;
 end;
 
