@@ -1,4 +1,5 @@
 using System.Security.Cryptography.X509Certificates;
+using System.Net.NetworkInformation;
 using System.Text.Json;
 
 namespace Medialog.SigningService.Pki;
@@ -16,6 +17,7 @@ public sealed class PkiLifecycleManager : BackgroundService
     private X509Certificate2 _serverCertificate;
     private DateTimeOffset? _lastCheckUtc;
     private string? _lastError;
+    private CancellationToken _stoppingToken;
 
     public PkiLifecycleManager(PkiOptions options, PkiInitializationResult initial,
         IServerCertificateIssuer certificateIssuer, ILogger<PkiLifecycleManager> logger)
@@ -109,12 +111,39 @@ public sealed class PkiLifecycleManager : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         ValidateOptions();
-        await CheckAndRotateAsync(stoppingToken);
-        while (!stoppingToken.IsCancellationRequested)
+        _stoppingToken = stoppingToken;
+        NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
+        try
         {
-            await Task.Delay(TimeSpan.FromHours(_options.Lifecycle.CheckIntervalHours), stoppingToken);
             await CheckAndRotateAsync(stoppingToken);
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await Task.Delay(TimeSpan.FromHours(_options.Lifecycle.CheckIntervalHours), stoppingToken);
+                await CheckAndRotateAsync(stoppingToken);
+            }
         }
+        finally
+        {
+            NetworkChange.NetworkAddressChanged -= OnNetworkAddressChanged;
+        }
+    }
+
+    private void OnNetworkAddressChanged(object? sender, EventArgs eventArgs)
+    {
+        if (_stoppingToken.IsCancellationRequested)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await CheckAndRotateAsync(_stoppingToken);
+            }
+            catch (OperationCanceledException) when (_stoppingToken.IsCancellationRequested)
+            {
+                // Service is stopping.
+            }
+        }, CancellationToken.None);
     }
 
     private async Task CheckAndRotateAsync(CancellationToken ct)
