@@ -1,0 +1,50 @@
+﻿{
+    "product":  "Medialog Sign CryptoPro",
+    "installerGeneration":  "2.0",
+    "installerTechnology":  "Inno Setup (ISCC)",
+    "builds":  [
+                   {
+                       "product":  "Medialog Sign CryptoPro",
+                       "installerGeneration":  "2.0",
+                       "installerTechnology":  "Inno Setup (ISCC)",
+                       "architecture":  "win-x64",
+                       "configuration":  "Release",
+                       "createdAtUtc":  "2026-12-01T20:00:51.3544710Z",
+                       "server":  {
+                                      "deploymentBundle":  "artifacts/local/server",
+                                      "installer":  "Server/Medialog-Server-Setup.exe",
+                                      "nativeBridge":  {
+                                                           "path":  "artifacts/local/server/native-bridge/cryptopro_native_bridge.exe",
+                                                           "sha256":  "EAFB7D18FA1A250F62A0D06D784A55F9C39A4680619F03E9A6AD6B39EE8BAE9A",
+                                                           "cadesSdkVersion":  "2.0.15273"
+                                                       },
+                                      "bridgeSelection":  "Single Bridge build; target machine provides CryptoPro CSP and CAdES Runtime.",
+                                      "sha256":  "1F7F3867691F4FD6EE4FA875310CE3D2F824DDFC62118C4F5BC5443574322041"
+                                  },
+                       "client":  {
+                                      "deploymentBundle":  "artifacts/local/client",
+                                      "installer":  "Client/Medialog-Client-Setup.exe",
+                                      "sha256":  "66E6F4BF65AF3F1B3623DAFBA24E2088C180F83A7350290F17229791E1163935"
+                                  },
+                       "note":  "The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer preflights the single Native Bridge against the target machine\u0027s CryptoPro CSP and CAdES Runtime before changing the existing service."
+                   },
+                   {
+                       "createdAtUtc":  "2026-12-02T11:09:37.0627365Z",
+                       "buildType":  "server",
+                       "architecture":  "win-x64",
+                       "configuration":  "Release",
+                       "serverVersion":  "1.0.3",
+                       "clientVersion":  "1.0.1",
+                       "server":  {
+                                      "deploymentBundle":  "artifacts/local/server",
+                                      "installer":  "Server/Medialog-Server-Setup-1.0.3.exe",
+                                      "nativeBridge":  {
+                                                           "path":  "artifacts/local/server/native-bridge/cryptopro_native_bridge.exe",
+                                                           "sha256":  "303F0EE8BC56BEB904AF6BB0911794A2DD5266C08D91109706AC6F623084D7F6",
+                                                           "cadesSdkVersion":  "2.0.15273"
+                                                       },
+                                      "sha256":  "BCE2D0C12B037F732FDC2F5879D736A334CA030B13F47FE08CDBF4325D032FE7"
+                                  }
+                   }
+               ]
+}
