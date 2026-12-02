@@ -1111,9 +1111,11 @@ internal static class Program
 
     private static string GetMachineTrustDiagnostics()
     {
-        var trustDirectory = Path.Combine(DataRoot, "trust");
-        var rootPath = Path.Combine(trustDirectory, "root-ca.cer");
-        var issuingPath = Path.Combine(trustDirectory, "issuing-ca.cer");
+        // Diagnostics may run without elevation, so read the service-readable public
+        // certificates rather than the ACL-protected copies used for installer ownership.
+        var pkiDirectory = Path.Combine(DataRoot, "pki");
+        var rootPath = Path.Combine(pkiDirectory, "root-ca.cer");
+        var issuingPath = Path.Combine(pkiDirectory, "issuing-ca.cer");
         var lines = new List<string>();
 
         lines.Add(GetMachineStoreEntry(
