@@ -99,6 +99,16 @@ if (-not (Test-Path -LiteralPath $manifestScript -PathType Leaf)) {
 }
 $manifestResult = & $manifestScript -Record $buildRecord -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
 
+# Advance both component versions only after both installers and the full manifest are ready.
+$serverParts = $ProductVersion.Split('.')
+$nextServerVersion = "$($serverParts[0]).$($serverParts[1]).$([int]$serverParts[2] + 1)"
+$clientParts = $ClientVersion.Split('.')
+$nextClientVersion = "$($clientParts[0]).$($clientParts[1]).$([int]$clientParts[2] + 1)"
+$updatedVersionContent = "s$nextServerVersion`r`nc$nextClientVersion`r`n"
+[System.IO.File]::WriteAllText($VersionFile, $updatedVersionContent, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Next server version: $nextServerVersion" -ForegroundColor Green
+Write-Host "Next client version: $nextClientVersion" -ForegroundColor Green
+
 Write-Host ''
 Write-Host 'FULL RELEASE CREATED.' -ForegroundColor Green
 Write-Host "Server bundle: artifacts\local\server"
@@ -111,6 +121,6 @@ Write-Host "Build history entries: $($manifestResult.BuildCount)"
 # Commit only the updated version file. The cumulative release manifest, installer
 # binaries and deployment bundles remain local under the ignored artifacts/ directory.
 Invoke-GitChecked -Arguments @('add','--force','--','version')
-Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
+Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion; next versions: server $nextServerVersion, client $nextClientVersion")
 Invoke-GitChecked -Arguments @('push')
 Write-Host "Full release commit pushed to origin/$($branchName.Trim())." -ForegroundColor Green
