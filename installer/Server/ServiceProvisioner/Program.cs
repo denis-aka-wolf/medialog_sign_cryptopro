@@ -66,10 +66,9 @@ internal static class Program
                     PreserveConfigurationForUninstall();
                 RemoveService();
                 RemoveFirewallRule();
-                // Product removal never deletes PKI certificates or private keys.
-                // Full cleanup removes application state while retaining pki/, trust/,
-                // and the PKI lifecycle state needed to continue using existing keys.
-                RemoveMachineTrust(preserveProtectedCopy: true);
+                // Product removal never deletes PKI certificates, private keys,
+                // or machine trust entries installed by this product.
+                // Full cleanup removes application state but retains PKI material.
                 if (options.ContainsKey("full-cleanup"))
                     ResetApplicationDataPreservingPki();
                 return 0;
