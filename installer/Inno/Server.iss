@@ -65,7 +65,7 @@ Name: "{commonappdata}\Medialog\SigningService\backups"
 [Icons]
 Name: "{group}\Диагностика сервера"; Filename: "{app}\tools\Medialog.ServiceProvisioner.exe"; Parameters: "--diagnostics"
 Name: "{group}\Удалить сервер (сохранить данные)"; Filename: "{uninstallexe}"
-Name: "{group}\Удалить сервер и все данные"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
+Name: "{group}\Удалить сервер и данные приложения (сохранить PKI)"; Filename: "{uninstallexe}"; Parameters: "/FULLCLEANUP"
 
 [Code]
 var
