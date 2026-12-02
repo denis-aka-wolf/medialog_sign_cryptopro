@@ -1,5 +1,6 @@
 using System.Formats.Asn1;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -30,6 +31,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
 
     public PkiInitializationResult EnsureInitialized()
     {
+        RefreshServerDnsNames();
         ValidateOptions();
 
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
@@ -64,6 +66,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
     {
         ArgumentNullException.ThrowIfNull(issuingCa);
         ArgumentNullException.ThrowIfNull(rootCa);
+        RefreshServerDnsNames();
         ValidateOptions();
         if (!issuingCa.HasPrivateKey)
             throw new InvalidOperationException("Medialog Issuing CA private key is unavailable.");
@@ -115,6 +118,73 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         ValidateCertificate(stored, _options.ServerCertificateSubject, ServerKeyName,
             false, issuingCa, rootCa, _options.ServerDnsNames);
         return stored;
+    }
+
+    public bool RequiresServerCertificateRefresh(X509Certificate2 certificate)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        RefreshServerDnsNames();
+        return !HasExpectedSubjectAlternativeNames(certificate, _options.ServerDnsNames);
+    }
+
+    private void RefreshServerDnsNames()
+    {
+        var names = new HashSet<string>(
+            _options.ServerDnsNames.Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim().TrimEnd('.')),
+            StringComparer.OrdinalIgnoreCase);
+
+        names.Add("localhost");
+        names.Add(Environment.MachineName);
+
+        var hostName = Dns.GetHostName();
+        if (!string.IsNullOrWhiteSpace(hostName))
+            names.Add(hostName.Trim().TrimEnd('.'));
+
+        try
+        {
+            var hostEntry = Dns.GetHostEntry(hostName);
+            if (!string.IsNullOrWhiteSpace(hostEntry.HostName))
+                names.Add(hostEntry.HostName.Trim().TrimEnd('.'));
+            foreach (var alias in hostEntry.Aliases)
+                if (!string.IsNullOrWhiteSpace(alias))
+                    names.Add(alias.Trim().TrimEnd('.'));
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // DNS suffix lookup is optional; the machine name and interface IPs remain usable.
+        }
+
+        foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (networkInterface.OperationalStatus != OperationalStatus.Up ||
+                networkInterface.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+
+            try
+            {
+                foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(address))
+                        continue;
+
+                    var bytes = address.GetAddressBytes();
+                    if (bytes[0] == 0 || bytes[0] == 127 || bytes[0] == 169 && bytes[1] == 254 ||
+                        bytes[0] >= 224)
+                        continue;
+
+                    names.Add(address.ToString());
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // A network adapter may disappear while the interface list is being inspected.
+            }
+        }
+
+        _options.ServerDnsNames = names.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
     private (X509Certificate2 Certificate, bool Created) GetOrCreateCertificate(
