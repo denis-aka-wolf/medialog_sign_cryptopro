@@ -53,7 +53,9 @@ class ServerTrustManager {
       final expectedFingerprint = _normalize(
         payload['sha256Fingerprint'] as String? ?? '',
       );
-      if (rootPem == null || issuingPem == null || expectedFingerprint.length != 64) {
+      final rootThumbprint = _normalize(payload['thumbprint'] as String? ?? '');
+      if (rootPem == null || issuingPem == null ||
+          expectedFingerprint.length != 64 || rootThumbprint.length != 40) {
         throw const FormatException('Сервер не предоставил полную цепочку Medialog PKI.');
       }
 
@@ -103,35 +105,31 @@ class ServerTrustManager {
 
       final existingTrust = await Process.run(
         'certutil.exe',
-        ['-user', '-store', 'Root', _normalize(payload['thumbprint'] as String? ?? '')],
+        ['-user', '-store', 'Root', rootThumbprint],
         runInShell: false,
       );
       final rootAlreadyTrusted = existingTrust.exitCode == 0 &&
-          existingTrust.stdout.toString().toUpperCase().contains(
-                _normalize(payload['thumbprint'] as String? ?? ''),
-              );
-      if (rootAlreadyTrusted) {
-        return expectedFingerprint;
-      }
-
-      if (!await confirmFingerprint(expectedFingerprint)) {
+          existingTrust.stdout.toString().toUpperCase().contains(rootThumbprint);
+      if (!rootAlreadyTrusted && !await confirmFingerprint(expectedFingerprint)) {
         throw const FormatException(
           'Доверие не установлено: SHA-256 отпечаток не был подтверждён.',
         );
       }
 
-      final rootInstall = await Process.run(
-        'certutil.exe',
-        ['-user', '-addstore', '-f', 'Root', rootPath],
-        runInShell: false,
-      );
-      if (rootInstall.exitCode != 0) {
+      if (!rootAlreadyTrusted) {
+        final rootInstall = await Process.run(
+          'certutil.exe',
+          ['-user', '-addstore', '-f', 'Root', rootPath],
+          runInShell: false,
+        );
+        if (rootInstall.exitCode != 0) {
         throw ProcessException(
           'certutil.exe',
           ['-user', '-addstore', '-f', 'Root', rootPath],
           rootInstall.stderr.toString(),
-          rootInstall.exitCode,
-        );
+            rootInstall.exitCode,
+          );
+        }
       }
 
       final issuingInstall = await Process.run(
