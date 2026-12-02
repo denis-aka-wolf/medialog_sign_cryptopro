@@ -49,18 +49,29 @@ internal static class Program
             }
 
             if (options.ContainsKey("stop")) { StopService(); return 0; }
+            if (options.ContainsKey("inspect-installation"))
+            {
+                InspectInstallation(Required(options, "install-root"),
+                    Required(options, "package-version"), Required(options, "output"));
+                return 0;
+            }
+            if (options.ContainsKey("validate-upgrade"))
+            {
+                ValidateUpgrade(Required(options, "install-root"), Required(options, "package-version"));
+                return 0;
+            }
             if (options.ContainsKey("uninstall"))
             {
                 if (!options.ContainsKey("full-cleanup"))
                     PreserveConfigurationForUninstall();
                 RemoveService();
                 RemoveFirewallRule();
-                RemoveMachineTrust(preserveProtectedCopy: !options.ContainsKey("full-cleanup"));
+                // Product removal never deletes PKI certificates or private keys.
+                // Full cleanup removes application state while retaining pki/, trust/,
+                // and the PKI lifecycle state needed to continue using existing keys.
+                RemoveMachineTrust(preserveProtectedCopy: true);
                 if (options.ContainsKey("full-cleanup"))
-                {
-                    var data = DataRoot;
-                    if (Directory.Exists(data)) Directory.Delete(data, recursive: true);
-                }
+                    ResetApplicationDataPreservingPki();
                 return 0;
             }
             if (options.ContainsKey("export-settings"))
@@ -96,7 +107,8 @@ internal static class Program
             var accountMode = options.TryGetValue("account-mode", out var mode) ? mode : "virtual";
             var requestedAccount = options.TryGetValue("service-account", out var account) ? account : "";
             var resultFile = options.TryGetValue("result-file", out var outputPath) ? outputPath : null;
-            Install(installRoot, bind, advertised, port, accountMode, requestedAccount, resultFile);
+            var fullReinstall = options.ContainsKey("full-reinstall");
+            Install(installRoot, bind, advertised, port, accountMode, requestedAccount, resultFile, fullReinstall);
             return 0;
         }
         catch (OperationCanceledException)
@@ -173,7 +185,7 @@ internal static class Program
         {
             var key = args[i].TrimStart('-', '/');
             if (key.Length == 0) continue;
-            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "connection-info" or "install" or "preflight")
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "connection-info" or "install" or "preflight" or "inspect-installation" or "validate-upgrade")
                 result[key] = "true";
             else if (i + 1 < args.Length)
                 result[key] = args[++i];
@@ -184,7 +196,7 @@ internal static class Program
     }
 
     private static void Install(string installRoot, string bind, string advertised, int port,
-        string accountMode, string requestedAccount, string? resultFile)
+        string accountMode, string requestedAccount, string? resultFile, bool fullReinstall)
     {
         EnsureAdministrator();
         if (!IPAddress.TryParse(bind, out var bindAddress))
@@ -214,6 +226,13 @@ internal static class Program
         }
 
         RunBridgePreflight(bridgePath);
+
+        if (fullReinstall)
+        {
+            ResetApplicationDataPreservingPki();
+            if (File.Exists(configPath)) File.Delete(configPath);
+            WriteLog("Full reinstall selected: application database/configuration/logs were reset; PKI certificates, private keys, trust stores and lifecycle state were preserved.");
+        }
 
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
@@ -493,6 +512,83 @@ internal static class Program
             if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
             if (service != IntPtr.Zero) Native.CloseServiceHandle(service);
             Native.CloseServiceHandle(manager);
+        }
+    }
+
+    private static void InspectInstallation(string installRoot, string packageVersionText, string outputPath)
+    {
+        if (!Version.TryParse(packageVersionText, out var packageVersion))
+            throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
+
+        var installed = GetServiceAccount() is not null;
+        var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
+        string installedVersionText = "";
+        Version? installedVersion = null;
+        if (installed && File.Exists(executable))
+        {
+            installedVersionText = FileVersionInfo.GetVersionInfo(executable).ProductVersion ?? "";
+            if (Version.TryParse(installedVersionText, out var parsed))
+                installedVersion = parsed;
+        }
+
+        var canUpgrade = installed && installedVersion is not null && installedVersion < packageVersion;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
+        File.WriteAllLines(outputPath, new[]
+        {
+            "[Installation]",
+            $"Installed={(installed ? "1" : "0")}",
+            $"InstalledVersion={installedVersionText}",
+            $"PackageVersion={packageVersion}",
+            $"CanUpgrade={(canUpgrade ? "1" : "0")}"
+        }, new System.Text.UTF8Encoding(false));
+    }
+
+    private static void ValidateUpgrade(string installRoot, string packageVersionText)
+    {
+        if (!Version.TryParse(packageVersionText, out var packageVersion))
+            throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
+
+        if (GetServiceAccount() is null)
+            throw new InvalidOperationException("Режим «Обновление» доступен только при наличии установленной службы.");
+
+        var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
+        if (!File.Exists(executable))
+            throw new InvalidOperationException("Не найден исполняемый файл установленной версии. Безопасное сравнение версий невозможно.");
+
+        var installedText = FileVersionInfo.GetVersionInfo(executable).ProductVersion ?? "";
+        if (!Version.TryParse(installedText, out var installedVersion))
+            throw new InvalidOperationException($"Не удалось определить версию установленного сервера: '{installedText}'. Обновление остановлено.");
+
+        if (installedVersion >= packageVersion)
+            throw new InvalidOperationException(
+                $"Обновление запрещено: установленная версия {installedVersion} не ниже версии пакета {packageVersion}. Для переустановки выберите один из режимов переустановки.");
+    }
+
+    private static void ResetApplicationDataPreservingPki()
+    {
+        if (!Directory.Exists(DataRoot)) return;
+
+        foreach (var entry in Directory.EnumerateFileSystemEntries(DataRoot).ToArray())
+        {
+            var name = Path.GetFileName(entry);
+            if (name.Equals("pki", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("trust", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            if (name.Equals("data", StringComparison.OrdinalIgnoreCase) && Directory.Exists(entry))
+            {
+                foreach (var child in Directory.EnumerateFileSystemEntries(entry).ToArray())
+                {
+                    if (Path.GetFileName(child).Equals("pki-lifecycle.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (Directory.Exists(child)) Directory.Delete(child, recursive: true);
+                    else File.Delete(child);
+                }
+                continue;
+            }
+
+            if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+            else File.Delete(entry);
         }
     }
 
