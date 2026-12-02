@@ -1148,10 +1148,8 @@ internal static class Program
                 "Защищённое хранилище доверия содержит неполный набор CA-сертификатов. Автоматическая замена запрещена.");
         }
 
-        // Apply the restrictive ACL on every install/upgrade. The general ProgramData
-        // ACL is refreshed earlier and would otherwise re-grant Modify to the service SID.
-        ProtectTrustDirectory(trustDirectory);
-
+        // Read and validate all certificate files before tightening their ACLs.
+        // This also avoids making the installer depend on inherited file ACL behavior.
         using var root = new X509Certificate2(protectedRootPath);
         using var issuing = new X509Certificate2(protectedIssuingPath);
         ValidateMedialogCaCertificates(root, issuing);
@@ -1164,6 +1162,11 @@ internal static class Program
             !string.Equals(issuing.Thumbprint, currentIssuing.Thumbprint, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(
                 "Защищённые CA-сертификаты отличаются от текущей PKI службы. Автоматическое изменение системного доверия запрещено; требуется отдельная процедура ротации CA.");
+
+        // Apply the restrictive ACL only after the protected certificates are loaded
+        // and matched against the active PKI. The general ProgramData ACL is refreshed
+        // earlier and would otherwise re-grant Modify to the service SID.
+        ProtectTrustDirectory(trustDirectory);
 
         // Install the intermediate first: if adding the trust anchor fails, an
         // intermediate certificate alone does not create a new trust anchor.
@@ -1222,30 +1225,35 @@ internal static class Program
     private static void ProtectTrustDirectory(string directory)
     {
         var serviceSid = ResolveSid(ServiceAccount);
-        // ApplyAcl(DataRoot, serviceSid, ..., /T) also touches existing descendants
-        // during upgrades. Reset descendant ACLs first, then disable inheritance and
-        // grant access only to SYSTEM and local Administrators.
-        var reset = RunProcess("icacls.exe", $"\"{directory}\" /reset /T /C");
-        if (reset.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"Не удалось сбросить ACL защищённого каталога CA-сертификатов. Код icacls: {reset.ExitCode}. {reset.Output}");
 
-        var result = RunProcess(
-            "icacls.exe",
-            $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /T /C");
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"Не удалось защитить каталог публичных CA-сертификатов от изменения службой. Код icacls: {result.ExitCode}. {result.Output}");
+        // Capture descendants before changing ACLs. Apply explicit ACEs to every
+        // existing item instead of relying on icacls /T plus OI/CI propagation:
+        // the previous recursive form could leave certificate files with empty DACLs.
+        var descendants = Directory.GetFileSystemEntries(
+            directory, "*", SearchOption.AllDirectories);
 
-        // The service SID is also present when the service runs as LocalSystem.
-        // An explicit deny for that SID prevents the service process from bypassing
-        // this boundary through its SYSTEM group membership.
-        var denyServiceSid = RunProcess(
+        ProtectTrustPath(directory, serviceSid, isDirectory: true);
+        foreach (var path in descendants)
+            ProtectTrustPath(path, serviceSid, Directory.Exists(path));
+    }
+
+    private static void ProtectTrustPath(
+        string path, SecurityIdentifier serviceSid, bool isDirectory)
+    {
+        var inheritance = isDirectory ? "(OI)(CI)" : string.Empty;
+        var allow = RunProcess(
             "icacls.exe",
-            $"\"{directory}\" /deny *{serviceSid.Value}:(OI)(CI)F /T /C");
-        if (denyServiceSid.ExitCode != 0)
+            $"\"{path}\" /inheritance:r /grant:r *S-1-5-18:{inheritance}F *S-1-5-32-544:{inheritance}F /C");
+        if (allow.ExitCode != 0)
             throw new InvalidOperationException(
-                $"Не удалось запретить Service SID изменение защищённого каталога CA. Код icacls: {denyServiceSid.ExitCode}. {denyServiceSid.Output}");
+                $"Не удалось назначить SYSTEM и Administrators доступ к защищённому объекту «{path}». Код icacls: {allow.ExitCode}. {allow.Output}");
+
+        var deny = RunProcess(
+            "icacls.exe",
+            $"\"{path}\" /deny *{serviceSid.Value}:{inheritance}F /C");
+        if (deny.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Не удалось запретить Service SID изменение защищённого объекта «{path}». Код icacls: {deny.ExitCode}. {deny.Output}");
     }
 
     private static void AddPublicCertificateToMachineStore(
