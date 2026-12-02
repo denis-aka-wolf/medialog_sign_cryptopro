@@ -648,6 +648,7 @@ internal static class Program
         var path = Path.Combine(directory, "service-identity.txt");
         File.WriteAllText(path, account, new System.Text.UTF8Encoding(false));
     }
+
     private static void PreserveConfigurationForUninstall()
     {
         var installRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
@@ -1262,7 +1263,7 @@ internal static class Program
         // their parent instead of receiving individually protected DACLs.
         var protectRoot = RunProcess(
             "icacls.exe",
-            $"\\"{directory}\\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /deny *{serviceSid.Value}:(OI)(CI)F /C");
+            $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /deny *{serviceSid.Value}:(OI)(CI)F /C");
         if (protectRoot.ExitCode != 0)
             throw new InvalidOperationException(
                 $"Не удалось защитить каталог PKI «{directory}». Код icacls: {protectRoot.ExitCode}. {protectRoot.Output}");
@@ -1278,12 +1279,13 @@ internal static class Program
 
         foreach (var path in descendants)
         {
-            var reset = RunProcess("icacls.exe", $"\\"{path}\\" /reset /C");
+            var reset = RunProcess("icacls.exe", $"\"{path}\" /reset /C");
             if (reset.ExitCode != 0)
                 throw new InvalidOperationException(
                     $"Не удалось восстановить наследование ACL для «{path}». Код icacls: {reset.ExitCode}. {reset.Output}");
         }
     }
+
     private static void AddPublicCertificateToMachineStore(
         StoreName storeName, X509Certificate2 certificate, string managedFriendlyName)
     {
