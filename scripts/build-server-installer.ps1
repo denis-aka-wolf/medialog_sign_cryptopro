@@ -158,7 +158,8 @@ Write-Host "Server bundle: $BundleRoot"
 Write-Host "Server installer: $destination"
 Write-Host "SHA-256: $hash"
 
-# Advance the server patch version only after the installer has been produced and hashed.
+if (-not $DeferReleaseCommit) {
+    # Advance the server patch version only after the installer has been produced and hashed.
 $versionParts = $ProductVersion.Split('.')
 $nextServerVersion = "$($versionParts[0]).$($versionParts[1]).$([int]$versionParts[2] + 1)"
 $clientVersion = $versionLines[1].Substring(1)
@@ -166,6 +167,9 @@ $updatedVersionContent = "s$nextServerVersion`r`nc$clientVersion`r`n"
 [System.IO.File]::WriteAllText($VersionFile, $updatedVersionContent, (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "Next server version: $nextServerVersion"
 Write-Host "Client version unchanged: $clientVersion"
+} else {
+    Write-Host 'Server version bump deferred until the full release has completed successfully.' -ForegroundColor Yellow
+}
 
 if (-not $DeferReleaseCommit) {
     $record = [ordered]@{
