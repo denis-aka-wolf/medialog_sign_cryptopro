@@ -325,6 +325,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       throw const FormatException('Сначала укажите корректный HTTPS-адрес сервера.');
     }
 
+    final trustKey = address.toString();
+    if (_trustedServerAddress == trustKey) return;
+
     try {
       final fingerprint = await ServerTrustManager.installServerTrust(
         address,
@@ -370,6 +373,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       );
       _http.close(force: true);
       _http = _createHttpClient();
+      _trustedServerAddress = trustKey;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Доверие к Medialog Root CA установлено. SHA-256: $fingerprint.')),
