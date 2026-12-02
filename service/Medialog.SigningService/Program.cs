@@ -315,7 +315,12 @@ app.MapGet("/api/v1/pki/root", () => Results.Ok(new
     sha256Fingerprint = Convert.ToHexString(
         SHA256.HashData(pkiResult.RootCaCertificate.RawData)),
     notAfterUtc = pkiResult.RootCaCertificate.NotAfter.ToUniversalTime(),
-    trustNote = "The certificate is public, but receiving it over this connection does not establish trust. Verify sha256Fingerprint through an independent trusted channel before adding it to a trust store."
+    issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+    issuingCaSubject = pkiResult.IssuingCaCertificate.Subject,
+    issuingCaSha256Fingerprint = Convert.ToHexString(
+        SHA256.HashData(pkiResult.IssuingCaCertificate.RawData)),
+    issuingCaNotAfterUtc = pkiResult.IssuingCaCertificate.NotAfter.ToUniversalTime(),
+    trustNote = "The certificates are public, but receiving them over this connection does not establish trust. Verify sha256Fingerprint through an independent trusted channel before adding the Root CA to a trust store."
 })).AllowAnonymous();
 
 app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
