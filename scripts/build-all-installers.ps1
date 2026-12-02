@@ -16,7 +16,8 @@ $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [s
 if ($versionLines.Count -ne 2) { throw 'Version file must contain exactly two lines: s<major.minor.patch> and c<major.minor.patch>.' }
 if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
 $ReleaseVersion = $Matches['version']
-if ($versionLines[1] -notmatch '^c(?<version>\d+\.\d+\.\d+)
+if ($versionLines[1] -notmatch '^c(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid client version line in version file.' }
+$ClientVersion = $Matches['version']
 if (-not [string]::IsNullOrWhiteSpace($ProductVersion) -and $ProductVersion -ne $ReleaseVersion) { throw "ProductVersion '$ProductVersion' does not match server version '$ReleaseVersion' in version file." }
 $ProductVersion = $ReleaseVersion
 
@@ -42,7 +43,8 @@ Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',
 
 $serverInstallerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
 $server = Join-Path $OutputRoot "Server\$serverInstallerFileName"
-$client = Join-Path $OutputRoot 'Client\Medialog-Client-Setup.exe'
+$clientInstallerFileName = "Medialog-Client-Setup-$ClientVersion.exe"
+$client = Join-Path $OutputRoot "Client\$clientInstallerFileName"
 foreach ($path in @($server,$client)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" } }
 
 $manifest = [ordered]@{
@@ -52,6 +54,8 @@ $manifest = [ordered]@{
     architecture = $Runtime
     configuration = $Configuration
     productVersion = $ProductVersion
+    serverVersion = $ProductVersion
+    clientVersion = $ClientVersion
     serverVersion = $ProductVersion
     clientVersion = $ClientVersion
     createdAtUtc = [DateTime]::UtcNow.ToString('O')
@@ -134,7 +138,7 @@ $manifest = [ordered]@{
     }
     client = [ordered]@{
         deploymentBundle = 'artifacts/local/client'
-        installer = 'Client/Medialog-Client-Setup.exe'
+        installer = "Client/$clientInstallerFileName"
         sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
     }
     note = "The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer preflights the single Native Bridge against the target machine's CryptoPro CSP and CAdES Runtime before changing the existing service."
