@@ -601,12 +601,6 @@ internal static class Program
         }
     }
 
-    private static bool IsLegacyServiceInstalled()
-    {
-        var query = RunProcess("sc.exe", $"query {LegacyServiceName}");
-        return query.ExitCode == 0;
-    }
-
     private static string? ReadRetainedServiceAccount()
     {
         var path = Path.Combine(DataRoot, "trust", "service-identity.txt");
