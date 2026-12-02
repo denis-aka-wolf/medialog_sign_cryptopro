@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
-    [string]$RuntimeIdentifier = 'win-x64'
+    [string]$RuntimeIdentifier = 'win-x64',
+    [string]$ProductVersion = '1.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -79,7 +80,9 @@ try {
         '--runtime', $RuntimeIdentifier,
         '--self-contained', 'true',
         '--output', $StagingRoot,
-        '-p:UseAppHost=true'
+        '-p:UseAppHost=true',
+        "-p:Version=$ProductVersion",
+        "-p:Version=$ProductVersion"
     )
 
     Write-Host '[2/4] Publishing AdminBootstrap...' -ForegroundColor Cyan
