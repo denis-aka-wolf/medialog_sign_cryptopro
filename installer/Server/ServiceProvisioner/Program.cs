@@ -510,13 +510,22 @@ internal static class Program
 
     private static void ExportSettings(string installRoot, string outputPath)
     {
-        var configPath = Path.Combine(Path.GetFullPath(installRoot), "appsettings.json");
-        if (!File.Exists(configPath))
-        {
-            var retainedConfig = Path.Combine(DataRoot, "configuration", "appsettings.json");
-            if (File.Exists(retainedConfig)) configPath = retainedConfig;
-            else return;
-        }
+        var installedConfig = Path.Combine(Path.GetFullPath(installRoot), "appsettings.json");
+        var retainedConfig = Path.Combine(DataRoot, "configuration", "appsettings.json");
+
+        // A fresh Server Setup already has the packaged appsettings.json in {app}.
+        // Its localhost value is only a development default, not an existing user
+        // choice. Import installed settings only when the Windows service exists.
+        // After a normal uninstall the service is gone, but the retained ProgramData
+        // configuration is still authoritative and must be reused on reinstall.
+        string? configPath = null;
+        if (GetServiceAccount() is not null && File.Exists(installedConfig))
+            configPath = installedConfig;
+        else if (File.Exists(retainedConfig))
+            configPath = retainedConfig;
+
+        if (configPath is null)
+            return;
 
         var config = JsonNode.Parse(File.ReadAllText(configPath))?.AsObject()
             ?? throw new InvalidDataException("Не удалось прочитать текущую конфигурацию сервера.");
