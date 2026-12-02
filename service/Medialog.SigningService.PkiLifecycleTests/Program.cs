@@ -251,6 +251,8 @@ internal sealed class TestCertificateIssuer(bool throwOnIssue = false) : IServer
 {
     public int CallCount { get; private set; }
 
+    public bool RequiresServerCertificateRefresh(X509Certificate2 certificate) => false;
+
     public X509Certificate2 IssueReplacementServerCertificate(
         X509Certificate2 issuingCa, X509Certificate2 rootCa)
     {
