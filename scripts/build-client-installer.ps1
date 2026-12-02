@@ -167,6 +167,9 @@ if (-not $DeferReleaseCommit) {
         if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
         if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
     }
+    # The release commit used a temporary index; refresh the user's normal index to the new HEAD.
+    & git -C $RepositoryRoot reset --mixed HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to refresh Git index after release commit.' }
     Write-Host "Client build history entries: $($builds.Count)"
 }
 ) { throw 'Invalid server version line in version file.' }
