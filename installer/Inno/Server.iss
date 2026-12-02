@@ -171,7 +171,7 @@ begin
   RetainedServiceAccount := GetIniString('Installation', 'RetainedServiceAccount', '', InstallationInfoPath);
   if RetainedServiceAccount <> '' then
   begin
-    if CompareText(RetainedServiceAccount, 'LocalSystem') = 0 then
+    if Lowercase(RetainedServiceAccount) = 'localsystem' then
       AccountPage.SelectedValueIndex := 1
     else if CompareText(RetainedServiceAccount, 'NT SERVICE\MedialogSign') = 0 then
       AccountPage.SelectedValueIndex := 0
