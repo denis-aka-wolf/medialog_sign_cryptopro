@@ -88,18 +88,43 @@ class ServerTrustManager {
           hashResult.exitCode,
         );
       }
-      final hashLines = hashResult.stdout
-          .toString()
-          .split(RegExp(r'\r?\n'))
-          .map((line) => line.trim())
-          .where((line) => RegExp(r'^(?:[0-9a-fA-F]{2}\s*){1,16}$').hasMatch(line));
-      final actualFingerprint = hashLines
-          .join()
-          .replaceAll(RegExp(r'\s'), '')
-          .toUpperCase();
-      if (actualFingerprint != expectedFingerprint) {
-        throw const FormatException(
-          'SHA-256 отпечаток загруженного Root CA не совпадает с отпечатком, указанным сервером.',
+      final actualFingerprint = _extractHash(hashResult.stdout.toString());
+      if (actualFingerprint.isEmpty) {
+        throw FormatException(
+          'Не удалось вычислить SHA-256 Root CA.\n\n'
+          '${await _buildCertificateDiagnostics(
+            rootPath: rootPath,
+            issuingPath: issuingPath,
+            expectedSha256: expectedFingerprint,
+            expectedSha1: rootThumbprint,
+          )}',
+        );
+      }
+
+      final sha1Result = await Process.run(
+        'certutil.exe',
+        ['-hashfile', rootPath, 'SHA1'],
+        runInShell: false,
+      );
+      final actualThumbprint = sha1Result.exitCode == 0
+          ? _extractHash(sha1Result.stdout.toString())
+          : '';
+
+      if (actualFingerprint != expectedFingerprint ||
+          actualThumbprint != rootThumbprint) {
+        throw FormatException(
+          'Отпечатки Root CA не совпадают. Сертификат НЕ будет добавлен '
+          'в доверенные.\n'
+          'SHA-256 сервера: $expectedFingerprint\n'
+          'SHA-256 клиента: ${actualFingerprint.isEmpty ? "не вычислен" : actualFingerprint}\n'
+          'SHA-1 сервера: $rootThumbprint\n'
+          'SHA-1 клиента: ${actualThumbprint.isEmpty ? "не вычислен" : actualThumbprint}\n\n'
+          '${await _buildCertificateDiagnostics(
+            rootPath: rootPath,
+            issuingPath: issuingPath,
+            expectedSha256: expectedFingerprint,
+            expectedSha1: rootThumbprint,
+          )}',
         );
       }
 
@@ -153,6 +178,73 @@ class ServerTrustManager {
         await temporaryDirectory.delete(recursive: true);
       }
     }
+  }
+
+  static String _extractHash(String output) {
+    final lines = output
+        .split(RegExp(r'\\r?\\n'))
+        .map((line) => line.trim())
+        .where((line) =>
+            RegExp(r'^(?:[0-9a-fA-F]{2}\\s*){1,32}
+).hasMatch(line));
+    return lines.join().replaceAll(RegExp(r'\\s'), '').toUpperCase();
+  }
+
+  static Future<String> _buildCertificateDiagnostics({
+    required String rootPath,
+    required String issuingPath,
+    required String expectedSha256,
+    required String expectedSha1,
+  }) async {
+    Future<String> describe(String title, String path) async {
+      final dump = await Process.run(
+        'certutil.exe',
+        ['-dump', path],
+        runInShell: false,
+      );
+      final sha1 = await Process.run(
+        'certutil.exe',
+        ['-hashfile', path, 'SHA1'],
+        runInShell: false,
+      );
+      final sha256 = await Process.run(
+        'certutil.exe',
+        ['-hashfile', path, 'SHA256'],
+        runInShell: false,
+      );
+      return [
+        '===== $title =====',
+        'FILE: $path',
+        'SHA-1: ${sha1.exitCode == 0 ? _extractHash(sha1.stdout.toString()) : "ERROR: ${sha1.stderr}"}',
+        'SHA-256: ${sha256.exitCode == 0 ? _extractHash(sha256.stdout.toString()) : "ERROR: ${sha256.stderr}"}',
+        'CERTIFICATE DETAILS (certutil -dump):',
+        dump.stdout.toString(),
+        if (dump.stderr.toString().trim().isNotEmpty)
+          'DUMP STDERR: ${dump.stderr}',
+      ].join('\\n');
+    }
+
+    final installed = await Process.run(
+      'certutil.exe',
+      ['-user', '-store', 'Root', expectedSha1],
+      runInShell: false,
+    );
+
+    return [
+      'EXPECTED SERVER FINGERPRINTS',
+      'SHA-1: $expectedSha1',
+      'SHA-256: $expectedSha256',
+      '',
+      await describe('ROOT CA RECEIVED FROM SERVER', rootPath),
+      '',
+      await describe('ISSUING CA RECEIVED FROM SERVER', issuingPath),
+      '',
+      '===== ROOT CA IN CURRENT USER TRUST STORE =====',
+      'certutil exit code: ${installed.exitCode}',
+      installed.stdout.toString(),
+      if (installed.stderr.toString().trim().isNotEmpty)
+        'STORE STDERR: ${installed.stderr}',
+    ].join('\\n');
   }
 
   static String _normalize(String value) =>
