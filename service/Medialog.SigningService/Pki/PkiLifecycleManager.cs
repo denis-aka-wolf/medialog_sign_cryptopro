@@ -58,11 +58,13 @@ public sealed class PkiLifecycleManager : BackgroundService
         {
             var current = CurrentServerCertificate;
             var now = DateTimeOffset.UtcNow;
-            if (!force && current.NotAfter.ToUniversalTime() - now.UtcDateTime >
-                TimeSpan.FromDays(_options.Lifecycle.RenewalLeadTimeDays))
+            var sanRefreshRequired = _certificateIssuer.RequiresServerCertificateRefresh(current);
+            if (!force && !sanRefreshRequired &&
+                current.NotAfter.ToUniversalTime() - now.UtcDateTime >
+                    TimeSpan.FromDays(_options.Lifecycle.RenewalLeadTimeDays))
                 return new PkiRotationResult(false, "NOT_DUE",
                     current.Thumbprint ?? string.Empty, current.NotAfter.ToUniversalTime(),
-                    "The active Server TLS certificate is not yet inside the renewal window.");
+                    "The active Server TLS certificate is not yet inside the renewal window and its SAN set is current.");
 
             var next = _certificateIssuer.IssueReplacementServerCertificate(
                 _initial.IssuingCaCertificate, _initial.RootCaCertificate);
@@ -77,7 +79,9 @@ public sealed class PkiLifecycleManager : BackgroundService
                 Guid.NewGuid().ToString("N"), "ServerTls",
                 current.Thumbprint ?? string.Empty, next.Thumbprint ?? string.Empty,
                 now, next.NotAfter.ToUniversalTime(), actor, "Activated",
-                "Same Issuing CA; existing non-exportable server key retained.");
+                sanRefreshRequired
+                    ? "Network interface or DNS SAN set changed; same Issuing CA and non-exportable server key retained."
+                    : "Same Issuing CA; existing non-exportable server key retained.");
             lock (_historyLock) _history.Insert(0, entry);
             _lastError = null;
             try { await SaveStateAsync(cancellationToken); }
