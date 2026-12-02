@@ -1392,7 +1392,11 @@ internal static class Program
         if (result.ExitCode != 0 && !result.Output.Contains("1062", StringComparison.OrdinalIgnoreCase))
         {
             var query = RunProcess("sc.exe", $"query {serviceName}");
-            if (query.ExitCode == 0 && query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
+            if (query.ExitCode == 0 && query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase))
+            {
+                WaitForServiceProcessExit(serviceName);
+                return;
+            }
             if (query.ExitCode != 0) return;
             throw new InvalidOperationException($"Не удалось остановить службу {serviceName} перед обслуживанием.");
         }
@@ -1435,7 +1439,6 @@ internal static class Program
         {
             // The process has already exited.
         }
-    }
     }
 
     private static void RemoveService()
