@@ -461,7 +461,12 @@ begin
     if not Exec(HelperPath, '--stop', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       Result := 'Не удалось запустить помощник остановки службы.'
     else if ResultCode <> 0 then
-      Result := 'Не удалось корректно остановить существующую службу. Обновление отменено, данные не затронуты.';
+      Result := 'Не удалось корректно остановить существующую службу. Обслуживание отменено, данные не затронуты.';
+    if (Result = '') and ExistingInstallation and (SelectedReinstallMode = 0) then
+    begin
+      if not DelTree(ExpandConstant('{app}'), True, True, True) then
+        Result := 'Не удалось полностью очистить каталог предыдущей установки. Переустановка отменена, чтобы не смешивать файлы разных версий.';
+    end;
   end
   else
   begin
@@ -574,7 +579,10 @@ begin
       'advfirewall firewall delete rule name="Medialog Signing Service HTTPS"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
-      DelTree(ExpandConstant('{commonappdata}\Medialog\SigningService'), True, True, True);
+    begin
+      MsgBox('Помощник установки не найден. Удаление данных отменено, поскольку невозможно безопасно сохранить сертификаты и закрытые ключи Medialog.', mbCriticalError, MB_OK);
+      Result := False;
+    end;
   end;
 end;
 
