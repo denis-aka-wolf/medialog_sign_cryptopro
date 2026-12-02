@@ -123,7 +123,7 @@ Write-Host "SHA-256: $hash"
 
 if (-not $DeferReleaseCommit) {
     $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)
+    if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
     $serverVersion = $Matches['version']
     $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
     $record = [ordered]@{
