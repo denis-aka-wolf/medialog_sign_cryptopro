@@ -156,7 +156,7 @@ if (-not $DeferReleaseCommit) {
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branchName)) {
         throw 'Cannot determine the current branch for pushing the client release.'
     }
-    & git -C $RepositoryRoot push
+    & git -C $RepositoryRoot push origin "HEAD:refs/heads/$branchName"
     if ($LASTEXITCODE -ne 0) { throw "Client release was committed locally, but git push failed for branch '$branchName'." }
     Write-Host "Client release commit pushed to origin/$branchName." -ForegroundColor Green
 }
