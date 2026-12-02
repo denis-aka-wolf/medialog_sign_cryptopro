@@ -241,7 +241,8 @@ internal static class Program
         // On upgrades, preserve the identity already configured on the service.
         // On a fresh install, use the account selected in the installer wizard.
         var existingAccount = GetServiceAccount();
-        var targetAccount = existingAccount ?? (accountMode switch
+        var retainedAccount = existingAccount ?? ReadRetainedServiceAccount();
+        var targetAccount = retainedAccount ?? (accountMode switch
         {
             "virtual" => ServiceAccount,
             "system" => "LocalSystem",
@@ -249,9 +250,10 @@ internal static class Program
             "user" => throw new InvalidOperationException("Для пользовательской учётной записи не задано имя."),
             _ => throw new InvalidOperationException("Неизвестный тип учётной записи службы.")
         });
-        if (existingAccount is null && accountMode == "user")
+        var targetIsUser = ClassifyServiceAccount(targetAccount) == "Обычная пользовательская учётная запись";
+        if (existingAccount is null && targetIsUser)
             GrantServiceLogonRight(ResolveSid(targetAccount));
-        var servicePassword = existingAccount is null && accountMode == "user"
+        var servicePassword = existingAccount is null && targetIsUser
             ? PromptForServicePassword(targetAccount)
             : null;
         try
@@ -265,7 +267,8 @@ internal static class Program
             servicePassword?.Dispose();
             throw;
         }
-        var actualServiceAccount = GetServiceAccount() ?? ServiceAccount;
+        var actualServiceAccount = GetServiceAccount() ?? targetAccount;
+        PersistServiceIdentity(actualServiceAccount);
         var sidType = RunProcess("sc.exe", $"sidtype {ServiceName} unrestricted");
         if (sidType.ExitCode != 0)
             throw new InvalidOperationException($"Не удалось включить Service SID для {ServiceName}. Код sc.exe: {sidType.ExitCode}. {sidType.Output}");
@@ -526,7 +529,9 @@ internal static class Program
         if (!Version.TryParse(packageVersionText, out var packageVersion))
             throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
 
-        var installed = GetServiceAccount() is not null;
+        var installedAccount = GetServiceAccount();
+        var installed = installedAccount is not null;
+        var retainedAccount = installedAccount ?? ReadRetainedServiceAccount();
         var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
         string installedVersionText = "";
         Version? installedVersion = null;
@@ -545,7 +550,8 @@ internal static class Program
             $"Installed={(installed ? "1" : "0")}",
             $"InstalledVersion={installedVersionText}",
             $"PackageVersion={packageVersion}",
-            $"CanUpgrade={(canUpgrade ? "1" : "0")}"
+            $"CanUpgrade={(canUpgrade ? "1" : "0")}",
+            $"RetainedServiceAccount={retainedAccount ?? ""}"
         }, new System.Text.UTF8Encoding(false));
     }
 
@@ -596,6 +602,22 @@ internal static class Program
             if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
             else File.Delete(entry);
         }
+    }
+
+    private static string? ReadRetainedServiceAccount()
+    {
+        var path = Path.Combine(DataRoot, "pki", "service-identity.txt");
+        if (!File.Exists(path)) return null;
+        var account = File.ReadAllText(path).Trim();
+        return string.IsNullOrWhiteSpace(account) ? null : account;
+    }
+
+    private static void PersistServiceIdentity(string account)
+    {
+        var directory = Path.Combine(DataRoot, "pki");
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "service-identity.txt");
+        File.WriteAllText(path, account, new System.Text.UTF8Encoding(false));
     }
 
     private static void PreserveConfigurationForUninstall()
