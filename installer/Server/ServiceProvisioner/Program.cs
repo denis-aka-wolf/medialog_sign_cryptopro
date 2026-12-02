@@ -6,6 +6,8 @@ using System.Security.Cryptography;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.NetworkInformation;
+using System.Net.Security;
+using System.Security.Cryptography.X509Certificates;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text.Json;
@@ -896,9 +898,38 @@ internal static class Program
         var host = bind.Equals(IPAddress.Any) ? "127.0.0.1" :
             bind.Equals(IPAddress.IPv6Any) ? "::1" : bind.ToString();
         var authority = bind.AddressFamily == AddressFamily.InterNetworkV6 ? $"[{host}]" : host;
+        var rootCertificatePath = Path.Combine(DataRoot, "pki", "root-ca.cer");
+        if (!File.Exists(rootCertificatePath))
+            throw new InvalidOperationException(
+                $"Публичный сертификат Medialog Root CA не создан: {rootCertificatePath}");
+
+        using var rootCertificate = new X509Certificate2(rootCertificatePath);
         using var handler = new HttpClientHandler
         {
-            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+            ServerCertificateCustomValidationCallback = (request, certificate, platformChain, sslErrors) =>
+            {
+                if (certificate is null ||
+                    (sslErrors & (SslPolicyErrors.RemoteCertificateNameMismatch |
+                                  SslPolicyErrors.RemoteCertificateNotAvailable)) != 0)
+                    return false;
+
+                using var leaf = new X509Certificate2(certificate);
+                using var customChain = new X509Chain();
+                customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                customChain.ChainPolicy.CustomTrustStore.Add(rootCertificate);
+                customChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                customChain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+                customChain.ChainPolicy.DisableCertificateDownloads = true;
+                customChain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+
+                if (platformChain is not null)
+                {
+                    for (var index = 1; index < platformChain.ChainElements.Count; index++)
+                        customChain.ChainPolicy.ExtraStore.Add(platformChain.ChainElements[index].Certificate);
+                }
+
+                return customChain.Build(leaf);
+            }
         };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
         var endpoint = $"https://{authority}:{port}/api/v1/health";
