@@ -72,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-insta
 - Configuration: Release по умолчанию.
 - Runtime: win-x64, единственная поддерживаемая сейчас архитектура.
 - OutputRoot: каталог итоговых установщиков; по умолчанию artifacts/local/installers.
-- ProductVersion: версия релиза; по умолчанию 1.0.0. Она записывается в Signing Service и Inno Setup и используется для строгой проверки обновления.
+- ProductVersion: версия релиза; по умолчанию 1.0.1. Она записывается в Signing Service и Inno Setup и используется для строгой проверки обновления.
 
 Сценарий вызывает build-server.ps1, проверяет серверный bundle, копирует его во временный staging, добавляет CAdES Runtime MSI, публикует self-contained .NET 10 ServiceProvisioner, генерирует ресурсы мастера и компилирует installer/Inno/Server.iss. Исходная папка развёртывания сервера не изменяется.
 
