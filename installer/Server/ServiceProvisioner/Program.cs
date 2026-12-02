@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Net;
+using System.Security.Cryptography;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.NetworkInformation;
@@ -331,9 +332,25 @@ internal static class Program
                 lines.Add($"https://{address}:{port}");
 
         lines.Add("");
-        lines.Add("ВАЖНО: основной адрес выше использует имя, заданное в настройках сервера и включённое в TLS-сертификат при его выпуске.");
-        lines.Add("Для остальных имён и IP сертификат может не содержать соответствующую запись SAN. При проверке TLS клиент может сообщить о несовпадении имени.");
-        lines.Add("Для подключения с другого компьютера также требуется доступность TCP-порта в сети и правилах Windows Firewall.");
+        var rootCertificatePath = Path.Combine(DataRoot, "pki", "root-ca.cer");
+        if (File.Exists(rootCertificatePath))
+        {
+            var rootCertificateBytes = File.ReadAllBytes(rootCertificatePath);
+            var rootFingerprint = Convert.ToHexString(SHA256.HashData(rootCertificateBytes));
+            lines.Add("MEDIALOG ROOT CA (публичный сертификат):");
+            lines.Add(rootCertificatePath);
+            lines.Add($"SHA-256: {rootFingerprint}");
+            lines.Add("Перед передачей клиенту сверяйте SHA-256 по независимому доверенному каналу.");
+        }
+        else
+        {
+            lines.Add("ПРЕДУПРЕЖДЕНИЕ: публичный сертификат Medialog Root CA не найден в ProgramData.");
+        }
+
+        lines.Add("");
+        lines.Add("TLS SAN: основной DNS/IP, имя компьютера, доступное FQDN-имя и активные IPv4-адреса сетевых интерфейсов включаются в серверный сертификат.");
+        lines.Add("При изменении сетевых адресов служба обновляет SAN сертификата автоматически. Новые TLS-соединения используют актуальный сертификат.");
+        lines.Add("Для подключения с другого компьютера также требуется доступность TCP-порта и разрешающее правило Windows Firewall.");
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
         File.WriteAllLines(outputPath, lines, new System.Text.UTF8Encoding(true));
     }
