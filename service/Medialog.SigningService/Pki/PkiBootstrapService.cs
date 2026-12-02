@@ -41,6 +41,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             store, _options.RootCaSubject, RootKeyName,
             isCertificateAuthority: true, issuer: null, rootCertificate: null,
             validity: TimeSpan.FromDays(_options.RootCaValidityDays), dnsNames: []);
+        PersistPublicRootCertificate(root.Certificate);
 
         var issuing = GetOrCreateCertificate(
             store, _options.IssuingCaSubject, IssuingKeyName,
@@ -125,6 +126,19 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         ArgumentNullException.ThrowIfNull(certificate);
         RefreshServerDnsNames();
         return !HasExpectedSubjectAlternativeNames(certificate, _options.ServerDnsNames);
+    }
+
+    private static void PersistPublicRootCertificate(X509Certificate2 rootCertificate)
+    {
+        var directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "Medialog", "SigningService", "pki");
+        Directory.CreateDirectory(directory);
+
+        var path = Path.Combine(directory, "root-ca.cer");
+        var temporaryPath = path + ".tmp";
+        File.WriteAllBytes(temporaryPath, rootCertificate.Export(X509ContentType.Cert));
+        File.Move(temporaryPath, path, overwrite: true);
     }
 
     private void RefreshServerDnsNames()
