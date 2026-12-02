@@ -347,6 +347,10 @@ internal static class Program
             lines.Add(rootCertificatePath);
             lines.Add($"SHA-256: {rootFingerprint}");
             lines.Add("Перед передачей клиенту сверяйте SHA-256 по независимому доверенному каналу.");
+            lines.Add("СИСТЕМНЫЕ ХРАНИЛИЩА СЕРВЕРА:");
+            lines.Add("Medialog Root CA: LocalMachine\\Root");
+            lines.Add("Medialog Issuing CA: LocalMachine\\CA");
+            lines.Add("Приватные ключи CA и TLS-сертификат остаются в CurrentUser\\MY учётной записи службы.");
         }
         else
         {
@@ -1058,14 +1062,12 @@ internal static class Program
     private static void ProtectTrustDirectory(string directory)
     {
         // ApplyAcl(DataRoot, serviceSid, ..., /T) also touches existing descendants
-        // during upgrades. Remove that explicit service-SID grant before restricting
-        // inheritance; otherwise /inheritance:r alone would not remove it.
-        var serviceSid = ResolveSid(ServiceAccount);
-        var removeServiceGrant = RunProcess(
-            "icacls.exe", $"\"{directory}\" /remove:g *{serviceSid.Value} /T /C");
-        if (removeServiceGrant.ExitCode != 0)
+        // during upgrades. Reset descendant ACLs first, then disable inheritance and
+        // grant access only to SYSTEM and local Administrators.
+        var reset = RunProcess("icacls.exe", $"\"{directory}\" /reset /T /C");
+        if (reset.ExitCode != 0)
             throw new InvalidOperationException(
-                $"Не удалось удалить права изменения каталога для Service SID. Код icacls: {removeServiceGrant.ExitCode}. {removeServiceGrant.Output}");
+                $"Не удалось сбросить ACL защищённого каталога CA-сертификатов. Код icacls: {reset.ExitCode}. {reset.Output}");
 
         var result = RunProcess(
             "icacls.exe",
