@@ -127,7 +127,30 @@ Invoke-Checked -FilePath $iscc -Arguments @("/DServerPayloadDir=$PayloadRoot","/
 
 $installerFileName = "medialog_sign_cryptopro_server_$ProductVersion.exe"
 $destination = Join-Path $InstallerRoot $installerFileName
-if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "Server installer was not produced: $destination" }
+
+# Inno Setup versions or an older local .iss may still emit the EXE under staging.
+# Always enforce the public output contract by placing the installer in InstallerRoot.
+if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+    $fallbackCandidates = @(
+        (Join-Path $StagingRoot "Installers\Server\$installerFileName"),
+        (Join-Path $StagingRoot "server\Installers\Server\$installerFileName")
+    ) | Select-Object -Unique
+
+    $stagedInstaller = $fallbackCandidates |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |
+        Select-Object -First 1
+
+    if ([string]::IsNullOrWhiteSpace($stagedInstaller)) {
+        throw "Server installer was compiled but was not found in the final output directory or known staging locations. Expected: $destination"
+    }
+
+    New-Item -ItemType Directory -Path $InstallerRoot -Force | Out-Null
+    Copy-Item -LiteralPath $stagedInstaller -Destination $destination -Force
+}
+
+if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
+    throw "Server installer is missing from the required output directory after compilation: $destination"
+}
 $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
 
 Write-Host '[5/5] Server installer ready.' -ForegroundColor Green
