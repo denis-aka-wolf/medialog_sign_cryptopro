@@ -10,7 +10,7 @@ Installer 2.0 использует Inno Setup. Сборка состоит из 
 | artifacts/local/client/ | Полная папка развёртывания Flutter-клиента |
 | artifacts/local/installers/Server/Medialog-Server-Setup.exe | Установщик серверной службы |
 | artifacts/local/installers/Client/Medialog-Client-Setup.exe | Установщик клиента |
-| artifacts/local/installers/release-manifest.json | Манифест общего релиза с параметрами и SHA-256 |
+| release-manifest.json в корне репозитория | Накопительная история всех серверных, клиентских и полных сборок с параметрами и SHA-256 |
 
 Сборка выполняется локально на Windows x64. Инструкции не требуют запуска GitHub Actions.
 
@@ -90,7 +90,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-client-insta
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
 ~~~
 
-Оркестратор вызывает серверный и клиентский сценарии последовательно, проверяет оба EXE и создаёт release-manifest.json.
+Оркестратор вызывает серверный и клиентский сценарии последовательно, проверяет оба EXE и добавляет одну запись типа `full` в корневой `release-manifest.json`.
 
 Параметры:
 
@@ -196,7 +196,7 @@ artifacts/local/
     release-manifest.json          # только при общей сборке
 ~~~
 
-artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы.
+artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы. Корневой `release-manifest.json` содержит только метаданные и SHA-256, без EXE и deployment bundle.
 
 ## 6. Проверка результата
 
@@ -225,6 +225,20 @@ Get-Content '.\artifacts\local\installers\release-manifest.json'
 | Файлы заняты при замене bundle | Закрыть приложение/службу, проверить блокировку файла и повторить сборку |
 
 Сценарии прекращают работу при ненулевом коде дочерней команды. Успешный запуск PowerShell без проверки результата не является подтверждением сборки.
+
+
+## 9. История сборок, коммит и отправка в Git
+
+Каждая успешная самостоятельная сборка добавляет одну запись в корневой `release-manifest.json`:
+- `buildType: server` — серверный установщик;
+- `buildType: client` — клиентский установщик;
+- `buildType: full` — оба установщика в рамках одного полного релиза.
+
+Манифест дополняется, а не перезаписывается. Если корневого файла ещё нет, общий helper сначала переносит историю из прежнего локального файла `artifacts/local/installers/release-manifest.json`, если он существует. Затем запись добавляется в корневой файл атомарной заменой.
+
+После успешной отдельной серверной сборки коммитятся обновлённый `version` и манифест. После клиентской сборки коммитится манифест. Полная сборка коммитит оба файла одним коммитом. После коммита скрипт автоматически выполняет `git push` в upstream текущей ветки. При ошибке push скрипт сообщает, что коммит уже создан локально, но не отправлен.
+
+Перед началом сборки сценарии проверяют чистоту рабочего дерева и выполняют `git pull --ff-only`. Поэтому перед запуском необходимо синхронизировать локальную ветку с upstream. EXE, deployment bundles и staging остаются в игнорируемом `artifacts/local/` и в Git не отправляются.
 
 ## 8. Границы проверки
 
