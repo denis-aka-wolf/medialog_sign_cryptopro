@@ -101,6 +101,19 @@ class ServerTrustManager {
         );
       }
 
+      final existingTrust = await Process.run(
+        'certutil.exe',
+        ['-user', '-store', 'Root', _normalize(payload['thumbprint'] as String? ?? '')],
+        runInShell: false,
+      );
+      final rootAlreadyTrusted = existingTrust.exitCode == 0 &&
+          existingTrust.stdout.toString().toUpperCase().contains(
+                _normalize(payload['thumbprint'] as String? ?? ''),
+              );
+      if (rootAlreadyTrusted) {
+        return expectedFingerprint;
+      }
+
       if (!await confirmFingerprint(expectedFingerprint)) {
         throw const FormatException(
           'Доверие не установлено: SHA-256 отпечаток не был подтверждён.',
