@@ -185,7 +185,7 @@ internal static class Program
         {
             var key = args[i].TrimStart('-', '/');
             if (key.Length == 0) continue;
-            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "connection-info" or "install" or "preflight" or "inspect-installation" or "validate-upgrade")
+            if (key is "stop" or "uninstall" or "full-cleanup" or "diagnostics" or "export-settings" or "connection-info" or "install" or "preflight" or "inspect-installation" or "validate-upgrade" or "full-reinstall")
                 result[key] = "true";
             else if (i + 1 < args.Length)
                 result[key] = args[++i];
