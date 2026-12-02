@@ -322,13 +322,12 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   Future<void> _establishServerTrust() async {
     final address = Uri.tryParse(_server.text.trim());
     if (address == null || address.scheme != 'https' || address.host.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Сначала укажите корректный HTTPS-адрес сервера.')),
-      );
-      return;
+      throw const FormatException('Сначала укажите корректный HTTPS-адрес сервера.');
     }
 
-    final trustKey = address.toString().replaceFirst(RegExp(r'/+        address,
+    try {
+      final fingerprint = await ServerTrustManager.installServerTrust(
+        address,
         confirmFingerprint: (actualFingerprint) async {
           final accepted = await showDialog<bool>(
             context: context,
@@ -340,7 +339,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Сервер предъявил неизвестный Medialog Root CA. Разрешение добавит этот корневой сертификат в доверенные сертификаты текущего пользователя Windows. Первое подключение может быть перехвачено. Для защиты от подмены сверьте отпечаток с сервером по независимому каналу.',
+                    'Сервер предъявил неизвестный Medialog Root CA. Разрешение добавит этот корневой сертификат в доверенные сертификаты текущего пользователя Windows. Первое подключение может быть перехвачено. Для защиты от подмены сверьте отпечаток по независимому каналу.',
                   ),
                   const SizedBox(height: 12),
                   const Text('SHA-256 Root CA'),
@@ -369,17 +368,11 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
           return accepted == true;
         },
       );
-
       _http.close(force: true);
       _http = _createHttpClient();
-      _trustedServerAddress = trustKey;
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Доверие к Medialog Root CA установлено. SHA-256: $fingerprint.',
-            ),
-          ),
+          SnackBar(content: Text('Доверие к Medialog Root CA установлено. SHA-256: $fingerprint.')),
         );
       }
     } catch (error) {
@@ -391,7 +384,6 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       rethrow;
     }
   }
-
   TextEditingController _field(int i, String name) => _fields['$i:$name']!;
   @override
   void dispose() {
