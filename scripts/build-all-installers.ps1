@@ -108,9 +108,9 @@ Write-Host "Client installer: $client"
 Write-Host "Manifest: $($manifestResult.Path)"
 Write-Host "Build history entries: $($manifestResult.BuildCount)"
 
-# Commit only release metadata and the updated version file. Installer binaries
-# and deployment bundles remain local under the ignored artifacts/ directory.
-Invoke-GitChecked -Arguments @('add','--force','--','version','release-manifest.json')
+# Commit only the updated version file. The cumulative release manifest, installer
+# binaries and deployment bundles remain local under the ignored artifacts/ directory.
+Invoke-GitChecked -Arguments @('add','--force','--','version')
 Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
 Invoke-GitChecked -Arguments @('push')
 Write-Host "Full release commit pushed to origin/$($branchName.Trim())." -ForegroundColor Green
