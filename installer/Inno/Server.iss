@@ -173,7 +173,7 @@ begin
   begin
     if Lowercase(RetainedServiceAccount) = 'localsystem' then
       AccountPage.SelectedValueIndex := 1
-    else if CompareText(RetainedServiceAccount, 'NT SERVICE\MedialogSign') = 0 then
+    else if Lowercase(RetainedServiceAccount) = 'nt service\medialogsign' then
       AccountPage.SelectedValueIndex := 0
     else
     begin
