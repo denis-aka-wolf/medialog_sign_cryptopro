@@ -29,9 +29,15 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 
 function Invoke-Checked {
-    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string[]]$Arguments)
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "Release step failed ($LASTEXITCODE): $ScriptPath" }
+    param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments)
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $FilePath @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Release step failed ($LASTEXITCODE): $FilePath" }
+}
+
+function Invoke-GitChecked {
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    & git -C $RepositoryRoot @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Git command failed ($LASTEXITCODE): git $($Arguments -join ' ')" }
 }
 
 $ServerInstallerScript = Join-Path $PSScriptRoot 'build-server-installer.ps1'
@@ -47,16 +53,13 @@ $clientInstallerFileName = "Medialog-Client-Setup-$ClientVersion.exe"
 $client = Join-Path $OutputRoot "Client\$clientInstallerFileName"
 foreach ($path in @($server,$client)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" } }
 
-$manifest = [ordered]@{
-    product = 'Medialog Sign CryptoPro'
-    installerGeneration = '2.0'
-    installerTechnology = 'Inno Setup (ISCC)'
+$manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+$buildRecord = [ordered]@{
+    createdAtUtc = [DateTime]::UtcNow.ToString('O')
     architecture = $Runtime
     configuration = $Configuration
-    productVersion = $ProductVersion
     serverVersion = $ProductVersion
     clientVersion = $ClientVersion
-    createdAtUtc = [DateTime]::UtcNow.ToString('O')
     server = [ordered]@{
         deploymentBundle = 'artifacts/local/server'
         installer = "Server/$serverInstallerFileName"
@@ -75,8 +78,26 @@ $manifest = [ordered]@{
     }
     note = "The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer preflights the single Native Bridge against the target machine's CryptoPro CSP and CAdES Runtime before changing the existing service."
 }
-$manifestPath = Join-Path $OutputRoot 'release-manifest.json'
-$manifest | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+$builds = @()
+if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+    $existingManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    if ($existingManifest.PSObject.Properties.Name -contains 'builds') {
+        $builds = @($existingManifest.builds)
+    } else {
+        # Preserve the previous single-build manifest as the first history entry.
+        $builds += $existingManifest
+    }
+}
+$builds += [pscustomobject]$buildRecord
+
+$manifest = [ordered]@{
+    product = 'Medialog Sign CryptoPro'
+    installerGeneration = '2.0'
+    installerTechnology = 'Inno Setup (ISCC)'
+    builds = @($builds)
+}
+$manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
 Write-Host ''
 Write-Host 'FULL RELEASE CREATED.' -ForegroundColor Green
@@ -85,3 +106,26 @@ Write-Host "Client bundle: artifacts\local\client"
 Write-Host "Server installer: $server"
 Write-Host "Client installer: $client"
 Write-Host "Manifest: $manifestPath"
+Write-Host "Build history entries: $($builds.Count)"
+
+# Commit only the release version, the two installers and the cumulative manifest.
+# A temporary Git index prevents unrelated staged changes from entering this commit.
+$repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
+if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot"
+}
+$relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
+$gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
+$previousGitIndex = $env:GIT_INDEX_FILE
+try {
+    $env:GIT_INDEX_FILE = $gitIndexPath
+    Invoke-GitChecked -Arguments @('read-tree','HEAD')
+    Invoke-GitChecked -Arguments @('add','--force','--','version',"$relativeOutputRoot/Server/$serverInstallerFileName","$relativeOutputRoot/Client/$clientInstallerFileName","$relativeOutputRoot/release-manifest.json")
+    Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
+    Write-Host 'Release artifacts and manifest committed successfully.' -ForegroundColor Green
+} finally {
+    if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue }
+    else { $env:GIT_INDEX_FILE = $previousGitIndex }
+    if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
+}
