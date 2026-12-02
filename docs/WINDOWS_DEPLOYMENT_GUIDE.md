@@ -358,7 +358,7 @@ Get-ChildItem Cert:\CurrentUser\My |
 
 ### Сервер
 
-Обычное удаление останавливает и удаляет Windows-службу, удаляет продуктовую firewall rule и бинарные файлы, но сохраняет %ProgramData%\Medialog\SigningService, включая SQLite registry, PKI lifecycle state, логи, backups и сохранённую конфигурацию.
+Обычное удаление останавливает и удаляет Windows-службу, продуктовую firewall rule и бинарные файлы, а также установленные самим ServiceProvisioner публичные CA-сертификаты из `LocalMachine\Root` и `LocalMachine\CA`. `%ProgramData%\Medialog\SigningService`, включая SQLite registry, PKI lifecycle state, логи, backups и сохранённую конфигурацию, сохраняется. Защищённая папка `trust` удаляется после снятия сертификатов, принадлежащих установщику. Уже существовавшие в системных хранилищах сертификаты без маркера установщика не удаляются.
 
 Полное удаление запускается отдельным ярлыком, требует подтверждения и удаляет ProgramData. Закрытые ключи в Windows/CryptoPro хранилищах не удаляются автоматически. Виртуальная service identity не создаёт локального пользователя и не требует отдельного управления паролем.
 
