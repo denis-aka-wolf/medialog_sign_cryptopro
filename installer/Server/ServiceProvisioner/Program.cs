@@ -22,6 +22,8 @@ internal static class Program
     private const string ServiceAccount = @"NT SERVICE\MedialogSign";
     private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
     private const string FirewallRuleName = "Medialog Signing Service HTTPS";
+    private const string ManagedRootFriendlyName = "Medialog Signing Service Managed Root CA";
+    private const string ManagedIssuingFriendlyName = "Medialog Signing Service Managed Issuing CA";
 
     [STAThread]
     private static int Main(string[] args)
@@ -53,6 +55,7 @@ internal static class Program
                     PreserveConfigurationForUninstall();
                 RemoveService();
                 RemoveFirewallRule();
+                RemoveMachineTrust();
                 if (options.ContainsKey("full-cleanup"))
                 {
                     var data = DataRoot;
@@ -256,6 +259,7 @@ internal static class Program
         StartInstalledService();
         ConfigureFirewall(port);
         WaitForHealth(bindAddress, port);
+        InstallMachineTrust();
 
         // Keep the legacy service registration disabled for rollback. Health only
         // proves the HTTPS endpoint, not access to existing CryptoPro private keys.
@@ -958,6 +962,198 @@ internal static class Program
             $"Служба зарегистрирована и запущена, но HTTPS health check не прошёл за 60 секунд. Endpoint: {endpoint}. Последняя ошибка: {last?.Message ?? "неизвестно"}. Данные ProgramData сохранены.");
     }
 
+    private static void InstallMachineTrust()
+    {
+        EnsureAdministrator();
+
+        var trustDirectory = Path.Combine(DataRoot, "trust");
+        var protectedRootPath = Path.Combine(trustDirectory, "root-ca.cer");
+        var protectedIssuingPath = Path.Combine(trustDirectory, "issuing-ca.cer");
+
+        if (!File.Exists(protectedRootPath) && !File.Exists(protectedIssuingPath))
+        {
+            var sourceDirectory = Path.Combine(DataRoot, "pki");
+            var sourceRootPath = Path.Combine(sourceDirectory, "root-ca.cer");
+            var sourceIssuingPath = Path.Combine(sourceDirectory, "issuing-ca.cer");
+            if (!File.Exists(sourceRootPath) || !File.Exists(sourceIssuingPath))
+                throw new FileNotFoundException(
+                    "Не найдены публичные сертификаты Root CA и Issuing CA. Установка системного доверия остановлена.");
+
+            using var sourceRoot = new X509Certificate2(sourceRootPath);
+            using var sourceIssuing = new X509Certificate2(sourceIssuingPath);
+            ValidateMedialogCaCertificates(sourceRoot, sourceIssuing);
+
+            Directory.CreateDirectory(trustDirectory);
+            File.WriteAllBytes(protectedRootPath, sourceRoot.Export(X509ContentType.Cert));
+            File.WriteAllBytes(protectedIssuingPath, sourceIssuing.Export(X509ContentType.Cert));
+            ProtectTrustDirectory(trustDirectory);
+        }
+        else if (!File.Exists(protectedRootPath) || !File.Exists(protectedIssuingPath))
+        {
+            throw new InvalidDataException(
+                "Защищённое хранилище доверия содержит неполный набор CA-сертификатов. Автоматическая замена запрещена.");
+        }
+
+        using var root = new X509Certificate2(protectedRootPath);
+        using var issuing = new X509Certificate2(protectedIssuingPath);
+        ValidateMedialogCaCertificates(root, issuing);
+
+        AddPublicCertificateToMachineStore(
+            StoreName.Root, root, ManagedRootFriendlyName);
+        AddPublicCertificateToMachineStore(
+            StoreName.CertificateAuthority, issuing, ManagedIssuingFriendlyName);
+
+        WriteLog(
+            $"Machine certificate trust installed. Root={root.Thumbprint}; Issuing={issuing.Thumbprint}; stores=LocalMachine\\\\Root,LocalMachine\\\\CA.");
+    }
+
+    private static void ValidateMedialogCaCertificates(
+        X509Certificate2 root, X509Certificate2 issuing)
+    {
+        if (!string.Equals(root.Subject, "CN=Medialog Root CA", StringComparison.OrdinalIgnoreCase) ||
+            !root.SubjectName.RawData.SequenceEqual(root.IssuerName.RawData))
+            throw new InvalidDataException(
+                "Root CA имеет неожиданный Subject или не является самоподписанным Medialog Root CA.");
+
+        if (!string.Equals(issuing.Subject, "CN=Medialog Issuing CA", StringComparison.OrdinalIgnoreCase) ||
+            !issuing.IssuerName.RawData.SequenceEqual(root.SubjectName.RawData))
+            throw new InvalidDataException(
+                "Issuing CA имеет неожиданный Subject или выпущен не Medialog Root CA.");
+
+        foreach (var certificate in new[] { root, issuing })
+        {
+            var constraints = certificate.Extensions
+                .OfType<X509BasicConstraintsExtension>()
+                .FirstOrDefault();
+            var usage = certificate.Extensions
+                .OfType<X509KeyUsageExtension>()
+                .FirstOrDefault();
+            if (constraints is null || !constraints.CertificateAuthority ||
+                usage is null || (usage.KeyUsages & X509KeyUsageFlags.KeyCertSign) == 0)
+                throw new InvalidDataException(
+                    $"Сертификат '{certificate.Subject}' не имеет корректных CA Basic Constraints/Key Usage.");
+        }
+
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(root);
+        chain.ChainPolicy.ExtraStore.Add(root);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        if (!chain.Build(issuing))
+        {
+            var status = string.Join("; ", chain.ChainStatus.Select(item =>
+                $"{item.Status}: {item.StatusInformation.Trim()}"));
+            throw new InvalidDataException(
+                $"Цепочка Medialog Issuing CA не проходит криптографическую проверку: {status}");
+        }
+    }
+
+    private static void ProtectTrustDirectory(string directory)
+    {
+        var result = RunProcess(
+            "icacls.exe",
+            $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F");
+        if (result.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Не удалось защитить каталог публичных CA-сертификатов от изменения службой. Код icacls: {result.ExitCode}. {result.Output}");
+    }
+
+    private static void AddPublicCertificateToMachineStore(
+        StoreName storeName, X509Certificate2 certificate, string managedFriendlyName)
+    {
+        using var store = new X509Store(storeName, StoreLocation.LocalMachine);
+        store.Open(OpenFlags.ReadWrite);
+
+        var existing = store.Certificates
+            .OfType<X509Certificate2>()
+            .FirstOrDefault(item => string.Equals(
+                item.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            // Do not claim ownership of a certificate that was already trusted manually.
+            // It is already present in the correct machine store.
+            return;
+        }
+
+        certificate.FriendlyName = managedFriendlyName;
+        store.Add(certificate);
+    }
+
+    private static string GetMachineTrustDiagnostics()
+    {
+        var trustDirectory = Path.Combine(DataRoot, "trust");
+        var rootPath = Path.Combine(trustDirectory, "root-ca.cer");
+        var issuingPath = Path.Combine(trustDirectory, "issuing-ca.cer");
+        var lines = new List<string>();
+
+        lines.Add(GetMachineStoreEntry(
+            StoreName.Root, StoreLocation.LocalMachine, rootPath,
+            "LocalMachine\\\\Root / Medialog Root CA"));
+        lines.Add(GetMachineStoreEntry(
+            StoreName.CertificateAuthority, StoreLocation.LocalMachine, issuingPath,
+            "LocalMachine\\\\CA / Medialog Issuing CA"));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private static string GetMachineStoreEntry(
+        StoreName storeName, StoreLocation location, string certificatePath, string label)
+    {
+        if (!File.Exists(certificatePath))
+            return $"{label}: защищённая копия сертификата отсутствует.";
+
+        try
+        {
+            using var expected = new X509Certificate2(certificatePath);
+            using var store = new X509Store(storeName, location);
+            store.Open(OpenFlags.ReadOnly);
+            var installed = store.Certificates
+                .OfType<X509Certificate2>()
+                .Any(item => string.Equals(
+                    item.Thumbprint, expected.Thumbprint, StringComparison.OrdinalIgnoreCase));
+            return $"{label}: {(installed ? "установлен" : "НЕ УСТАНОВЛЕН")}; SHA-1 thumbprint={expected.Thumbprint}.";
+        }
+        catch (Exception exception)
+        {
+            return $"{label}: ошибка проверки ({exception.GetType().Name}: {exception.Message}).";
+        }
+    }
+
+    private static void RemoveMachineTrust()
+    {
+        EnsureAdministrator();
+        var trustDirectory = Path.Combine(DataRoot, "trust");
+        RemoveManagedCertificateFromMachineStore(
+            StoreName.Root, Path.Combine(trustDirectory, "root-ca.cer"),
+            ManagedRootFriendlyName);
+        RemoveManagedCertificateFromMachineStore(
+            StoreName.CertificateAuthority, Path.Combine(trustDirectory, "issuing-ca.cer"),
+            ManagedIssuingFriendlyName);
+
+        if (Directory.Exists(trustDirectory))
+            Directory.Delete(trustDirectory, recursive: true);
+    }
+
+    private static void RemoveManagedCertificateFromMachineStore(
+        StoreName storeName, string certificatePath, string managedFriendlyName)
+    {
+        if (!File.Exists(certificatePath)) return;
+
+        using var expected = new X509Certificate2(certificatePath);
+        using var store = new X509Store(storeName, StoreLocation.LocalMachine);
+        store.Open(OpenFlags.ReadWrite);
+        var matches = store.Certificates
+            .OfType<X509Certificate2>()
+            .Where(item =>
+                string.Equals(item.Thumbprint, expected.Thumbprint, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(item.FriendlyName, managedFriendlyName, StringComparison.Ordinal))
+            .ToArray();
+
+        foreach (var certificate in matches)
+            store.Remove(certificate);
+    }
+
     private static void StopService()
     {
         StopServiceByName(ServiceName);
@@ -1039,7 +1235,7 @@ internal static class Program
                 : serviceAccount == "Служба не зарегистрирована"
                     ? "Не определено"
                     : "Обычная пользовательская учётная запись";
-        MessageBox.Show($"Тип identity: {accountType}\nУчётная запись: {serviceAccount}\n\nСостояние службы:\n{query.Output}\n\nКонфигурация:\n{config.Output}\n\nКаталог данных:\n{DataRoot}",
+        MessageBox.Show($"Тип identity: {accountType}\nУчётная запись: {serviceAccount}\n\nСостояние службы:\n{query.Output}\n\nКонфигурация:\n{config.Output}\n\nХранилища публичных CA:\n{GetMachineTrustDiagnostics()}\n\nКаталог данных:\n{DataRoot}",
             "Medialog Sign: диагностика", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
