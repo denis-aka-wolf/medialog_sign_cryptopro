@@ -1388,13 +1388,16 @@ internal static class Program
 
     private static void StopServiceByName(string serviceName)
     {
+        // Capture the process before issuing STOP. Once SCM reports STOPPED,
+        // queryex may already return PID 0 even while the old process is exiting.
+        var processId = GetServiceProcessId(serviceName);
         var result = RunProcess("sc.exe", $"stop {serviceName}");
         if (result.ExitCode != 0 && !result.Output.Contains("1062", StringComparison.OrdinalIgnoreCase))
         {
             var query = RunProcess("sc.exe", $"query {serviceName}");
             if (query.ExitCode == 0 && query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase))
             {
-                WaitForServiceProcessExit(serviceName);
+                WaitForServiceProcessExit(serviceName, processId);
                 return;
             }
             if (query.ExitCode != 0) return;
@@ -1406,7 +1409,7 @@ internal static class Program
             if (query.ExitCode != 0) return;
             if (query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase))
             {
-                WaitForServiceProcessExit(serviceName);
+                WaitForServiceProcessExit(serviceName, processId);
                 return;
             }
             Thread.Sleep(500);
@@ -1415,18 +1418,24 @@ internal static class Program
 
     }
 
-    private static void WaitForServiceProcessExit(string serviceName)
+    private static int GetServiceProcessId(string serviceName)
     {
-        // SCM can report STOPPED just before the service process has completed
-        // teardown and released its file handles. Wait for the PID reported by
-        // queryex instead of racing recursive deletion against process shutdown.
         var query = RunProcess("sc.exe", $"queryex {serviceName}");
-        if (query.ExitCode != 0) return;
+        if (query.ExitCode != 0) return 0;
 
         var match = System.Text.RegularExpressions.Regex.Match(
             query.Output, @"(?im)^\s*PID\s*:\s*(\d+)\s*$");
-        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var processId) || processId <= 0)
-            return;
+        return match.Success && int.TryParse(match.Groups[1].Value, out var processId)
+            ? processId
+            : 0;
+    }
+
+    private static void WaitForServiceProcessExit(string serviceName, int processId)
+    {
+        // SCM can report STOPPED just before the service process has completed
+        // teardown and released its file handles. Wait for the PID captured
+        // before STOP instead of racing recursive deletion against shutdown.
+        if (processId <= 0) return;
 
         try
         {
