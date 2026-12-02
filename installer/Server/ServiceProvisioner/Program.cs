@@ -646,7 +646,7 @@ internal static class Program
         // After a normal uninstall the service is gone, but the retained ProgramData
         // configuration is still authoritative and must be reused on reinstall.
         string? configPath = null;
-        if (GetServiceAccount() is not null && File.Exists(installedConfig))
+        if ((GetServiceAccount() is not null || IsLegacyServiceInstalled()) && File.Exists(installedConfig))
             configPath = installedConfig;
         else if (File.Exists(retainedConfig))
             configPath = retainedConfig;
