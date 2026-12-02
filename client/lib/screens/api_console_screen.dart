@@ -327,23 +327,25 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       return;
     }
 
-    final enteredFingerprint = TextEditingController();
     try {
       final fingerprint = await ServerTrustManager.installServerTrust(
         address,
         confirmFingerprint: (actualFingerprint) async {
           final accepted = await showDialog<bool>(
             context: context,
+            barrierDismissible: false,
             builder: (dialogContext) => AlertDialog(
-              title: const Text('Подтверждение доверия к серверу'),
+              title: const Text('Доверять этому серверу?'),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Сверьте SHA-256 ниже с отпечатком на итоговом экране установки сервера или полученным по другому доверенному каналу. Не подтверждайте отпечаток, полученный только из этого сетевого соединения.',
+                    'Сервер предъявил неизвестный Medialog Root CA. Разрешение добавит этот корневой сертификат в доверенные сертификаты текущего пользователя Windows. Первое подключение может быть перехвачено. Для защиты от подмены сверьте отпечаток с сервером по независимому каналу.',
                   ),
                   const SizedBox(height: 12),
+                  const Text('SHA-256 Root CA'),
+                  const SizedBox(height: 4),
                   SelectableText(
                     actualFingerprint,
                     style: const TextStyle(
@@ -351,30 +353,16 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  TextField(
-                    controller: enteredFingerprint,
-                    decoration: const InputDecoration(
-                      labelText: 'Введите проверенный SHA-256 отпечаток',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
                 ],
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, false),
-                  child: const Text('Отмена'),
+                  child: const Text('Отклонить'),
                 ),
                 FilledButton(
-                  onPressed: () => Navigator.pop(
-                    dialogContext,
-                    enteredFingerprint.text
-                            .replaceAll(RegExp(r'[^0-9a-fA-F]'), '')
-                            .toUpperCase() ==
-                        actualFingerprint,
-                  ),
-                  child: const Text('Подтвердить'),
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Доверять'),
                 ),
               ],
             ),
@@ -389,7 +377,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Доверие к Medialog Root CA установлено. SHA-256: $fingerprint. Повторите HTTPS-запрос.',
+              'Доверие к Medialog Root CA установлено. SHA-256: $fingerprint.',
             ),
           ),
         );
@@ -400,8 +388,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
           SnackBar(content: Text('Не удалось установить доверие: $error')),
         );
       }
-    } finally {
-      enteredFingerprint.dispose();
+      rethrow;
     }
   }
 
@@ -569,6 +556,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     try {
       final path = _path(i);
       final uri = _uri(path);
+      await _establishServerTrust();
       if (op.mtls) {
         final thumbprint = _selectedThumbprint;
         if (thumbprint == null)
