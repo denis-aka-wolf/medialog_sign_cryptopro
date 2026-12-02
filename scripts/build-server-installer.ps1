@@ -192,5 +192,11 @@ if (-not $DeferReleaseCommit) {
         if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
         if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
     }
+
+    # The release commit used a temporary index. Refresh the repository index
+    # after restoring GIT_INDEX_FILE so the working tree is clean at the new HEAD.
+    & git -C $RepositoryRoot read-tree HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Git index refresh failed after the server version commit.' }
+
     Write-Host "Server build history entries: $($builds.Count)"
 }
