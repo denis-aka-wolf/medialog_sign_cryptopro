@@ -67,51 +67,11 @@ $clientInstallerFileName = "Medialog-Client-Setup-$ClientVersion.exe"
 $client = Join-Path $OutputRoot "Client\$clientInstallerFileName"
 foreach ($path in @($server,$client)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" } }
 
-$manifestPath = Join-Path $OutputRoot 'release-manifest.json'
-$buildRecord = [ordered]@{
-    createdAtUtc = [DateTime]::UtcNow.ToString('O')
-    architecture = $Runtime
-    configuration = $Configuration
-    serverVersion = $ProductVersion
-    clientVersion = $ClientVersion
-    server = [ordered]@{
-        deploymentBundle = 'artifacts/local/server'
-        installer = "Server/$serverInstallerFileName"
-        nativeBridge = [ordered]@{
-            path = 'artifacts/local/server/native-bridge/cryptopro_native_bridge.exe'
-            sha256 = (Get-FileHash -LiteralPath (Join-Path $RepositoryRoot 'artifacts\local\server\native-bridge\cryptopro_native_bridge.exe') -Algorithm SHA256).Hash
-            cadesSdkVersion = '2.0.15273'
-        }
-        bridgeSelection = 'Single Bridge build; target machine provides CryptoPro CSP and CAdES Runtime.'
-        sha256 = (Get-FileHash -LiteralPath $server -Algorithm SHA256).Hash
-    }
-    client = [ordered]@{
-        deploymentBundle = 'artifacts/local/client'
-        installer = "Client/$clientInstallerFileName"
-        sha256 = (Get-FileHash -LiteralPath $client -Algorithm SHA256).Hash
-    }
-    note = "The server builder compiles one Native Bridge against the shared CAdES SDK 2.0.15273. The server installer preflights the single Native Bridge against the target machine's CryptoPro CSP and CAdES Runtime before changing the existing service."
+$manifestScript = Join-Path $PSScriptRoot 'update-release-manifest.ps1'
+if (-not (Test-Path -LiteralPath $manifestScript -PathType Leaf)) {
+    throw "Release manifest helper not found: $manifestScript"
 }
-
-$builds = @()
-if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-    $existingManifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    if ($existingManifest.PSObject.Properties.Name -contains 'builds') {
-        $builds = @($existingManifest.builds)
-    } else {
-        # Preserve the previous single-build manifest as the first history entry.
-        $builds += $existingManifest
-    }
-}
-$builds += [pscustomobject]$buildRecord
-
-$manifest = [ordered]@{
-    product = 'Medialog Sign CryptoPro'
-    installerGeneration = '2.0'
-    installerTechnology = 'Inno Setup (ISCC)'
-    builds = @($builds)
-}
-$manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+$manifestResult = & $manifestScript -Record $buildRecord -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
 
 Write-Host ''
 Write-Host 'FULL RELEASE CREATED.' -ForegroundColor Green
@@ -119,11 +79,12 @@ Write-Host "Server bundle: artifacts\local\server"
 Write-Host "Client bundle: artifacts\local\client"
 Write-Host "Server installer: $server"
 Write-Host "Client installer: $client"
-Write-Host "Manifest: $manifestPath"
-Write-Host "Build history entries: $($builds.Count)"
+Write-Host "Manifest: $($manifestResult.Path)"
+Write-Host "Build history entries: $($manifestResult.BuildCount)"
 
-# Only the version file is tracked. All build outputs and the cumulative manifest remain
-# local under artifacts/, which is excluded from the repository by .gitignore.
-Invoke-GitChecked -Arguments @('add','--force','--','version')
+# Commit only release metadata and the updated version file. Installer binaries
+# and deployment bundles remain local under the ignored artifacts/ directory.
+Invoke-GitChecked -Arguments @('add','--force','--','version','release-manifest.json')
 Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
-Write-Host 'Release version committed successfully; build artifacts remain local.' -ForegroundColor Green
+Invoke-GitChecked -Arguments @('push')
+Write-Host "Full release commit pushed to origin/$($branchName.Trim())." -ForegroundColor Green
