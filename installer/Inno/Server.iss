@@ -166,8 +166,8 @@ begin
     RaiseException('Не удалось определить состояние существующей установки сервера.');
   if ResultCode <> 0 then
     RaiseException('Не удалось безопасно определить установленную версию сервера.');
-  ExistingInstallation := GetIniInt('Installation', 'Installed', 0, InstallationInfoPath) = 1;
-  UpgradeAllowed := GetIniInt('Installation', 'CanUpgrade', 0, InstallationInfoPath) = 1;
+  ExistingInstallation := GetIniInt('Installation', 'Installed', 0, 0, 1, InstallationInfoPath) = 1;
+  UpgradeAllowed := GetIniInt('Installation', 'CanUpgrade', 0, 0, 1, InstallationInfoPath) = 1;
   RetainedServiceAccount := GetIniString('Installation', 'RetainedServiceAccount', '', InstallationInfoPath);
   if RetainedServiceAccount <> '' then
   begin
