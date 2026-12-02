@@ -1075,6 +1075,16 @@ internal static class Program
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
                 $"Не удалось защитить каталог публичных CA-сертификатов от изменения службой. Код icacls: {result.ExitCode}. {result.Output}");
+
+        // The service SID is also present when the service runs as LocalSystem.
+        // An explicit deny for that SID prevents the service process from bypassing
+        // this boundary through its SYSTEM group membership.
+        var denyServiceSid = RunProcess(
+            "icacls.exe",
+            $"\"{directory}\" /deny *{serviceSid.Value}:(OI)(CI)F /T /C");
+        if (denyServiceSid.ExitCode != 0)
+            throw new InvalidOperationException(
+                $"Не удалось запретить Service SID изменение защищённого каталога CA. Код icacls: {denyServiceSid.ExitCode}. {denyServiceSid.Output}");
     }
 
     private static void AddPublicCertificateToMachineStore(
