@@ -125,7 +125,7 @@ Write-Host '[4/5] Compiling server installer...' -ForegroundColor Cyan
 $iscc = Get-InnoCompiler
 Invoke-Checked -FilePath $iscc -Arguments @("/DServerPayloadDir=$PayloadRoot","/DBridgePayloadDir=$BridgeSourceRoot","/DInstallerOutputDir=$StagingRoot","/DAppVersion=$ProductVersion",$InnoScript)
 
-$installerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
+$installerFileName = "medialog_sign_cryptopro_server_$ProductVersion.exe"
 $installer = Join-Path $StagingRoot "Installers\Server\$installerFileName"
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Server installer was not produced: $installer" }
 $destination = Join-Path $InstallerRoot $installerFileName
