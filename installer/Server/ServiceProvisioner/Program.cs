@@ -64,7 +64,7 @@ internal static class Program
             {
                 if (!options.ContainsKey("full-cleanup"))
                     PreserveConfigurationForUninstall();
-                var serviceAccountBeforeRemoval = GetServiceAccount();
+                var serviceAccountBeforeRemoval = GetServiceAccount() ?? GetServiceAccount(LegacyServiceName);
                 if (serviceAccountBeforeRemoval is not null)
                     PersistServiceIdentity(serviceAccountBeforeRemoval);
                 RemoveService();
