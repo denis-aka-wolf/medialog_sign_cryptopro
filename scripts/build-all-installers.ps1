@@ -143,3 +143,7 @@ try {
     if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
 }
+
+
+# The release commit used a temporary index; refresh the user's normal index to the new HEAD.
+Invoke-GitChecked -Arguments @('reset','--mixed','HEAD')
