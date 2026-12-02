@@ -360,7 +360,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         final base64Text = pem
             .replaceAll('-----BEGIN CERTIFICATE-----', '')
             .replaceAll('-----END CERTIFICATE-----', '')
-            .replaceAll(RegExp(r'\\s'), '');
+            .replaceAll(RegExp(r'\s'), '');
         return Uint8List.fromList(base64.decode(base64Text));
       }
 
@@ -387,9 +387,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       }
       final hashLines = hashResult.stdout
           .toString()
-          .split(RegExp(r'\\r?\\n'))
+          .split(RegExp(r'\r?\n'))
           .map((line) => line.trim())
-          .where((line) => RegExp(r'^(?:[0-9a-fA-F]{2}\\s*){1,16}  @override
+          .where((line) => RegExp(r'^(?:[0-9a-fA-F]{2}\s*){1,16}  @override
   void dispose() {
     _tabs.dispose();
     _server.dispose();
@@ -1102,7 +1102,7 @@ class _MedialogBrandMarkPainter extends CustomPainter {
 ).hasMatch(line));
       final actualFingerprint = hashLines
           .join()
-          .replaceAll(RegExp(r'\\s'), '')
+          .replaceAll(RegExp(r'\s'), '')
           .toUpperCase();
       if (actualFingerprint != expectedFingerprint) {
         throw const FormatException(
