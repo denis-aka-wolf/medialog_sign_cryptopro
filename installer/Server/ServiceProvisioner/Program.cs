@@ -606,7 +606,7 @@ internal static class Program
 
     private static string? ReadRetainedServiceAccount()
     {
-        var path = Path.Combine(DataRoot, "pki", "service-identity.txt");
+        var path = Path.Combine(DataRoot, "trust", "service-identity.txt");
         if (!File.Exists(path)) return null;
         var account = File.ReadAllText(path).Trim();
         return string.IsNullOrWhiteSpace(account) ? null : account;
@@ -614,10 +614,11 @@ internal static class Program
 
     private static void PersistServiceIdentity(string account)
     {
-        var directory = Path.Combine(DataRoot, "pki");
+        var directory = Path.Combine(DataRoot, "trust");
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "service-identity.txt");
         File.WriteAllText(path, account, new System.Text.UTF8Encoding(false));
+        ProtectTrustDirectory(directory);
     }
 
     private static void PreserveConfigurationForUninstall()
