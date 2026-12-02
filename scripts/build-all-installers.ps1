@@ -44,8 +44,8 @@ $ServerInstallerScript = Join-Path $PSScriptRoot 'build-server-installer.ps1'
 $ClientInstallerScript = Join-Path $PSScriptRoot 'build-client-installer.ps1'
 
 Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundColor Cyan
-Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion)
-Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
+Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion,'-DeferReleaseCommit')
+Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-DeferReleaseCommit')
 
 $serverInstallerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
 $server = Join-Path $OutputRoot "Server\$serverInstallerFileName"
