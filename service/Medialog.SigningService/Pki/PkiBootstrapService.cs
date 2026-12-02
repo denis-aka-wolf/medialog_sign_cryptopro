@@ -139,10 +139,11 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
 
         foreach (var existing in matches)
         {
-            // Retain overlapping Server TLS leaf certificates and select the newest valid one.
-            // If all matching leaf certificates expired, bootstrap issues a replacement.
+            // An existing leaf certificate may predate a newly discovered network interface.
+            // Keep the non-exportable key, but issue a replacement leaf with the complete SAN set.
             if (!isCertificateAuthority &&
-                DateTime.UtcNow > existing.NotAfter.ToUniversalTime())
+                (DateTime.UtcNow > existing.NotAfter.ToUniversalTime() ||
+                 !HasExpectedSubjectAlternativeNames(existing, dnsNames)))
                 continue;
 
             ValidateCertificate(
@@ -389,16 +390,15 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
                 $"Certificate '{certificate.Subject}' does not chain directly to the expected Medialog Root CA.");
     }
 
-    private static void ValidateSubjectAlternativeNames(
+    private static bool HasExpectedSubjectAlternativeNames(
         X509Certificate2 certificate,
         IEnumerable<string> expectedNames)
     {
         var extension = certificate.Extensions
             .Cast<X509Extension>()
             .FirstOrDefault(item => item.Oid?.Value == SubjectAltNameOid);
-
         if (extension is null)
-            throw new InvalidOperationException("Medialog server certificate has no Subject Alternative Name extension.");
+            return false;
 
         var actualNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var reader = new AsnReader(extension.RawData, AsnEncodingRules.DER);
@@ -430,9 +430,16 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         }
 
         var expected = new HashSet<string>(expectedNames, StringComparer.OrdinalIgnoreCase);
-        if (!actualNames.SetEquals(expected))
+        return actualNames.SetEquals(expected);
+    }
+
+    private static void ValidateSubjectAlternativeNames(
+        X509Certificate2 certificate,
+        IEnumerable<string> expectedNames)
+    {
+        if (!HasExpectedSubjectAlternativeNames(certificate, expectedNames))
             throw new InvalidOperationException(
-                $"Server certificate SAN does not match SigningService:Pki:ServerDnsNames. Expected [{string.Join(", ", expected)}], found [{string.Join(", ", actualNames)}].");
+                $"Server certificate SAN does not match SigningService:Pki:ServerDnsNames. Expected [{string.Join(", ", expectedNames)}].");
     }
 
     private CngKey OpenOrCreateKey(string keyName)
