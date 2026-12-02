@@ -302,8 +302,20 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
         issuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
         serverCertificateThumbprint = pkiLifecycleManager.CurrentServerCertificate.Thumbprint,
         serverCertificateNotAfterUtc = pkiLifecycleManager.CurrentServerCertificate.NotAfter.ToUniversalTime(),
+        serverCertificateNames = pkiOptions.ServerDnsNames,
         automaticRenewalEnabled = pkiOptions.Lifecycle.Enabled
     }
+})).AllowAnonymous();
+
+app.MapGet("/api/v1/pki/root", () => Results.Ok(new
+{
+    certificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+    subject = pkiResult.RootCaCertificate.Subject,
+    thumbprint = pkiResult.RootCaCertificate.Thumbprint,
+    sha256Fingerprint = Convert.ToHexString(
+        SHA256.HashData(pkiResult.RootCaCertificate.RawData)),
+    notAfterUtc = pkiResult.RootCaCertificate.NotAfter.ToUniversalTime(),
+    trustNote = "The certificate is public, but receiving it over this connection does not establish trust. Verify sha256Fingerprint through an independent trusted channel before adding it to a trust store."
 })).AllowAnonymous();
 
 app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
