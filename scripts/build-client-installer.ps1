@@ -3,7 +3,7 @@ param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
     [string]$OutputRoot = '',
-    [switch]$DeferReleaseCommit
+    [switch]$DeferReleaseCommit,
     [switch]$SkipGitPull
 )
 
