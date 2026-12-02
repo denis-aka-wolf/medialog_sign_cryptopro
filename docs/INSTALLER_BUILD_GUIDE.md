@@ -72,7 +72,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-insta
 - Configuration: Release по умолчанию.
 - Runtime: win-x64, единственная поддерживаемая сейчас архитектура.
 - OutputRoot: каталог итоговых установщиков; по умолчанию artifacts/local/installers.
-- ProductVersion: версия релиза; по умолчанию 1.0.1. Она записывается в Signing Service и Inno Setup и используется для строгой проверки обновления.
+- ProductVersion: серверная версия берётся из первой строки файла version (`sX.Y.Z`). Явно переданное значение должно совпадать с файлом version. Версия записывается в Signing Service и Inno Setup и используется для строгой проверки обновления. Клиентская версия берётся из второй строки (`cX.Y.Z`).
 
 Сценарий вызывает build-server.ps1, проверяет серверный bundle, копирует его во временный staging, добавляет CAdES Runtime MSI, публикует self-contained .NET 10 ServiceProvisioner, генерирует ресурсы мастера и компилирует installer/Inno/Server.iss. Исходная папка развёртывания сервера не изменяется.
 
@@ -193,7 +193,7 @@ artifacts/local/
     Server/Medialog-Server-Setup.exe
     Client/Medialog-Client-Setup.exe
     Installers/Client/             # промежуточный Client Setup от ISCC
-    release-manifest.json          # только при общей сборке
+release-manifest.json              # история сборок, отслеживается Git
 ~~~
 
 artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы. Корневой `release-manifest.json` содержит только метаданные и SHA-256, без EXE и deployment bundle.
@@ -205,7 +205,7 @@ $server = '.\artifacts\local\installers\Server\Medialog-Server-Setup.exe'
 $client = '.\artifacts\local\installers\Client\Medialog-Client-Setup.exe'
 Get-Item $server, $client | Select-Object FullName, Length, LastWriteTime
 Get-FileHash $server, $client -Algorithm SHA256
-Get-Content '.\artifacts\local\installers\release-manifest.json'
+Get-Content '.\release-manifest.json'
 ~~~
 
 Проверить наличие обоих файлов, ненулевой размер, совпадение SHA-256 с манифестом и запуск на чистой тестовой Windows x64 машине. Манифест фиксирует хеши, но не является цифровой подписью. Описанные скрипты не выполняют Authenticode signing. Для публичного релиза следует отдельно подписать EXE доверенным сертификатом и проверить подпись.
