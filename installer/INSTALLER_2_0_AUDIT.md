@@ -101,6 +101,8 @@ Client:
 - Server и Client Setup на чистых целевых Windows x64 машинах.
 - Client per-user/per-machine, upgrade, normal uninstall и full cleanup.
 - Server first install с NT SERVICE\MedialogSign, создание Service SID и ACL, занятый порт, preflight failure, upgrade с legacy-службой и старым локальным профилем, rollback, отмену и uninstall.
+- Все три режима обслуживания: полная переустановка очищает Program Files и SQLite/settings, но сохраняет PKI/ключи/trust/service identity; переустановка с сохранением данных сохраняет SQLite/settings; upgrade разрешён только при строго меньшей установленной FileVersion.
+- Версионные сценарии upgrade: installed ниже package (разрешено), равно package (запрещено), выше package (запрещено), отсутствующая/невалидная FileVersion (запрещено). Проверить, что версия в EXE совпадает с AppVersion Setup.
 - Reboot persistence и сохранность ProgramData.
 - TLS SAN, Root CA trust, mTLS и роли.
 - CryptoPro CSP/CAdES, выбранное по типу identity хранилище signer certificates, ACL private key и реальную CAdES подпись/проверку через signing self-test endpoint под service identity.
