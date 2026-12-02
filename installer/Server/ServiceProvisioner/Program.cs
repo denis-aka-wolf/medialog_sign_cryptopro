@@ -986,7 +986,6 @@ internal static class Program
             Directory.CreateDirectory(trustDirectory);
             File.WriteAllBytes(protectedRootPath, sourceRoot.Export(X509ContentType.Cert));
             File.WriteAllBytes(protectedIssuingPath, sourceIssuing.Export(X509ContentType.Cert));
-            ProtectTrustDirectory(trustDirectory);
         }
         else if (!File.Exists(protectedRootPath) || !File.Exists(protectedIssuingPath))
         {
@@ -994,14 +993,20 @@ internal static class Program
                 "Защищённое хранилище доверия содержит неполный набор CA-сертификатов. Автоматическая замена запрещена.");
         }
 
+        // Apply the restrictive ACL on every install/upgrade. The general ProgramData
+        // ACL is refreshed earlier and would otherwise re-grant Modify to the service SID.
+        ProtectTrustDirectory(trustDirectory);
+
         using var root = new X509Certificate2(protectedRootPath);
         using var issuing = new X509Certificate2(protectedIssuingPath);
         ValidateMedialogCaCertificates(root, issuing);
 
-        AddPublicCertificateToMachineStore(
-            StoreName.Root, root, ManagedRootFriendlyName);
+        // Install the intermediate first: if adding the trust anchor fails, an
+        // intermediate certificate alone does not create a new trust anchor.
         AddPublicCertificateToMachineStore(
             StoreName.CertificateAuthority, issuing, ManagedIssuingFriendlyName);
+        AddPublicCertificateToMachineStore(
+            StoreName.Root, root, ManagedRootFriendlyName);
 
         WriteLog(
             $"Machine certificate trust installed. Root={root.Thumbprint}; Issuing={issuing.Thumbprint}; stores=LocalMachine\\\\Root,LocalMachine\\\\CA.");
@@ -1054,7 +1059,7 @@ internal static class Program
     {
         var result = RunProcess(
             "icacls.exe",
-            $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F");
+            $"\"{directory}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /T /C");
         if (result.ExitCode != 0)
             throw new InvalidOperationException(
                 $"Не удалось защитить каталог публичных CA-сертификатов от изменения службой. Код icacls: {result.ExitCode}. {result.Output}");
