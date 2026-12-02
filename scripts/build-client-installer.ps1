@@ -125,6 +125,7 @@ if (-not $DeferReleaseCommit) {
     $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
     $serverVersion = $Matches['version']
+    # Build metadata stays local under artifacts/ and is intentionally excluded from Git.
     $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
@@ -149,24 +150,7 @@ if (-not $DeferReleaseCommit) {
     [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
         ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
-    $repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
-    if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot" }
-    $relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
-    $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
-    $previousGitIndex = $env:GIT_INDEX_FILE
-    try {
-        $env:GIT_INDEX_FILE = $gitIndexPath
-        & git -C $RepositoryRoot read-tree HEAD
-        if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
-        & git -C $RepositoryRoot add --force -- "$relativeOutputRoot/Client/$installerFileName" "$relativeOutputRoot/release-manifest.json"
-        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for client build artifacts.' }
-        & git -C $RepositoryRoot commit -m "Build client installer $ProductVersion"
-        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for client build artifacts.' }
-    } finally {
-        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $previousGitIndex }
-        if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
-        if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
-    }
+    # Client build outputs and release manifest stay local under artifacts/ and are not committed.
     Write-Host "Client build history entries: $($builds.Count)"
 }
 ) { throw 'Invalid server version line in version file.' }

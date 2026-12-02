@@ -122,24 +122,8 @@ Write-Host "Client installer: $client"
 Write-Host "Manifest: $manifestPath"
 Write-Host "Build history entries: $($builds.Count)"
 
-# Commit only the release version, the two installers and the cumulative manifest.
-# A temporary Git index prevents unrelated staged changes from entering this commit.
-$repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
-if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot"
-}
-$relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
-$gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
-$previousGitIndex = $env:GIT_INDEX_FILE
-try {
-    $env:GIT_INDEX_FILE = $gitIndexPath
-    Invoke-GitChecked -Arguments @('read-tree','HEAD')
-    Invoke-GitChecked -Arguments @('add','--force','--','version',"$relativeOutputRoot/Server/$serverInstallerFileName","$relativeOutputRoot/Client/$clientInstallerFileName","$relativeOutputRoot/release-manifest.json")
-    Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
-    Write-Host 'Release artifacts and manifest committed successfully.' -ForegroundColor Green
-} finally {
-    if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue }
-    else { $env:GIT_INDEX_FILE = $previousGitIndex }
-    if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
-}
+# Only the version file is tracked. All build outputs and the cumulative manifest remain
+# local under artifacts/, which is excluded from the repository by .gitignore.
+Invoke-GitChecked -Arguments @('add','--force','--','version')
+Invoke-GitChecked -Arguments @('commit','-m',"Build release: server $ProductVersion, client $ClientVersion")
+Write-Host 'Release version committed successfully; build artifacts remain local.' -ForegroundColor Green
