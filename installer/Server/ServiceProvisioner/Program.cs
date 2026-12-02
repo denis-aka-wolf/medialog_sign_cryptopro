@@ -1011,6 +1011,15 @@ internal static class Program
         using var issuing = new X509Certificate2(protectedIssuingPath);
         ValidateMedialogCaCertificates(root, issuing);
 
+        var currentPkiDirectory = Path.Combine(DataRoot, "pki");
+        using var currentRoot = new X509Certificate2(Path.Combine(currentPkiDirectory, "root-ca.cer"));
+        using var currentIssuing = new X509Certificate2(Path.Combine(currentPkiDirectory, "issuing-ca.cer"));
+        ValidateMedialogCaCertificates(currentRoot, currentIssuing);
+        if (!string.Equals(root.Thumbprint, currentRoot.Thumbprint, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(issuing.Thumbprint, currentIssuing.Thumbprint, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                "Защищённые CA-сертификаты отличаются от текущей PKI службы. Автоматическое изменение системного доверия запрещено; требуется отдельная процедура ротации CA.");
+
         // Install the intermediate first: if adding the trust anchor fails, an
         // intermediate certificate alone does not create a new trust anchor.
         AddPublicCertificateToMachineStore(
