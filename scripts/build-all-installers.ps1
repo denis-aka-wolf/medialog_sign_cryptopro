@@ -10,6 +10,20 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+# Pull once at the top of a full release, before reading version numbers.
+$branchName = & git -C $RepositoryRoot branch --show-current
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($branchName -join '').Trim())) {
+    throw 'Cannot determine the current Git branch. Check that HEAD is not detached.'
+}
+$workingTree = @(& git -C $RepositoryRoot status --porcelain)
+if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Git working tree.' }
+if ($workingTree.Count -gt 0) {
+    throw 'Git pull was not started because the working tree contains local changes. Commit, stash, or discard them first.'
+}
+Write-Host "Pulling latest changes for branch $($branchName.Trim())..." -ForegroundColor Cyan
+& git -C $RepositoryRoot pull --ff-only
+if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed. Resolve the branch/upstream issue before building.' }
 $VersionFile = Join-Path $RepositoryRoot 'version'
 if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) { throw "Version file not found: $VersionFile" }
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -29,9 +43,9 @@ if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
 $OutputRoot = [System.IO.Path]::GetFullPath($OutputRoot)
 
 function Invoke-Checked {
-    param([Parameter(Mandatory)][string]$FilePath, [Parameter(Mandatory)][string[]]$Arguments)
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "Release step failed ($LASTEXITCODE): $FilePath" }
+    param([Parameter(Mandatory)][string]$ScriptPath, [Parameter(Mandatory)][string[]]$Arguments)
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ScriptPath @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Release step failed ($LASTEXITCODE): $ScriptPath" }
 }
 
 function Invoke-GitChecked {
@@ -44,8 +58,8 @@ $ServerInstallerScript = Join-Path $PSScriptRoot 'build-server-installer.ps1'
 $ClientInstallerScript = Join-Path $PSScriptRoot 'build-client-installer.ps1'
 
 Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundColor Cyan
-Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion,'-DeferReleaseCommit')
-Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-DeferReleaseCommit')
+Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion,'-DeferReleaseCommit','-SkipGitPull')
+Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-DeferReleaseCommit','-SkipGitPull')
 
 $serverInstallerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
 $server = Join-Path $OutputRoot "Server\$serverInstallerFileName"

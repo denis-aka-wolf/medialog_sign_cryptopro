@@ -4,13 +4,30 @@ param(
     [string]$Runtime = 'win-x64',
     [string]$OutputRoot = '',
     [string]$ProductVersion = '',
-    [switch]$DeferReleaseCommit
+    [switch]$DeferReleaseCommit,
+    [switch]$SkipGitPull
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+# Synchronize with the configured upstream before reading versions or building.
+if (-not $SkipGitPull) {
+    $branchName = & git -C $RepositoryRoot branch --show-current
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($branchName -join '').Trim())) {
+        throw 'Cannot determine the current Git branch. Check that HEAD is not detached.'
+    }
+    $workingTree = @(& git -C $RepositoryRoot status --porcelain)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Git working tree.' }
+    if ($workingTree.Count -gt 0) {
+        throw 'Git pull was not started because the working tree contains local changes. Commit, stash, or discard them first.'
+    }
+    Write-Host "Pulling latest changes for branch $($branchName.Trim())..." -ForegroundColor Cyan
+    & git -C $RepositoryRoot pull --ff-only
+    if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed. Resolve the branch/upstream issue before building.' }
+}
 $VersionFile = Join-Path $RepositoryRoot 'version'
 if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) { throw "Version file not found: $VersionFile" }
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })

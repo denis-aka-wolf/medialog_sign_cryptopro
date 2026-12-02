@@ -3,13 +3,30 @@ param(
     [string]$Configuration = 'Release',
     [string]$Runtime = 'win-x64',
     [string]$OutputRoot = '',
-    [switch]$DeferReleaseCommit
+    [switch]$DeferReleaseCommit,
+    [switch]$SkipGitPull
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+
+# Synchronize with the configured upstream before reading versions or building.
+if (-not $SkipGitPull) {
+    $branchName = & git -C $RepositoryRoot branch --show-current
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace(($branchName -join '').Trim())) {
+        throw 'Cannot determine the current Git branch. Check that HEAD is not detached.'
+    }
+    $workingTree = @(& git -C $RepositoryRoot status --porcelain)
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect Git working tree.' }
+    if ($workingTree.Count -gt 0) {
+        throw 'Git pull was not started because the working tree contains local changes. Commit, stash, or discard them first.'
+    }
+    Write-Host "Pulling latest changes for branch $($branchName.Trim())..." -ForegroundColor Cyan
+    & git -C $RepositoryRoot pull --ff-only
+    if ($LASTEXITCODE -ne 0) { throw 'git pull --ff-only failed. Resolve the branch/upstream issue before building.' }
+}
 $VersionFile = Join-Path $RepositoryRoot 'version'
 if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) { throw "Version file not found: $VersionFile" }
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
@@ -106,7 +123,53 @@ Write-Host "SHA-256: $hash"
 
 if (-not $DeferReleaseCommit) {
     $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)) { throw 'Invalid server version line in version file.' }
+    if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
+    $serverVersion = $Matches['version']
+    $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+    $record = [ordered]@{
+        createdAtUtc = [DateTime]::UtcNow.ToString('O')
+        buildType = 'client'
+        architecture = $Runtime
+        configuration = $Configuration
+        serverVersion = $serverVersion
+        clientVersion = $ProductVersion
+        client = [ordered]@{
+            deploymentBundle = 'artifacts/local/client'
+            installer = "Client/$installerFileName"
+            sha256 = $hash
+        }
+    }
+    $builds = @()
+    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
+        $old = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        if ($old.PSObject.Properties.Name -contains 'builds') { $builds = @($old.builds) }
+        else { $builds += $old }
+    }
+    $builds += [pscustomobject]$record
+    [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
+        ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+
+    $repositoryPrefix = $RepositoryRoot.TrimEnd('\','/') + [System.IO.Path]::DirectorySeparatorChar
+    if (-not $OutputRoot.StartsWith($repositoryPrefix, [System.StringComparison]::OrdinalIgnoreCase)) { throw "OutputRoot must be inside the repository to commit release artifacts: $OutputRoot" }
+    $relativeOutputRoot = $OutputRoot.Substring($repositoryPrefix.Length).TrimEnd('\','/').Replace('\','/')
+    $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
+    $previousGitIndex = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $gitIndexPath
+        & git -C $RepositoryRoot read-tree HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
+        & git -C $RepositoryRoot add --force -- "$relativeOutputRoot/Client/$installerFileName" "$relativeOutputRoot/release-manifest.json"
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for client build artifacts.' }
+        & git -C $RepositoryRoot commit -m "Build client installer $ProductVersion"
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for client build artifacts.' }
+    } finally {
+        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $previousGitIndex }
+        if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
+    }
+    Write-Host "Client build history entries: $($builds.Count)"
+}
+) { throw 'Invalid server version line in version file.' }
     $serverVersion = $Matches['version']
     $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
     $record = [ordered]@{
