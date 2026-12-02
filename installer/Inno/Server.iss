@@ -2,6 +2,9 @@
 #ifndef InstallerOutputDir
   #define InstallerOutputDir RepoRoot + "artifacts\installer-staging"
 #endif
+#ifndef InstallerBinaryOutputDir
+  #define InstallerBinaryOutputDir RepoRoot + "artifacts\local\installers\Server"
+#endif
 #ifndef ServerPayloadDir
   #define ServerPayloadDir RepoRoot + "artifacts\installer-staging\Server\Service"
 #endif
@@ -35,7 +38,7 @@ SetupLogging=yes
 UninstallLogging=yes
 SetupIconFile={#RepoRoot}client\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\Medialog.SigningService.exe
-OutputDir={#InstallerOutputDir}\Installers\Server
+OutputDir={#InstallerBinaryOutputDir}
 OutputBaseFilename=medialog_sign_cryptopro_server_{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
