@@ -52,6 +52,8 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 - Helper включает Service SID типа `UNRESTRICTED`, применяет ACL по SID службы, регистрирует и запускает службу.
 - При обновлении legacy-служба `MedialogSigningService` останавливается; она остаётся зарегистрированной, но её автозапуск отключается для безопасного отката.
 - Helper настраивает firewall rule и ждёт HTTPS `/api/v1/health`.
+- После health check ServiceProvisioner проверяет публичную цепочку и устанавливает Root CA в `LocalMachine\\Root`, Issuing CA в `LocalMachine\\CA`. В machine stores импортируются только публичные сертификаты без private keys; ключи и TLS leaf остаются в `CurrentUser\\MY` службы.
+- Публичные копии для повторных обновлений сохраняются в защищённом `%ProgramData%\\Medialog\\SigningService\\trust`. ACL допускает SYSTEM/Administrators и явно запрещает доступ Service SID `NT SERVICE\\MedialogSign`, включая LocalSystem service token.
 - После успешного health check итоговая страница показывает advertised URL, localhost, 127.0.0.1, имя компьютера, определённое DNS/FQDN и активные IPv4-адреса сетевых интерфейсов.
 - Существующая конфигурация резервируется и объединяется с defaults; ProgramData сохраняется при обычном удалении.
 
@@ -75,10 +77,10 @@ Health check не подтверждает доступ к приватному 
 ## Сохранение данных и удаление
 
 Server:
-- обычное удаление удаляет службу, продуктовую firewall rule и application binaries;
+- обычное удаление удаляет службу, продуктовую firewall rule, application binaries и только принадлежащие установщику CA-сертификаты из `LocalMachine\\Root`/`LocalMachine\\CA`;
 - сохраняет `%ProgramData%\Medialog\SigningService`, включая registry, PKI lifecycle state, logs, backups и retained appsettings;
 - full cleanup удаляет ProgramData только после отдельного подтверждения;
-- сертификаты/закрытые ключи Windows и CryptoPro автоматически не удаляются;
+- закрытые ключи Windows/CryptoPro автоматически не удаляются; уже существовавшие до установки CA-сертификаты без installer Friendly Name не удаляются;
 - Виртуальная service identity не создаёт локального пользователя и не требует отдельного управления паролем или `SeServiceLogonRight`.
 
 Client:
