@@ -532,7 +532,7 @@ internal static class Program
         Version? installedVersion = null;
         if (installed && File.Exists(executable))
         {
-            installedVersionText = FileVersionInfo.GetVersionInfo(executable).ProductVersion ?? "";
+            installedVersionText = FileVersionInfo.GetVersionInfo(executable).FileVersion ?? "";
             if (Version.TryParse(installedVersionText, out var parsed))
                 installedVersion = parsed;
         }
@@ -561,7 +561,7 @@ internal static class Program
         if (!File.Exists(executable))
             throw new InvalidOperationException("Не найден исполняемый файл установленной версии. Безопасное сравнение версий невозможно.");
 
-        var installedText = FileVersionInfo.GetVersionInfo(executable).ProductVersion ?? "";
+        var installedText = FileVersionInfo.GetVersionInfo(executable).FileVersion ?? "";
         if (!Version.TryParse(installedText, out var installedVersion))
             throw new InvalidOperationException($"Не удалось определить версию установленного сервера: '{installedText}'. Обновление остановлено.");
 
