@@ -15,7 +15,21 @@ if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
     throw "Version file not found: $VersionFile"
 }
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-if ($versionLines.Count -ne 2 -or $versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)
+if ($versionLines.Count -ne 2) {
+    throw "Version file must contain exactly two lines: s<major.minor.patch> and c<major.minor.patch>."
+}
+if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') {
+    throw "Invalid server version line in $VersionFile"
+}
+$ProductVersionFromFile = $Matches['version']
+if ($versionLines[1] -notmatch '^c(?<version>\d+\.\d+\.\d+)$') {
+    throw "Invalid client version line in $VersionFile"
+}
+if (-not [string]::IsNullOrWhiteSpace($ProductVersion) -and $ProductVersion -ne $ProductVersionFromFile) {
+    throw "Requested ProductVersion '$ProductVersion' does not match server version '$ProductVersionFromFile' in version file."
+}
+$ProductVersion = $ProductVersionFromFile
+
 if ([string]::IsNullOrWhiteSpace($OutputRoot)) {
     $OutputRoot = Join-Path $RepositoryRoot 'artifacts\local\installers'
 }
