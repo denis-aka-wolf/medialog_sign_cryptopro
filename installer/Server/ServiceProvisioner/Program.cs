@@ -904,6 +904,11 @@ internal static class Program
                 $"Публичный сертификат Medialog Root CA не создан: {rootCertificatePath}");
 
         using var rootCertificate = new X509Certificate2(rootCertificatePath);
+        var issuingCertificatePath = Path.Combine(DataRoot, "pki", "issuing-ca.cer");
+        if (!File.Exists(issuingCertificatePath))
+            throw new InvalidOperationException(
+                $"Публичный сертификат Medialog Issuing CA не создан: {issuingCertificatePath}");
+        using var issuingCertificate = new X509Certificate2(issuingCertificatePath);
         using var handler = new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback = (request, certificate, platformChain, sslErrors) =>
@@ -917,6 +922,7 @@ internal static class Program
                 using var customChain = new X509Chain();
                 customChain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
                 customChain.ChainPolicy.CustomTrustStore.Add(rootCertificate);
+                customChain.ChainPolicy.ExtraStore.Add(issuingCertificate);
                 customChain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
                 customChain.ChainPolicy.VerificationFlags = X509VerificationFlags.NoFlag;
                 customChain.ChainPolicy.DisableCertificateDownloads = true;
