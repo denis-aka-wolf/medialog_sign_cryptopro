@@ -8,12 +8,12 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-$manifestPath = Join-Path $RepositoryRoot 'release-manifest.json'
-$legacyManifestPath = Join-Path $OutputRoot 'release-manifest.json'
+$manifestPath = Join-Path $OutputRoot 'release-manifest.json'
+$legacyManifestPath = Join-Path $RepositoryRoot 'release-manifest.json'
 $builds = @()
 
-# Prefer the tracked history. On the first run, migrate the old ignored local
-# manifest so existing build records are not discarded.
+# Keep the cumulative manifest beside the installer outputs. Migrate the former
+# repository-root file only when the output-local manifest does not exist.
 $sourceManifestPath = $manifestPath
 if (-not (Test-Path -LiteralPath $sourceManifestPath -PathType Leaf) -and
     (Test-Path -LiteralPath $legacyManifestPath -PathType Leaf)) {
@@ -45,6 +45,8 @@ $manifest = [ordered]@{
     installerTechnology = 'Inno Setup (ISCC)'
     builds = @($builds)
 }
+
+New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
 
 $json = $manifest | ConvertTo-Json -Depth 20
 $tempPath = "$manifestPath.$([Guid]::NewGuid().ToString('N')).tmp"
