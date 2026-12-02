@@ -11,7 +11,7 @@
 #define AppId "{{F7F9CFF3-7D55-4D29-9C36-6C3D0C82E43A}}"
 #define AppName "Medialog Sign CryptoPro Server"
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 
 [Setup]
