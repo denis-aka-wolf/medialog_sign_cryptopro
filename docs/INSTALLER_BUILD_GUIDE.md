@@ -10,7 +10,7 @@ Installer 2.0 использует Inno Setup. Сборка состоит из 
 | artifacts/local/client/ | Полная папка развёртывания Flutter-клиента |
 | artifacts/local/installers/Server/Medialog-Server-Setup.exe | Установщик серверной службы |
 | artifacts/local/installers/Client/Medialog-Client-Setup.exe | Установщик клиента |
-| release-manifest.json в корне репозитория | Накопительная история всех серверных, клиентских и полных сборок с параметрами и SHA-256 |
+| artifacts/local/installers/release-manifest.json | Локальная накопительная история всех серверных, клиентских и полных сборок с параметрами и SHA-256 |
 
 Сборка выполняется локально на Windows x64. Инструкции не требуют запуска GitHub Actions.
 
@@ -90,7 +90,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-client-insta
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
 ~~~
 
-Оркестратор вызывает серверный и клиентский сценарии последовательно, проверяет оба EXE и добавляет одну запись типа `full` в корневой `release-manifest.json`.
+Оркестратор вызывает серверный и клиентский сценарии последовательно, проверяет оба EXE и добавляет одну запись типа `full` в `artifacts/local/installers/release-manifest.json`.
 
 Параметры:
 
@@ -193,10 +193,10 @@ artifacts/local/
     Server/Medialog-Server-Setup.exe
     Client/Medialog-Client-Setup.exe
     Installers/Client/             # промежуточный Client Setup от ISCC
-release-manifest.json              # история сборок, отслеживается Git
+installers/release-manifest.json   # локальная история сборок, не отслеживается Git
 ~~~
 
-artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы. Корневой `release-manifest.json` содержит только метаданные и SHA-256, без EXE и deployment bundle.
+artifacts/local — результаты сборки, они не должны коммититься в Git. Передавать следует итоговые EXE из installers/Server и installers/Client, а не промежуточные файлы. `installers/release-manifest.json` содержит только метаданные и SHA-256, без EXE и deployment bundle; файл остаётся локальным и не отправляется в Git.
 
 ## 6. Проверка результата
 
@@ -205,7 +205,7 @@ $server = '.\artifacts\local\installers\Server\Medialog-Server-Setup.exe'
 $client = '.\artifacts\local\installers\Client\Medialog-Client-Setup.exe'
 Get-Item $server, $client | Select-Object FullName, Length, LastWriteTime
 Get-FileHash $server, $client -Algorithm SHA256
-Get-Content '.\release-manifest.json'
+Get-Content '.\artifacts\local\installers\release-manifest.json'
 ~~~
 
 Проверить наличие обоих файлов, ненулевой размер, совпадение SHA-256 с манифестом и запуск на чистой тестовой Windows x64 машине. Манифест фиксирует хеши, но не является цифровой подписью. Описанные скрипты не выполняют Authenticode signing. Для публичного релиза следует отдельно подписать EXE доверенным сертификатом и проверить подпись.
@@ -229,14 +229,14 @@ Get-Content '.\release-manifest.json'
 
 ## 9. История сборок, коммит и отправка в Git
 
-Каждая успешная самостоятельная сборка добавляет одну запись в корневой `release-manifest.json`:
+Каждая успешная самостоятельная сборка добавляет одну запись в `artifacts/local/installers/release-manifest.json`:
 - `buildType: server` — серверный установщик;
 - `buildType: client` — клиентский установщик;
 - `buildType: full` — оба установщика в рамках одного полного релиза.
 
-Манифест дополняется, а не перезаписывается. Если корневого файла ещё нет, общий helper сначала переносит историю из прежнего локального файла `artifacts/local/installers/release-manifest.json`, если он существует. Затем запись добавляется в корневой файл атомарной заменой.
+Манифест дополняется, а не перезаписывается. Если файл в `artifacts/local/installers/` отсутствует, общий helper переносит историю из прежнего корневого `release-manifest.json`, если он существует. Затем новая запись добавляется в локальный файл атомарной заменой.
 
-После успешной отдельной серверной сборки коммитятся обновлённый `version` и манифест. После клиентской сборки коммитится манифест. Полная сборка коммитит оба файла одним коммитом. После коммита скрипт автоматически выполняет `git push` в upstream текущей ветки. При ошибке push скрипт сообщает, что коммит уже создан локально, но не отправлен.
+После успешной отдельной серверной или полной сборки коммитится обновлённый `version`. Клиентская сборка сохраняет запись только в локальном манифесте и не создаёт отдельный Git-коммит, поскольку других отслеживаемых изменений нет. После коммита скрипт автоматически выполняет `git push` в upstream текущей ветки. При ошибке push скрипт сообщает, что коммит уже создан локально, но не отправлен.
 
 Перед началом сборки сценарии проверяют чистоту рабочего дерева и выполняют `git pull --ff-only`. Поэтому перед запуском необходимо синхронизировать локальную ветку с upstream. EXE, deployment bundles и staging остаются в игнорируемом `artifacts/local/` и в Git не отправляются.
 
