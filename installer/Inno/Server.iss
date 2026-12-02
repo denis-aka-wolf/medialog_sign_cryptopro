@@ -69,6 +69,7 @@ Name: "{group}\Удалить сервер и все данные"; Filename: "{
 
 [Code]
 var
+  ReinstallModePage: TInputOptionWizardPage;
   AccountPage: TInputOptionWizardPage;
   UserAccountPage: TInputQueryWizardPage;
   NetworkPage: TInputQueryWizardPage;
@@ -79,6 +80,10 @@ var
   CompletionPage: TWizardPage;
   CompletionMemo: TNewMemo;
   ConnectionInfoPath: string;
+  InstallationInfoPath: string;
+  ExistingInstallation: Boolean;
+  UpgradeAllowed: Boolean;
+  SelectedReinstallMode: Integer;
 
 function InitializeSetup(): Boolean;
 begin
@@ -88,6 +93,8 @@ begin
 end;
 
 procedure InitializeWizard;
+var
+  ResultCode: Integer;
 begin
   CompletionPage := CreateCustomPage(wpInstalling,
     'Установка завершена',
@@ -101,7 +108,18 @@ begin
   CompletionMemo.WordWrap := True;
   CompletionMemo.Text := 'После запуска службы здесь появятся адреса подключения.';
 
-  AccountPage := CreateInputOptionPage(wpWelcome,
+  ReinstallModePage := CreateInputOptionPage(wpWelcome,
+    'Режим обслуживания сервера',
+    'Обнаружена ранее установленная служба Medialog Sign.',
+    'Выберите, как поступить с существующими данными. Сертификаты и закрытые ключи Medialog сохраняются во всех режимах.',
+    True, False);
+  ReinstallModePage.Add('Полная переустановка: удалить базу данных и настройки, затем создать их заново');
+  ReinstallModePage.Add('Переустановка с сохранением базы данных и настроек');
+  ReinstallModePage.Add('Обновление: только если установленная версия ниже версии пакета');
+  ReinstallModePage.SelectedValueIndex := 1;
+  SelectedReinstallMode := 1;
+
+  AccountPage := CreateInputOptionPage(ReinstallModePage.ID,
     'Учётная запись Windows-службы',
     'Выберите, от имени какой учётной записи будет работать служба подписания.',
     'При обновлении существующей службы её текущая учётная запись сохраняется независимо от выбранного здесь значения.',
@@ -136,6 +154,19 @@ begin
   TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
   ExistingSettingsLoaded := False;
   ConnectionInfoPath := ExpandConstant('{tmp}\Medialog.ConnectionInfo.txt');
+  InstallationInfoPath := ExpandConstant('{tmp}\Medialog.InstallationInfo.ini');
+  ExistingInstallation := False;
+  UpgradeAllowed := False;
+  SelectedReinstallMode := 1;
+  if not Exec(TempHelperPath,
+      '--inspect-installation --install-root "' + WizardDirValue +
+      '" --package-version "{#AppVersion}" --output "' + InstallationInfoPath + '"',
+      '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    RaiseException('Не удалось определить состояние существующей установки сервера.');
+  if ResultCode <> 0 then
+    RaiseException('Не удалось безопасно определить установленную версию сервера.');
+  ExistingInstallation := GetIniInt('Installation', 'Installed', 0, InstallationInfoPath) = 1;
+  UpgradeAllowed := GetIniInt('Installation', 'CanUpgrade', 0, InstallationInfoPath) = 1;
 end;
 
 procedure LoadExistingSettings;
@@ -168,8 +199,30 @@ var
   PortValue: Integer;
 begin
   Result := True;
-  if CurPageID = wpWelcome then
-    LoadExistingSettings;
+  if CurPageID = ReinstallModePage.ID then
+  begin
+    SelectedReinstallMode := ReinstallModePage.SelectedValueIndex;
+    if SelectedReinstallMode = 0 then
+    begin
+      NetworkPage.Values[0] := '0.0.0.0';
+      NetworkPage.Values[1] := GetComputerNameString;
+      NetworkPage.Values[2] := '8443';
+      ExistingSettingsLoaded := True;
+    end
+    else
+      LoadExistingSettings;
+
+    if (SelectedReinstallMode = 2) and (not UpgradeAllowed) then
+    begin
+      MsgBox(
+        'Режим обновления недоступен. Установленная версия должна быть строго ниже версии пакета ' +
+        '{#AppVersion}.' + #13#10 +
+        'Установленная версия: ' + GetIniString('Installation', 'InstalledVersion', 'не определена', InstallationInfoPath),
+        mbError, MB_OK);
+      Result := False;
+      exit;
+    end;
+  end;
 
   if CurPageID = UserAccountPage.ID then
   begin
@@ -376,6 +429,24 @@ begin
   HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
   ScPath := ExpandConstant('{sys}\sc.exe');
 
+  { Re-check the strict version rule immediately before any service/file mutation. }
+  if ExistingInstallation and (SelectedReinstallMode = 2) then
+  begin
+    if not Exec(TempHelperPath,
+        '--validate-upgrade --install-root "' + WizardDirValue +
+        '" --package-version "{#AppVersion}"',
+        '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      Result := 'Не удалось повторно проверить версию установленного сервера. Обновление отменено.';
+      exit;
+    end;
+    if ResultCode <> 0 then
+    begin
+      Result := 'Обновление запрещено: установленная версия не ниже версии пакета или не удалось достоверно определить версию.';
+      exit;
+    end;
+  end;
+
   { Install/validate CryptoPro prerequisites before stopping or changing an existing service. }
   if not EnsureCryptoProRuntime(NeedsRestart, FailureMessage) then
   begin
@@ -417,7 +488,8 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  Result := (PageID = UserAccountPage.ID) and (AccountPage.SelectedValueIndex <> 2);
+  Result := ((PageID = ReinstallModePage.ID) and (not ExistingInstallation)) or
+    ((PageID = UserAccountPage.ID) and (AccountPage.SelectedValueIndex <> 2));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -435,6 +507,8 @@ begin
     if AccountPage.SelectedValueIndex = 2 then AccountMode := 'user';
     Params := '--install --install-root "' + ExpandConstant('{app}') +
       '" --account-mode "' + AccountMode + '"';
+    if ExistingInstallation and (SelectedReinstallMode = 0) then
+      Params := Params + ' --full-reinstall';
     if AccountPage.SelectedValueIndex = 2 then
       Params := Params + ' --service-account "' + Trim(UserAccountPage.Values[0]) + '"';
     Params := Params + ' --result-file "' + ConnectionInfoPath + '"';
@@ -465,8 +539,8 @@ begin
   if Pos('/FULLCLEANUP', Uppercase(GetCmdTail)) > 0 then
   begin
     Result := MsgBox(
-      'ВНИМАНИЕ: будут удалены база реестра клиентов, состояние PKI, журналы и резервные копии из ProgramData. Закрытые ключи в хранилище Windows не удаляются автоматически.' + #13#10 + #13#10 +
-      'Перед продолжением убедитесь, что у вас есть проверенная резервная копия. Продолжить полное удаление?',
+      'ВНИМАНИЕ: будут удалены база данных, настройки, журналы и резервные копии. Сертификаты Medialog, закрытые ключи CA/TLS и состояние PKI сохраняются.' + #13#10 + #13#10 +
+      'Перед продолжением убедитесь, что у вас есть проверенная резервная копия. Продолжить удаление данных приложения?',
       mbCriticalError, MB_YESNO) = IDYES;
     if not Result then exit;
   end;
