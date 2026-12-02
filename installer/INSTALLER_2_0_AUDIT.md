@@ -41,7 +41,7 @@ Bridge помещается в `artifacts/local/server/native-bridge/cryptopro_n
 ## Текущая реализация Server Setup
 
 - Inno Setup требует UAC elevation и поддерживает Windows x64.
-- Мастер собирает bind IP, advertised DNS/IP и HTTPS port.
+- Мастер собирает bind IP, advertised DNS/IP и HTTPS port. При первой установке advertised DNS/IP по умолчанию равен имени компьютера; `localhost` из пакетного development appsettings не перезаписывает значение. Настройки действующей службы и сохранённая конфигурация ProgramData при переустановке сохраняются.
 - До остановки существующей службы выполняется Native Bridge preflight.
 - При необходимости устанавливается x64 CAdES Runtime, после чего preflight повторяется.
 - Внутреннее имя Windows-службы: `MedialogSign`.
