@@ -109,7 +109,7 @@ Invoke-Checked -FilePath $iscc -Arguments @(
     $InnoScript
 )
 
-$installerFileName = "Medialog-Client-Setup-$ProductVersion.exe"
+$installerFileName = "medialog_sign_cryptopro_client_$ProductVersion.exe"
 $installer = Join-Path $OutputRoot "Installers\Client\$installerFileName"
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Client installer was not produced: $installer" }
 $destination = Join-Path $InstallerRoot $installerFileName
