@@ -1013,7 +1013,7 @@ internal static class Program
             StoreName.Root, root, ManagedRootFriendlyName);
 
         WriteLog(
-            $"Machine certificate trust installed. Root={root.Thumbprint}; Issuing={issuing.Thumbprint}; stores=LocalMachine\\\\Root,LocalMachine\\\\CA.");
+            $"Machine certificate trust installed. Root={root.Thumbprint}; Issuing={issuing.Thumbprint}; stores=LocalMachine\\Root,LocalMachine\\CA.");
     }
 
     private static void ValidateMedialogCaCertificates(
@@ -1107,10 +1107,10 @@ internal static class Program
 
         lines.Add(GetMachineStoreEntry(
             StoreName.Root, StoreLocation.LocalMachine, rootPath,
-            "LocalMachine\\\\Root / Medialog Root CA"));
+            "LocalMachine\\Root / Medialog Root CA"));
         lines.Add(GetMachineStoreEntry(
             StoreName.CertificateAuthority, StoreLocation.LocalMachine, issuingPath,
-            "LocalMachine\\\\CA / Medialog Issuing CA"));
+            "LocalMachine\\CA / Medialog Issuing CA"));
         return string.Join(Environment.NewLine, lines);
     }
 
