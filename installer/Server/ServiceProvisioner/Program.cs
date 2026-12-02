@@ -498,15 +498,8 @@ internal static class Program
             if (service == IntPtr.Zero)
             {
                 var error = Marshal.GetLastWin32Error();
-                if (error == 1060)
-                {
-                    service = Native.OpenService(manager, LegacyServiceName, 0x0001);
-                    if (service == IntPtr.Zero && Marshal.GetLastWin32Error() == 1060)
-                        return null;
-                }
-                if (service == IntPtr.Zero)
-                    throw new Win32Exception(Marshal.GetLastWin32Error(),
-                        "Не удалось прочитать конфигурацию существующей службы.");
+                if (error == 1060) return null;
+                throw new Win32Exception(error, "Не удалось прочитать конфигурацию существующей службы.");
             }
 
             Native.QueryServiceConfig(service, IntPtr.Zero, 0, out var required);
@@ -533,7 +526,7 @@ internal static class Program
             throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
 
         var installedAccount = GetServiceAccount();
-        var installed = installedAccount is not null;
+        var installed = installedAccount is not null || IsLegacyServiceInstalled();
         var retainedAccount = installedAccount ?? ReadRetainedServiceAccount();
         var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
         string installedVersionText = "";
@@ -563,7 +556,7 @@ internal static class Program
         if (!Version.TryParse(packageVersionText, out var packageVersion))
             throw new ArgumentException($"Некорректная версия устанавливаемого пакета: {packageVersionText}");
 
-        if (GetServiceAccount() is null)
+        if (GetServiceAccount() is null && !IsLegacyServiceInstalled())
             throw new InvalidOperationException("Режим «Обновление» доступен только при наличии установленной службы.");
 
         var executable = Path.Combine(Path.GetFullPath(installRoot), "Medialog.SigningService.exe");
@@ -605,6 +598,12 @@ internal static class Program
             if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
             else File.Delete(entry);
         }
+    }
+
+    private static bool IsLegacyServiceInstalled()
+    {
+        var query = RunProcess("sc.exe", $"query {LegacyServiceName}");
+        return query.ExitCode == 0;
     }
 
     private static string? ReadRetainedServiceAccount()
