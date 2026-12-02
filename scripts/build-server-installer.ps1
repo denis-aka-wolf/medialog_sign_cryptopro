@@ -147,8 +147,6 @@ Write-Host "Next server version: $nextServerVersion"
 Write-Host "Client version unchanged: $clientVersion"
 
 if (-not $DeferReleaseCommit) {
-    # Build metadata stays local under artifacts/ and is intentionally excluded from Git.
-    $manifestPath = Join-Path $OutputRoot 'release-manifest.json'
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
         buildType = 'server'
@@ -167,15 +165,13 @@ if (-not $DeferReleaseCommit) {
             sha256 = $hash
         }
     }
-    $builds = @()
-    if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {
-        $old = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        if ($old.PSObject.Properties.Name -contains 'builds') { $builds = @($old.builds) }
-        else { $builds += $old }
+
+    $manifestScript = Join-Path $PSScriptRoot 'update-release-manifest.ps1'
+    if (-not (Test-Path -LiteralPath $manifestScript -PathType Leaf)) {
+        throw "Release manifest helper not found: $manifestScript"
     }
-    $builds += [pscustomobject]$record
-    [ordered]@{ product = 'Medialog Sign CryptoPro'; installerGeneration = '2.0'; installerTechnology = 'Inno Setup (ISCC)'; builds = @($builds) } |
-        ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $manifestResult = & $manifestScript -Record $record -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
+    Write-Host "Server build history entries: $($manifestResult.BuildCount)"
 
     $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-release-index-" + [Guid]::NewGuid().ToString('N'))
     $previousGitIndex = $env:GIT_INDEX_FILE
@@ -183,20 +179,26 @@ if (-not $DeferReleaseCommit) {
         $env:GIT_INDEX_FILE = $gitIndexPath
         & git -C $RepositoryRoot read-tree HEAD
         if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
-        & git -C $RepositoryRoot add --force -- version
-        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for the updated version file.' }
-        & git -C $RepositoryRoot commit -m "Bump server version after build to $nextServerVersion"
-        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the updated version file.' }
-    } finally {
-        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue } else { $env:GIT_INDEX_FILE = $previousGitIndex }
+        & git -C $RepositoryRoot add --force -- version release-manifest.json
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for version and release manifest.' }
+        & git -C $RepositoryRoot commit -m "Build server installer $ProductVersion; bump server version to $nextServerVersion"
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the server release.' }
+    }
+    finally {
+        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue }
+        else { $env:GIT_INDEX_FILE = $previousGitIndex }
         if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
         if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
     }
 
-    # The release commit used a temporary index. Refresh the repository index
-    # after restoring GIT_INDEX_FILE so the working tree is clean at the new HEAD.
     & git -C $RepositoryRoot read-tree HEAD
-    if ($LASTEXITCODE -ne 0) { throw 'Git index refresh failed after the server version commit.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Git index refresh failed after the server release commit.' }
 
-    Write-Host "Server build history entries: $($builds.Count)"
+    $branchName = (& git -C $RepositoryRoot branch --show-current | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branchName)) {
+        throw 'Cannot determine the current branch for pushing the server release.'
+    }
+    & git -C $RepositoryRoot push
+    if ($LASTEXITCODE -ne 0) { throw "Server release was committed locally, but git push failed for branch '$branchName'." }
+    Write-Host "Server release commit pushed to origin/$branchName." -ForegroundColor Green
 }
