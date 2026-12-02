@@ -121,11 +121,22 @@ Write-Host "Client bundle: $BundleRoot"
 Write-Host "Client installer: $destination"
 Write-Host "SHA-256: $hash"
 
-if (-not $DeferReleaseCommit) {
-    $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($versionLines[0] -notmatch '^s(?<version>\d+\.\d+\.\d+)$') { throw 'Invalid server version line in version file.' }
-    $serverVersion = $Matches['version']
+# Advance the client patch version only after the installer exists and its hash is known.
+$versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+if ($versionLines.Count -ne 2) { throw 'Version file must contain exactly two lines before advancing the client version.' }
+if ($versionLines[0] -notmatch '^s(?<version>\\d+\\.\\d+\\.\\d+)$') { throw 'Invalid server version line in version file.' }
+$serverVersion = $Matches['version']
+if ($versionLines[1] -notmatch '^c(?<version>\\d+\\.\\d+\\.\\d+)$') { throw 'Invalid client version line in version file.' }
+if ($Matches['version'] -ne $ProductVersion) {
+    throw "Client version changed during the build. Expected '$ProductVersion', found '$($Matches['version])'."
+}
+$versionParts = $ProductVersion.Split('.')
+$nextClientVersion = "$($versionParts[0]).$($versionParts[1]).$([int]$versionParts[2] + 1)"
+$updatedVersionContent = "s$serverVersion`r`nc$nextClientVersion`r`n"
+[System.IO.File]::WriteAllText($VersionFile, $updatedVersionContent, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Next client version: $nextClientVersion" -ForegroundColor Green
 
+if (-not $DeferReleaseCommit) {
     $record = [ordered]@{
         createdAtUtc = [DateTime]::UtcNow.ToString('O')
         buildType = 'client'
@@ -146,7 +157,34 @@ if (-not $DeferReleaseCommit) {
     }
     $manifestResult = & $manifestScript -Record $record -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
     Write-Host "Client build history entries: $($manifestResult.BuildCount)"
-
     Write-Host "Client build history saved locally: $($manifestResult.Path)" -ForegroundColor Green
 
+    $gitIndexPath = Join-Path ([System.IO.Path]::GetTempPath()) ("medialog-client-release-index-" + [Guid]::NewGuid().ToString('N'))
+    $previousGitIndex = $env:GIT_INDEX_FILE
+    try {
+        $env:GIT_INDEX_FILE = $gitIndexPath
+        & git -C $RepositoryRoot read-tree HEAD
+        if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
+        & git -C $RepositoryRoot add --force -- version
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for version file.' }
+        & git -C $RepositoryRoot commit -m "Build client installer $ProductVersion; bump client version to $nextClientVersion"
+        if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the client release.' }
+    }
+    finally {
+        if ($null -eq $previousGitIndex) { Remove-Item Env:\GIT_INDEX_FILE -ErrorAction SilentlyContinue }
+        else { $env:GIT_INDEX_FILE = $previousGitIndex }
+        if (Test-Path -LiteralPath $gitIndexPath) { Remove-Item -LiteralPath $gitIndexPath -Force -ErrorAction SilentlyContinue }
+        if (Test-Path -LiteralPath ($gitIndexPath + '.lock')) { Remove-Item -LiteralPath ($gitIndexPath + '.lock') -Force -ErrorAction SilentlyContinue }
+    }
+
+    & git -C $RepositoryRoot read-tree HEAD
+    if ($LASTEXITCODE -ne 0) { throw 'Git index refresh failed after the client release commit.' }
+
+    $branchName = (& git -C $RepositoryRoot branch --show-current | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branchName)) {
+        throw 'Cannot determine the current branch for pushing the client release.'
+    }
+    & git -C $RepositoryRoot push origin "HEAD:refs/heads/$branchName"
+    if ($LASTEXITCODE -ne 0) { throw "Client release was committed locally, but git push failed for branch '$branchName'." }
+    Write-Host "Client release commit pushed to origin/$branchName." -ForegroundColor Green
 }
