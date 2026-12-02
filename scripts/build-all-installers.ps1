@@ -61,9 +61,9 @@ Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundCo
 Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion,'-DeferReleaseCommit','-SkipGitPull')
 Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-DeferReleaseCommit','-SkipGitPull')
 
-$serverInstallerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
+$serverInstallerFileName = "medialog_sign_cryptopro_server_$ProductVersion.exe"
 $server = Join-Path $OutputRoot "Server\$serverInstallerFileName"
-$clientInstallerFileName = "Medialog-Client-Setup-$ClientVersion.exe"
+$clientInstallerFileName = "medialog_sign_cryptopro_client_$ClientVersion.exe"
 $client = Join-Path $OutputRoot "Client\$clientInstallerFileName"
 foreach ($path in @($server,$client)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" } }
 
