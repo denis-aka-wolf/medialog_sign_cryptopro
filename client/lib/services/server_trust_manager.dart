@@ -214,12 +214,12 @@ class ServerTrustManager {
       return [
         '===== $title =====',
         'FILE: $path',
-        'SHA-1: \${sha1.exitCode == 0 ? _extractHash(sha1.stdout.toString()) : "ERROR: \${sha1.stderr}"}',
-        'SHA-256: \${sha256.exitCode == 0 ? _extractHash(sha256.stdout.toString()) : "ERROR: \${sha256.stderr}"}',
+        'SHA-1: ${sha1.exitCode == 0 ? _extractHash(sha1.stdout.toString()) : "ERROR: ${sha1.stderr}"}',
+        'SHA-256: ${sha256.exitCode == 0 ? _extractHash(sha256.stdout.toString()) : "ERROR: ${sha256.stderr}"}',
         'CERTIFICATE DETAILS (certutil -dump):',
         dump.stdout.toString(),
         if (dump.stderr.toString().trim().isNotEmpty)
-          'DUMP STDERR: \${dump.stderr}',
+          'DUMP STDERR: ${dump.stderr}',
       ].join('\n');
     }
 
@@ -239,10 +239,10 @@ class ServerTrustManager {
       await describe('ISSUING CA RECEIVED FROM SERVER', issuingPath),
       '',
       '===== ROOT CA IN CURRENT USER TRUST STORE =====',
-      'certutil exit code: \${installed.exitCode}',
+      'certutil exit code: ${installed.exitCode}',
       installed.stdout.toString(),
       if (installed.stderr.toString().trim().isNotEmpty)
-        'STORE STDERR: \${installed.stderr}',
+        'STORE STDERR: ${installed.stderr}',
     ].join('\n');
   }
 
