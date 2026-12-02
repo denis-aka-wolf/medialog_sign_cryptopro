@@ -123,13 +123,11 @@ Invoke-Checked -FilePath 'powershell.exe' -Arguments @('-NoProfile','-ExecutionP
 
 Write-Host '[4/5] Compiling server installer...' -ForegroundColor Cyan
 $iscc = Get-InnoCompiler
-Invoke-Checked -FilePath $iscc -Arguments @("/DServerPayloadDir=$PayloadRoot","/DBridgePayloadDir=$BridgeSourceRoot","/DInstallerOutputDir=$StagingRoot","/DAppVersion=$ProductVersion",$InnoScript)
+Invoke-Checked -FilePath $iscc -Arguments @("/DServerPayloadDir=$PayloadRoot","/DBridgePayloadDir=$BridgeSourceRoot","/DInstallerOutputDir=$StagingRoot","/DInstallerBinaryOutputDir=$InstallerRoot","/DAppVersion=$ProductVersion",$InnoScript)
 
 $installerFileName = "medialog_sign_cryptopro_server_$ProductVersion.exe"
-$installer = Join-Path $StagingRoot "Installers\Server\$installerFileName"
-if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) { throw "Server installer was not produced: $installer" }
 $destination = Join-Path $InstallerRoot $installerFileName
-Copy-Item -LiteralPath $installer -Destination $destination -Force
+if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) { throw "Server installer was not produced: $destination" }
 $hash = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash
 
 Write-Host '[5/5] Server installer ready.' -ForegroundColor Green
