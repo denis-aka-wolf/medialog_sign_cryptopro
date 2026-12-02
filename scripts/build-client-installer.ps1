@@ -147,16 +147,6 @@ if (-not $DeferReleaseCommit) {
     $manifestResult = & $manifestScript -Record $record -RepositoryRoot $RepositoryRoot -OutputRoot $OutputRoot
     Write-Host "Client build history entries: $($manifestResult.BuildCount)"
 
-    & git -C $RepositoryRoot add --force -- release-manifest.json
-    if ($LASTEXITCODE -ne 0) { throw 'Git add failed for release-manifest.json.' }
-    & git -C $RepositoryRoot commit -m "Build client installer $ProductVersion"
-    if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the client release manifest.' }
+    Write-Host "Client build history saved locally: $($manifestResult.Path)" -ForegroundColor Green
 
-    $branchName = (& git -C $RepositoryRoot branch --show-current | Out-String).Trim()
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($branchName)) {
-        throw 'Cannot determine the current branch for pushing the client release.'
-    }
-    & git -C $RepositoryRoot push origin "HEAD:refs/heads/$branchName"
-    if ($LASTEXITCODE -ne 0) { throw "Client release was committed locally, but git push failed for branch '$branchName'." }
-    Write-Host "Client release commit pushed to origin/$branchName." -ForegroundColor Green
 }
