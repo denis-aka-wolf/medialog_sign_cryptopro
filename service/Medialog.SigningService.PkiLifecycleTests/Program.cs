@@ -90,6 +90,22 @@ internal static class Program
                 await automaticManager.StopAsync(CancellationToken.None);
             }
 
+            var sanRefreshIssuer = new TestCertificateIssuer(refreshRequired: true);
+            using (var sanRefreshManager = new PkiLifecycleManager(
+                options, initialization, sanRefreshIssuer,
+                loggerFactory.CreateLogger<PkiLifecycleManager>()))
+            {
+                var before = sanRefreshManager.CurrentServerCertificate.Thumbprint;
+                var result = await sanRefreshManager.RotateServerCertificateAsync(
+                    "network-change-test", force: false);
+                Check("SAN change rotates a certificate before its expiry window",
+                    result.Rotated && result.Code == "ROTATED");
+                Check("SAN refresh invokes the certificate issuer",
+                    sanRefreshIssuer.CallCount == 1);
+                Check("SAN refresh replaces the active certificate",
+                    sanRefreshManager.CurrentServerCertificate.Thumbprint != before);
+            }
+
             var failingIssuer = new TestCertificateIssuer(throwOnIssue: true);
             using (var failingManager = new PkiLifecycleManager(
                 options, initialization, failingIssuer, loggerFactory.CreateLogger<PkiLifecycleManager>()))
@@ -247,11 +263,11 @@ internal static class Program
     }
 }
 
-internal sealed class TestCertificateIssuer(bool throwOnIssue = false) : IServerCertificateIssuer
+internal sealed class TestCertificateIssuer(bool throwOnIssue = false, bool refreshRequired = false) : IServerCertificateIssuer
 {
     public int CallCount { get; private set; }
 
-    public bool RequiresServerCertificateRefresh(X509Certificate2 certificate) => false;
+    public bool RequiresServerCertificateRefresh(X509Certificate2 certificate) => refreshRequired;
 
     public X509Certificate2 IssueReplacementServerCertificate(
         X509Certificate2 issuingCa, X509Certificate2 rootCa)
