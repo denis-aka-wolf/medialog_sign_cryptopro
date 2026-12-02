@@ -231,6 +231,10 @@ internal static class Program
 
         if (fullReinstall)
         {
+            // Do not touch ProgramData while either current or legacy service can
+            // still hold log/database handles. Inno Setup stops the service too,
+            // but the provisioner must enforce this invariant itself.
+            StopService();
             ResetApplicationDataPreservingPki();
             if (File.Exists(configPath)) File.Delete(configPath);
             WriteLog("Full reinstall selected: application database/configuration/logs were reset; PKI certificates, private keys, trust stores and lifecycle state were preserved.");
@@ -590,14 +594,36 @@ internal static class Program
                 {
                     if (Path.GetFileName(child).Equals("pki-lifecycle.json", StringComparison.OrdinalIgnoreCase))
                         continue;
-                    if (Directory.Exists(child)) Directory.Delete(child, recursive: true);
+                    if (Directory.Exists(child)) DeleteDirectoryWithRetry(child);
                     else File.Delete(child);
                 }
                 continue;
             }
 
-            if (Directory.Exists(entry)) Directory.Delete(entry, recursive: true);
+            if (Directory.Exists(entry)) DeleteDirectoryWithRetry(entry);
             else File.Delete(entry);
+        }
+    }
+
+    private static void DeleteDirectoryWithRetry(string directory)
+    {
+        const int attempts = 20;
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+                return;
+            }
+            catch (IOException) when (attempt < attempts)
+            {
+                Thread.Sleep(500);
+            }
+            catch (UnauthorizedAccessException) when (attempt < attempts)
+            {
+                Thread.Sleep(500);
+            }
         }
     }
 
@@ -1373,10 +1399,43 @@ internal static class Program
         for (var i = 0; i < 40; i++)
         {
             var query = RunProcess("sc.exe", $"query {serviceName}");
-            if (query.ExitCode != 0 || query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase)) return;
+            if (query.ExitCode != 0) return;
+            if (query.Output.Contains("STOPPED", StringComparison.OrdinalIgnoreCase))
+            {
+                WaitForServiceProcessExit(serviceName);
+                return;
+            }
             Thread.Sleep(500);
         }
         throw new InvalidOperationException($"Служба {serviceName} не остановилась за 20 секунд.");
+
+    }
+
+    private static void WaitForServiceProcessExit(string serviceName)
+    {
+        // SCM can report STOPPED just before the service process has completed
+        // teardown and released its file handles. Wait for the PID reported by
+        // queryex instead of racing recursive deletion against process shutdown.
+        var query = RunProcess("sc.exe", $"queryex {serviceName}");
+        if (query.ExitCode != 0) return;
+
+        var match = System.Text.RegularExpressions.Regex.Match(
+            query.Output, @"(?im)^\s*PID\s*:\s*(\d+)\s*$");
+        if (!match.Success || !int.TryParse(match.Groups[1].Value, out var processId) || processId <= 0)
+            return;
+
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (!process.WaitForExit(15000) && !process.HasExited)
+                throw new InvalidOperationException(
+                    $"Процесс службы {serviceName} (PID {processId}) не завершился после остановки.");
+        }
+        catch (ArgumentException)
+        {
+            // The process has already exited.
+        }
+    }
     }
 
     private static void RemoveService()
