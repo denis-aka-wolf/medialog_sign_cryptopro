@@ -40,7 +40,8 @@ Write-Host '=== MEDIALOG SIGN CRYPTOPRO: FULL WINDOWS RELEASE ===' -ForegroundCo
 Invoke-Checked -ScriptPath $ServerInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot,'-ProductVersion',$ProductVersion)
 Invoke-Checked -ScriptPath $ClientInstallerScript -Arguments @('-Configuration',$Configuration,'-Runtime',$Runtime,'-OutputRoot',$OutputRoot)
 
-$server = Join-Path $OutputRoot 'Server\Medialog-Server-Setup.exe'
+$serverInstallerFileName = "Medialog-Server-Setup-$ProductVersion.exe"
+$server = Join-Path $OutputRoot "Server\$serverInstallerFileName"
 $client = Join-Path $OutputRoot 'Client\Medialog-Client-Setup.exe'
 foreach ($path in @($server,$client)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Release artifact missing: $path" } }
 
@@ -54,7 +55,7 @@ $manifest = [ordered]@{
     createdAtUtc = [DateTime]::UtcNow.ToString('O')
     server = [ordered]@{
         deploymentBundle = 'artifacts/local/server'
-        installer = 'Server/Medialog-Server-Setup.exe'
+        installer = "Server/$serverInstallerFileName"
         nativeBridge = [ordered]@{
             path = 'artifacts/local/server/native-bridge/cryptopro_native_bridge.exe'
             sha256 = (Get-FileHash -LiteralPath (Join-Path $RepositoryRoot 'artifacts\local\server\native-bridge\cryptopro_native_bridge.exe') -Algorithm SHA256).Hash
