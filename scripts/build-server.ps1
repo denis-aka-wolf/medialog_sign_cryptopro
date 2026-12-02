@@ -81,7 +81,6 @@ try {
         '--self-contained', 'true',
         '--output', $StagingRoot,
         '-p:UseAppHost=true',
-        "-p:Version=$ProductVersion",
         "-p:Version=$ProductVersion"
     )
 
@@ -92,7 +91,8 @@ try {
         '--runtime', $RuntimeIdentifier,
         '--self-contained', 'true',
         '--output', (Join-Path $StagingRoot 'admin-bootstrap'),
-        '-p:UseAppHost=true'
+        '-p:UseAppHost=true',
+        "-p:Version=$ProductVersion"
     )
 
     Write-Host '[3/4] Building Native Bridge against shared CAdES SDK 2.0.15273...' -ForegroundColor Cyan
