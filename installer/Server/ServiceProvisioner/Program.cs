@@ -55,7 +55,7 @@ internal static class Program
                     PreserveConfigurationForUninstall();
                 RemoveService();
                 RemoveFirewallRule();
-                RemoveMachineTrust();
+                RemoveMachineTrust(preserveProtectedCopy: !options.ContainsKey("full-cleanup"));
                 if (options.ContainsKey("full-cleanup"))
                 {
                     var data = DataRoot;
@@ -255,6 +255,12 @@ internal static class Program
         var serviceSid = ResolveSid(ServiceAccount);
         ApplyAcl(DataRoot, serviceSid, "(OI)(CI)M");
         ApplyAcl(root, serviceSid, "(OI)(CI)RX");
+
+        // On upgrades, the recursive ProgramData ACL above also touched the
+        // protected trust directory. Reapply its deny before starting the service.
+        var existingTrustDirectory = Path.Combine(DataRoot, "trust");
+        if (Directory.Exists(existingTrustDirectory))
+            ProtectTrustDirectory(existingTrustDirectory);
 
         StartInstalledService();
         ConfigureFirewall(port);
@@ -1150,7 +1156,7 @@ internal static class Program
         }
     }
 
-    private static void RemoveMachineTrust()
+    private static void RemoveMachineTrust(bool preserveProtectedCopy)
     {
         EnsureAdministrator();
         var trustDirectory = Path.Combine(DataRoot, "trust");
@@ -1161,7 +1167,9 @@ internal static class Program
             StoreName.CertificateAuthority, Path.Combine(trustDirectory, "issuing-ca.cer"),
             ManagedIssuingFriendlyName);
 
-        if (Directory.Exists(trustDirectory))
+        // A normal uninstall keeps the protected public copies with the retained
+        // ProgramData state, so a later reinstall never trusts service-writable files.
+        if (!preserveProtectedCopy && Directory.Exists(trustDirectory))
             Directory.Delete(trustDirectory, recursive: true);
     }
 
