@@ -149,6 +149,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             StringComparer.OrdinalIgnoreCase);
 
         names.Add("localhost");
+        names.Add(IPAddress.Loopback.ToString());
         names.Add(Environment.MachineName);
 
         var hostName = Dns.GetHostName();
