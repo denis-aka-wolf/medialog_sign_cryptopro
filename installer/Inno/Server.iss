@@ -199,6 +199,9 @@ var
   PortValue: Integer;
 begin
   Result := True;
+  if (CurPageID = wpWelcome) and (not ExistingInstallation) then
+    LoadExistingSettings;
+
   if CurPageID = ReinstallModePage.ID then
   begin
     SelectedReinstallMode := ReinstallModePage.SelectedValueIndex;
