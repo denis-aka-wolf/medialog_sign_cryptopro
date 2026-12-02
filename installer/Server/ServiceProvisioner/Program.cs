@@ -534,9 +534,20 @@ internal static class Program
         var pki = signing?["Pki"]?.AsObject();
         var bind = https?["BindAddress"]?.ToString() ?? "0.0.0.0";
         var port = https?["Port"]?.ToString() ?? "8443";
-        var advertised = pki?["ServerDnsNames"] is JsonArray names && names.Count > 0
-            ? names[0]?.ToString() ?? Environment.MachineName
-            : Environment.MachineName;
+        var advertised = pki?["AdvertisedServerName"]?.ToString();
+        if (string.IsNullOrWhiteSpace(advertised))
+        {
+            // Legacy configurations stored localhost first because ServerDnsNames
+            // also contains loopback SANs. That is not the primary client address.
+            var legacyFirstName = pki?["ServerDnsNames"] is JsonArray names && names.Count > 0
+                ? names[0]?.ToString()
+                : null;
+            advertised = string.IsNullOrWhiteSpace(legacyFirstName) ||
+                legacyFirstName.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                (IPAddress.TryParse(legacyFirstName, out var legacyAddress) && IPAddress.IsLoopback(legacyAddress))
+                    ? Environment.MachineName
+                    : legacyFirstName;
+        }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);
         File.WriteAllLines(outputPath, new[]
@@ -588,6 +599,9 @@ internal static class Program
         https["Port"] = port;
         var pki = signing["Pki"]?.AsObject()
             ?? throw new InvalidDataException("В конфигурации отсутствует SigningService:Pki.");
+        // Persist the primary client-facing address separately from SAN entries:
+        // ServerDnsNames also contains localhost and other automatically discovered names.
+        pki["AdvertisedServerName"] = advertised;
         var serverNames = pki["ServerDnsNames"] as JsonArray ?? new JsonArray();
         foreach (var name in CollectServerDnsNames(advertised))
         {
