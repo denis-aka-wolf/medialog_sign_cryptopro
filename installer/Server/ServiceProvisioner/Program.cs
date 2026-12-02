@@ -493,8 +493,15 @@ internal static class Program
             if (service == IntPtr.Zero)
             {
                 var error = Marshal.GetLastWin32Error();
-                if (error == 1060) return null;
-                throw new Win32Exception(error, "Не удалось прочитать конфигурацию существующей службы.");
+                if (error == 1060)
+                {
+                    service = Native.OpenService(manager, LegacyServiceName, 0x0001);
+                    if (service == IntPtr.Zero && Marshal.GetLastWin32Error() == 1060)
+                        return null;
+                }
+                if (service == IntPtr.Zero)
+                    throw new Win32Exception(Marshal.GetLastWin32Error(),
+                        "Не удалось прочитать конфигурацию существующей службы.");
             }
 
             Native.QueryServiceConfig(service, IntPtr.Zero, 0, out var required);
