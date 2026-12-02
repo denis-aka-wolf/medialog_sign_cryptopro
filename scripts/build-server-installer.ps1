@@ -179,8 +179,8 @@ if (-not $DeferReleaseCommit) {
         $env:GIT_INDEX_FILE = $gitIndexPath
         & git -C $RepositoryRoot read-tree HEAD
         if ($LASTEXITCODE -ne 0) { throw 'Git read-tree failed.' }
-        & git -C $RepositoryRoot add --force -- version release-manifest.json
-        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for version and release manifest.' }
+        & git -C $RepositoryRoot add --force -- version
+        if ($LASTEXITCODE -ne 0) { throw 'Git add failed for version file.' }
         & git -C $RepositoryRoot commit -m "Build server installer $ProductVersion; bump server version to $nextServerVersion"
         if ($LASTEXITCODE -ne 0) { throw 'Git commit failed for the server release.' }
     }
