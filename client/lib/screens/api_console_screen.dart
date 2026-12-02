@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/native_mtls_client.dart';
+import '../services/server_trust_manager.dart';
 
 class ApiConsoleScreen extends StatefulWidget {
   const ApiConsoleScreen({super.key});
@@ -273,7 +274,7 @@ final _ops = <_Op>[
 class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     with SingleTickerProviderStateMixin {
   final _server = TextEditingController(text: 'https://localhost:8443');
-  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  late HttpClient _http;
   final _fields = <String, TextEditingController>{};
   final _results = <int, String>{};
   final _busy = <int>{};
@@ -284,6 +285,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   @override
   void initState() {
     super.initState();
+    _http = _createHttpClient();
     _loadClientCertificates();
     _tabs = TabController(length: _ops.length, vsync: this);
     _tabs.addListener(() {
@@ -310,6 +312,96 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       });
     } catch (error) {
       if (mounted) setState(() => _certificateLoadError = error.toString());
+    }
+  }
+
+  HttpClient _createHttpClient() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 12);
+
+  Future<void> _establishServerTrust() async {
+    final address = Uri.tryParse(_server.text.trim());
+    if (address == null || address.scheme != 'https' || address.host.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Сначала укажите корректный HTTPS-адрес сервера.')),
+      );
+      return;
+    }
+
+    final enteredFingerprint = TextEditingController();
+    try {
+      final fingerprint = await ServerTrustManager.installServerTrust(
+        address,
+        confirmFingerprint: (actualFingerprint) async {
+          final accepted = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Подтверждение доверия к серверу'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Сверьте SHA-256 ниже с отпечатком на итоговом экране установки сервера или полученным по другому доверенному каналу. Не подтверждайте отпечаток, полученный только из этого сетевого соединения.',
+                  ),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    actualFingerprint,
+                    style: const TextStyle(
+                      fontFamily: 'Consolas',
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: enteredFingerprint,
+                    decoration: const InputDecoration(
+                      labelText: 'Введите проверенный SHA-256 отпечаток',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Отмена'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(
+                    dialogContext,
+                    enteredFingerprint.text
+                            .replaceAll(RegExp(r'[^0-9a-fA-F]'), '')
+                            .toUpperCase() ==
+                        actualFingerprint,
+                  ),
+                  child: const Text('Подтвердить'),
+                ),
+              ],
+            ),
+          );
+          return accepted == true;
+        },
+      );
+
+      _http.close(force: true);
+      _http = _createHttpClient();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Доверие к Medialog Root CA установлено. SHA-256: $fingerprint. Повторите HTTPS-запрос.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось установить доверие: $error')),
+        );
+      }
+    } finally {
+      enteredFingerprint.dispose();
     }
   }
 
@@ -595,6 +687,14 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       ),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
+      actions: [
+        TextButton.icon(
+          onPressed: _establishServerTrust,
+          icon: const Icon(Icons.verified_user_outlined),
+          label: const Text('Установить доверие'),
+        ),
+        const SizedBox(width: 8),
+      ],
     ),
     body: Column(
       children: [
