@@ -42,7 +42,18 @@ if (-not (Test-Path -LiteralPath $VersionFile -PathType Leaf)) {
     throw "Product version file was not found: $VersionFile"
 }
 $versionLines = @(Get-Content -LiteralPath $VersionFile | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-if ($versionLines.Count -ne 2 -or $versionLines[1] -notmatch '^c(?<version>\d+\.\d+\.\d+)
+if ($versionLines.Count -ne 2 -or -not $versionLines[1].StartsWith('c')) {
+    throw "Version file must contain a client version in the second line (c<major.minor.patch>): $VersionFile"
+}
+$ClientVersion = $versionLines[1].Substring(1)
+try {
+    $parsedClientVersion = [Version]$ClientVersion
+    if ($parsedClientVersion.ToString(3) -ne $ClientVersion) { throw 'Invalid version format.' }
+}
+catch {
+    throw "Invalid client version in $VersionFile. Expected c<major.minor.patch>."
+}
+
 if (Test-Path -LiteralPath $StagingRoot) {
     Remove-Item -LiteralPath $StagingRoot -Recurse -Force
 }
