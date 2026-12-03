@@ -390,7 +390,8 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
             statusCode: StatusCodes.Status503ServiceUnavailable);
     if (!CryptographicOperations.FixedTimeEquals(
         suppliedTokenHash, configuredBootstrapTokenHash))
-        return Results.Unauthorized();
+        return Results.Json(new { error = "The first administrator bootstrap token is invalid." },
+            statusCode: StatusCodes.Status401Unauthorized);
 
     if ((await registryStore.ListClientsAsync(cancellationToken)).Count != 0)
         return Results.Conflict(new { error = "First administrator bootstrap is permanently closed because the client registry is not empty." });
