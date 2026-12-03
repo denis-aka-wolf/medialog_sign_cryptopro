@@ -55,6 +55,7 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Files]
 Source: "{#InstallerOutputDir}\Server\ServiceProvisioner\Medialog.ServiceProvisioner.exe"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#RepoRoot}scripts\provision-first-admin-token.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#BridgePayloadDir}\cryptopro_native_bridge.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#InstallerOutputDir}\Server\Runtime\cades-x64.msi"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#ServerPayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -79,6 +80,8 @@ var
   TempHelperPath: string;
   TempBridgePath: string;
   TempCadesRuntimePath: string;
+  TempBootstrapScriptPath: string;
+  FirstAdminTokenPath: string;
   ExistingSettingsLoaded: Boolean;
   CompletionPage: TWizardPage;
   CompletionMemo: TNewMemo;
@@ -153,9 +156,12 @@ begin
   ExtractTemporaryFile('Medialog.ServiceProvisioner.exe');
   ExtractTemporaryFile('cryptopro_native_bridge.exe');
   ExtractTemporaryFile('cades-x64.msi');
+  ExtractTemporaryFile('provision-first-admin-token.ps1');
   TempHelperPath := ExpandConstant('{tmp}\\Medialog.ServiceProvisioner.exe');
   TempBridgePath := ExpandConstant('{tmp}\\cryptopro_native_bridge.exe');
   TempCadesRuntimePath := ExpandConstant('{tmp}\\cades-x64.msi');
+  TempBootstrapScriptPath := ExpandConstant('{tmp}\\provision-first-admin-token.ps1');
+  FirstAdminTokenPath := ExpandConstant('{commonappdata}\\Medialog\\SigningService\\data\\first-admin-bootstrap.token');
   ExistingSettingsLoaded := False;
   ConnectionInfoPath := ExpandConstant('{tmp}\Medialog.ConnectionInfo.txt');
   InstallationInfoPath := ExpandConstant('{tmp}\Medialog.InstallationInfo.ini');
@@ -531,10 +537,33 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  Params, HelperPath, AccountMode: string;
+  Params, HelperPath, AccountMode, ServiceAccount, BootstrapToken, PowerShellPath: string;
 begin
   if CurStep = ssPostInstall then
   begin
+    ServiceAccount := 'NT SERVICE\MedialogSign';
+    if AccountPage.SelectedValueIndex = 1 then ServiceAccount := 'NT AUTHORITY\SYSTEM';
+    if AccountPage.SelectedValueIndex = 2 then ServiceAccount := Trim(UserAccountPage.Values[0]);
+    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      TempBootstrapScriptPath + '" -TokenPath "' + FirstAdminTokenPath +
+      '" -ServiceAccount "' + ServiceAccount + '"';
+    if ExistingInstallation and (SelectedReinstallMode = 0) then
+      Params := Params + ' -Regenerate';
+    if not Exec(PowerShellPath, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or
+       (ResultCode <> 0) then
+    begin
+      CompletionMemo.Text :=
+        'ОШИБКА: не удалось создать защищённый код первичной регистрации администратора.' + #13#10 +
+        'Код завершения PowerShell: ' + IntToStr(ResultCode) + #13#10 +
+        'Установка службы не будет продолжена.';
+      exit;
+    end;
+    if not LoadStringFromFile(FirstAdminTokenPath, BootstrapToken) then
+    begin
+      CompletionMemo.Text := 'ОШИБКА: код первичной регистрации создан, но не удалось прочитать его для передачи администратору.';
+      exit;
+    end;
     if not CopyFile(TempBridgePath, ExpandConstant('{app}\cryptopro_native_bridge.exe'), False) then
     begin
       CompletionMemo.Text := 'ОШИБКА УСТАНОВКИ: не удалось скопировать Native Bridge в каталог сервера.';
@@ -594,6 +623,12 @@ begin
       CompletionMemo.Text :=
         'Помощник завершился без ошибки, но файл со списком адресов подключения не создан.' + #13#10 +
         'Проверьте журнал установки.';
+
+    CompletionMemo.Text := CompletionMemo.Text + #13#10 + #13#10 +
+      'ПЕРВЫЙ АДМИНИСТРАТОР' + #13#10 +
+      'Код первичной регистрации (передайте его только администратору, который выполняет первую регистрацию):' + #13#10 +
+      BootstrapToken + #13#10 + #13#10 +
+      'Код одноразовый. После регистрации первого администратора он больше не позволит создать новую учётную запись.';
   end;
 end;
 
