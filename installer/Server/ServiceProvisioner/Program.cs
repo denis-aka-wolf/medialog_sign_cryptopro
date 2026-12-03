@@ -1111,12 +1111,12 @@ internal static class Program
             throw new InvalidOperationException(
                 $"Публичный сертификат Medialog Root CA не создан: {rootCertificatePath}");
 
-        using var rootCertificate = new X509Certificate2(rootCertificatePath);
+        using var rootCertificate = X509CertificateLoader.LoadCertificateFromFile(rootCertificatePath);
         var issuingCertificatePath = Path.Combine(DataRoot, "pki", "issuing-ca.cer");
         if (!File.Exists(issuingCertificatePath))
             throw new InvalidOperationException(
                 $"Публичный сертификат Medialog Issuing CA не создан: {issuingCertificatePath}");
-        using var issuingCertificate = new X509Certificate2(issuingCertificatePath);
+        using var issuingCertificate = X509CertificateLoader.LoadCertificateFromFile(issuingCertificatePath);
         using var handler = new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback = (request, certificate, platformChain, sslErrors) =>
@@ -1183,8 +1183,8 @@ internal static class Program
                 throw new FileNotFoundException(
                     "Не найдены публичные сертификаты Root CA и Issuing CA. Установка системного доверия остановлена.");
 
-            using var sourceRoot = new X509Certificate2(sourceRootPath);
-            using var sourceIssuing = new X509Certificate2(sourceIssuingPath);
+            using var sourceRoot = X509CertificateLoader.LoadCertificateFromFile(sourceRootPath);
+            using var sourceIssuing = X509CertificateLoader.LoadCertificateFromFile(sourceIssuingPath);
             ValidateMedialogCaCertificates(sourceRoot, sourceIssuing);
 
             Directory.CreateDirectory(trustDirectory);
@@ -1199,13 +1199,13 @@ internal static class Program
 
         // Read and validate all certificate files before tightening their ACLs.
         // This also avoids making the installer depend on inherited file ACL behavior.
-        using var root = new X509Certificate2(protectedRootPath);
-        using var issuing = new X509Certificate2(protectedIssuingPath);
+        using var root = X509CertificateLoader.LoadCertificateFromFile(protectedRootPath);
+        using var issuing = X509CertificateLoader.LoadCertificateFromFile(protectedIssuingPath);
         ValidateMedialogCaCertificates(root, issuing);
 
         var currentPkiDirectory = Path.Combine(DataRoot, "pki");
-        using var currentRoot = new X509Certificate2(Path.Combine(currentPkiDirectory, "root-ca.cer"));
-        using var currentIssuing = new X509Certificate2(Path.Combine(currentPkiDirectory, "issuing-ca.cer"));
+        using var currentRoot = X509CertificateLoader.LoadCertificateFromFile(Path.Combine(currentPkiDirectory, "root-ca.cer"));
+        using var currentIssuing = X509CertificateLoader.LoadCertificateFromFile(Path.Combine(currentPkiDirectory, "issuing-ca.cer"));
         ValidateMedialogCaCertificates(currentRoot, currentIssuing);
         if (!string.Equals(root.Thumbprint, currentRoot.Thumbprint, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(issuing.Thumbprint, currentIssuing.Thumbprint, StringComparison.OrdinalIgnoreCase))
@@ -1351,7 +1351,7 @@ internal static class Program
 
         try
         {
-            using var expected = new X509Certificate2(certificatePath);
+            using var expected = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
             using var store = new X509Store(storeName, location);
             store.Open(OpenFlags.ReadOnly);
             var installed = store.Certificates
@@ -1388,7 +1388,7 @@ internal static class Program
     {
         if (!File.Exists(certificatePath)) return;
 
-        using var expected = new X509Certificate2(certificatePath);
+        using var expected = X509CertificateLoader.LoadCertificateFromFile(certificatePath);
         using var store = new X509Store(storeName, StoreLocation.LocalMachine);
         store.Open(OpenFlags.ReadWrite);
         var matches = store.Certificates
