@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/client_settings.dart';
 import '../services/native_mtls_client.dart';
 import '../services/server_trust_manager.dart';
 
@@ -275,6 +276,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     with SingleTickerProviderStateMixin {
   final _server = TextEditingController(text: 'https://localhost:8443');
   late HttpClient _http;
+  bool _serverEdited = false;
+  Future<void> _settingsWrite = Future<void>.value();
   final _fields = <String, TextEditingController>{};
   final _results = <int, String>{};
   final _busy = <int>{};
@@ -286,6 +289,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   void initState() {
     super.initState();
     _http = _createHttpClient();
+    _loadSavedServerAddress();
     _loadClientCertificates();
     _tabs = TabController(length: _ops.length, vsync: this);
     _tabs.addListener(() {
@@ -296,6 +300,27 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         _fields['$i:${f.name}'] = TextEditingController(text: f.initial);
       }
     }
+  }
+
+  Future<void> _loadSavedServerAddress() async {
+    final address = await ClientSettings.loadServerAddress();
+    if (!mounted || _serverEdited || address == null) return;
+
+    _server.value = TextEditingValue(
+      text: address,
+      selection: TextSelection.collapsed(offset: address.length),
+    );
+  }
+
+  void _saveServerAddress(String address) {
+    _serverEdited = true;
+    _settingsWrite = _settingsWrite.then((_) async {
+      try {
+        await ClientSettings.saveServerAddress(address);
+      } catch (error) {
+        debugPrint('Не удалось сохранить адрес Signing Service: $error');
+      }
+    });
   }
 
   Future<void> _loadClientCertificates() async {
@@ -729,6 +754,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               Expanded(
                 child: TextField(
                   controller: _server,
+                  onChanged: _saveServerAddress,
                   decoration: const InputDecoration(
                     isDense: true,
                     border: OutlineInputBorder(),
