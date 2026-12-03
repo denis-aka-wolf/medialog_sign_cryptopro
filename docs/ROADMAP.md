@@ -164,7 +164,7 @@
 - [x] Enrollment invitations: одноразовые 256-bit токены, срок 5..60 минут, хранение только SHA-256 hash, ротация предыдущего приглашения, аудит и административное создание.
 - [x] Подключить ClientCertificateIssuer к HTTPS enrollment API: проверка invitation/clientId/CSR, атомарное потребление токена и регистрация сертификата в SQLite; endpoint ограничен 5 запросами в минуту на IP и 128 KiB body.
 - [x] Enrollment response возвращает только публичный client certificate и Root/Issuing CA certificates; отдельно предупреждает, что Root fingerprint нужно проверить через независимый доверенный канал.
-- [x] Добавлена локальная First Admin Bootstrap utility: выдаёт clientAuth certificate из CSR, атомарно регистрирует первого Admin и закрывает bootstrap при непустом реестре. Локальная сборка/проверка ожидается.
+- [x] Добавлен клиентский First Admin Bootstrap: установщик выдаёт одноразовый секрет, HTTPS endpoint выпускает clientAuth certificate из CSR и атомарно регистрирует первого Admin; bootstrap закрывается при непустом реестре. Локальная сборка/проверка ожидается.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
 - [x] Базовый SQLite реестр clientId, ролей, статусов и административной истории; схема и индексы созданы.
