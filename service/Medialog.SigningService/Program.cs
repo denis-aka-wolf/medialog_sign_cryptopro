@@ -345,17 +345,8 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
         request.CsrPem.Length > 64 * 1024)
         return Results.BadRequest(new { error = "Invalid first administrator enrollment request." });
 
-    if (configuredBootstrapTokenHash.Length != 32)
-        return Results.Problem(
-            title: "First administrator enrollment is not configured on this server.",
-            statusCode: StatusCodes.Status503ServiceUnavailable);
-
     var suppliedTokenHash = SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes(request.BootstrapToken));
-    if (!CryptographicOperations.FixedTimeEquals(
-        suppliedTokenHash, configuredBootstrapTokenHash))
-        return Results.Unauthorized();
-
     var requestId = parsedRequestId.ToString("N");
     var csrSha256 = Convert.ToHexString(SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes(request.CsrPem)));
@@ -392,6 +383,14 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
     var previous = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
     if (previous is not null)
         return await ExistingResultAsync(previous);
+
+    if (configuredBootstrapTokenHash.Length != 32)
+        return Results.Problem(
+            title: "First administrator enrollment is not configured on this server.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    if (!CryptographicOperations.FixedTimeEquals(
+        suppliedTokenHash, configuredBootstrapTokenHash))
+        return Results.Unauthorized();
 
     if ((await registryStore.ListClientsAsync(cancellationToken)).Count != 0)
         return Results.Conflict(new { error = "First administrator bootstrap is permanently closed because the client registry is not empty." });
