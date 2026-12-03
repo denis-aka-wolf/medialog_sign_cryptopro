@@ -518,10 +518,14 @@ end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
+  { A full reinstall must always allow the operator to choose the service identity.
+    RetainedServiceAccount is only an upgrade/reinstall default, never a reason to
+    hide the account page during a destructive reinstall. }
   Result := ((PageID = ReinstallModePage.ID) and (not ExistingInstallation)) or
-    ((PageID = AccountPage.ID) and (RetainedServiceAccount <> '')) or
+    ((PageID = AccountPage.ID) and
+      (RetainedServiceAccount <> '') and (SelectedReinstallMode <> 0)) or
     ((PageID = UserAccountPage.ID) and
-      ((AccountPage.SelectedValueIndex <> 2) or (RetainedServiceAccount <> '')));
+      (AccountPage.SelectedValueIndex <> 2));
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
