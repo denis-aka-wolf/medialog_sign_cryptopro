@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/client_settings.dart';
 import '../services/native_mtls_client.dart';
 import '../services/server_trust_manager.dart';
+import 'first_admin_enrollment_screen.dart';
 
 class ApiConsoleScreen extends StatefulWidget {
   const ApiConsoleScreen({super.key});
@@ -730,6 +731,18 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
       actions: [
+        TextButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => FirstAdminEnrollmentScreen(
+                initialServerAddress: _server.text.trim(),
+              ),
+            ),
+          ),
+          icon: const Icon(Icons.person_add_alt_1_outlined),
+          label: const Text('Первый администратор'),
+        ),
+        const SizedBox(width: 8),
         TextButton.icon(
           onPressed: _establishServerTrust,
           icon: const Icon(Icons.verified_user_outlined),
