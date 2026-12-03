@@ -538,6 +538,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   Params, HelperPath, AccountMode, ServiceAccount, BootstrapToken, PowerShellPath: string;
+  BootstrapTokenLines: TArrayOfString;
 begin
   if CurStep = ssPostInstall then
   begin
@@ -619,9 +620,16 @@ begin
         'Установка службы не будет продолжена.';
       exit;
     end;
-    if not LoadStringFromFile(FirstAdminTokenPath, BootstrapToken) then
+    if not LoadStringsFromFile(FirstAdminTokenPath, BootstrapTokenLines) or
+       (GetArrayLength(BootstrapTokenLines) = 0) then
     begin
       CompletionMemo.Text := 'ОШИБКА: код первичной регистрации создан, но не удалось прочитать его для передачи администратору.';
+      exit;
+    end;
+    BootstrapToken := Trim(BootstrapTokenLines[0]);
+    if BootstrapToken = '' then
+    begin
+      CompletionMemo.Text := 'ОШИБКА: файл кода первичной регистрации пуст.';
       exit;
     end;
     if not Exec(ExpandConstant('{sys}\sc.exe'), 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
