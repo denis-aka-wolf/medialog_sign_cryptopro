@@ -42,6 +42,14 @@ $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
     'NT AUTHORITY\SYSTEM', $full, $inheritance, $propagation, $allow))
 $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
     'BUILTIN\Administrators', $full, $inheritance, $propagation, $allow))
+# Allow the interactive account that ran the elevated installer to read the token
+# from the local client. Do not grant read access to all local users.
+$installerUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+if ($null -eq $installerUserSid) {
+    throw 'Unable to resolve the Windows SID of the installer account.'
+}
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    $installerUserSid, $read, $inheritance, $propagation, $allow))
 $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
     $sid, $read, $inheritance, $propagation, $allow))
 [System.IO.File]::SetAccessControl($fullPath, $acl)
