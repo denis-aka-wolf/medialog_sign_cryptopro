@@ -161,6 +161,7 @@ RequestType = PKCS10
       if (!mounted) return;
       setState(() => status = 'Подготовка ключа CNG и запроса PKCS#10…');
       final pending = await _getPending(address, displayName);
+      if (!mounted) return;
       final basePath = uri.path.replaceFirst(RegExp(r'/+$'), '');
       final endpoint = uri.replace(path: basePath + '/api/v1/enrollment/first-admin', query: null, fragment: null);
       setState(() => status = 'Отправка CSR на сервер…');
