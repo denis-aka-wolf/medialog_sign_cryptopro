@@ -1619,7 +1619,7 @@ internal static class Program
         try
         {
             var result = RunProcess("icacls.exe",
-                $"\\"{directory}\\" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C");
+                $"\"{directory}\" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C");
             if (result.ExitCode != 0)
                 WriteLog($"Could not refresh installer log directory ACL. icacls exit code={result.ExitCode}; output={result.Output.Trim()}");
         }
