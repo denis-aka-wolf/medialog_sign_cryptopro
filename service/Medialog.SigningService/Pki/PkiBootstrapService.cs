@@ -1,5 +1,6 @@
 using System.Formats.Asn1;
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
@@ -30,6 +31,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
 
     public PkiInitializationResult EnsureInitialized()
     {
+        RefreshServerDnsNames();
         ValidateOptions();
 
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
@@ -39,12 +41,12 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             store, _options.RootCaSubject, RootKeyName,
             isCertificateAuthority: true, issuer: null, rootCertificate: null,
             validity: TimeSpan.FromDays(_options.RootCaValidityDays), dnsNames: []);
-
         var issuing = GetOrCreateCertificate(
             store, _options.IssuingCaSubject, IssuingKeyName,
             isCertificateAuthority: true, issuer: root.Certificate,
             rootCertificate: root.Certificate,
             validity: TimeSpan.FromDays(_options.IssuingCaValidityDays), dnsNames: []);
+        PersistPublicCertificates(root.Certificate, issuing.Certificate);
 
         var server = GetOrCreateCertificate(
             store, _options.ServerCertificateSubject, ServerKeyName,
@@ -52,9 +54,6 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
             rootCertificate: root.Certificate,
             validity: TimeSpan.FromDays(_options.ServerCertificateValidityDays),
             dnsNames: _options.ServerDnsNames);
-
-        EnsureCertificateInStore(StoreName.Root, root.Certificate);
-        EnsureCertificateInStore(StoreName.CertificateAuthority, issuing.Certificate);
 
         return new PkiInitializationResult(
             root.Certificate, issuing.Certificate, server.Certificate,
@@ -67,6 +66,7 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
     {
         ArgumentNullException.ThrowIfNull(issuingCa);
         ArgumentNullException.ThrowIfNull(rootCa);
+        RefreshServerDnsNames();
         ValidateOptions();
         if (!issuingCa.HasPrivateKey)
             throw new InvalidOperationException("Medialog Issuing CA private key is unavailable.");
@@ -120,6 +120,93 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         return stored;
     }
 
+    public bool RequiresServerCertificateRefresh(X509Certificate2 certificate)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        RefreshServerDnsNames();
+        return !HasExpectedSubjectAlternativeNames(certificate, _options.ServerDnsNames);
+    }
+
+    private static void PersistPublicCertificates(
+        X509Certificate2 rootCertificate, X509Certificate2 issuingCertificate)
+    {
+        var directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "Medialog", "SigningService", "pki");
+        Directory.CreateDirectory(directory);
+
+        WritePublicCertificate(Path.Combine(directory, "root-ca.cer"), rootCertificate);
+        WritePublicCertificate(Path.Combine(directory, "issuing-ca.cer"), issuingCertificate);
+    }
+
+    private static void WritePublicCertificate(string path, X509Certificate2 certificate)
+    {
+        var temporaryPath = path + ".tmp";
+        File.WriteAllBytes(temporaryPath, certificate.Export(X509ContentType.Cert));
+        File.Move(temporaryPath, path, overwrite: true);
+    }
+
+    private void RefreshServerDnsNames()
+    {
+        var names = new HashSet<string>(
+            _options.ServerDnsNames.Where(value => !string.IsNullOrWhiteSpace(value))
+                .Select(value => value.Trim().TrimEnd('.')),
+            StringComparer.OrdinalIgnoreCase);
+
+        names.Add("localhost");
+        names.Add(IPAddress.Loopback.ToString());
+        names.Add(Environment.MachineName);
+
+        var hostName = Dns.GetHostName();
+        if (!string.IsNullOrWhiteSpace(hostName))
+            names.Add(hostName.Trim().TrimEnd('.'));
+
+        try
+        {
+            var hostEntry = Dns.GetHostEntry(hostName);
+            if (!string.IsNullOrWhiteSpace(hostEntry.HostName))
+                names.Add(hostEntry.HostName.Trim().TrimEnd('.'));
+            foreach (var alias in hostEntry.Aliases)
+                if (!string.IsNullOrWhiteSpace(alias))
+                    names.Add(alias.Trim().TrimEnd('.'));
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            // DNS suffix lookup is optional; the machine name and interface IPs remain usable.
+        }
+
+        foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (networkInterface.OperationalStatus != OperationalStatus.Up ||
+                networkInterface.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                continue;
+
+            try
+            {
+                foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
+                {
+                    var address = unicast.Address;
+                    if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
+                        IPAddress.IsLoopback(address))
+                        continue;
+
+                    var bytes = address.GetAddressBytes();
+                    if (bytes[0] == 0 || bytes[0] == 127 || bytes[0] == 169 && bytes[1] == 254 ||
+                        bytes[0] >= 224)
+                        continue;
+
+                    names.Add(address.ToString());
+                }
+            }
+            catch (NetworkInformationException)
+            {
+                // A network adapter may disappear while the interface list is being inspected.
+            }
+        }
+
+        _options.ServerDnsNames = names.OrderBy(value => value, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
     private (X509Certificate2 Certificate, bool Created) GetOrCreateCertificate(
         X509Store store,
         string subject,
@@ -142,16 +229,27 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
 
         foreach (var existing in matches)
         {
-            // Retain overlapping Server TLS leaf certificates and select the newest valid one.
-            // If all matching leaf certificates expired, bootstrap issues a replacement.
+            // An existing leaf certificate may predate a newly discovered network interface.
+            // Keep the non-exportable key, but issue a replacement leaf with the complete SAN set.
             if (!isCertificateAuthority &&
                 DateTime.UtcNow > existing.NotAfter.ToUniversalTime())
                 continue;
 
-            ValidateCertificate(
-                existing, subject, keyName, isCertificateAuthority,
-                issuer, rootCertificate, dnsNames);
-            return (existing, false);
+            try
+            {
+                ValidateCertificate(
+                    existing, subject, keyName, isCertificateAuthority,
+                    issuer, rootCertificate, dnsNames);
+                return (existing, false);
+            }
+            catch (InvalidOperationException ex) when (
+                !isCertificateAuthority &&
+                ex.Message.StartsWith("Server certificate SAN does not match",
+                    StringComparison.Ordinal))
+            {
+                // All other certificate properties were validated before the SAN check.
+                // Continue below and issue a new leaf certificate using the same CNG key.
+            }
         }
 
         using var key = OpenOrCreateKey(keyName);
@@ -392,16 +490,15 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
                 $"Certificate '{certificate.Subject}' does not chain directly to the expected Medialog Root CA.");
     }
 
-    private static void ValidateSubjectAlternativeNames(
+    private static bool HasExpectedSubjectAlternativeNames(
         X509Certificate2 certificate,
         IEnumerable<string> expectedNames)
     {
         var extension = certificate.Extensions
             .Cast<X509Extension>()
             .FirstOrDefault(item => item.Oid?.Value == SubjectAltNameOid);
-
         if (extension is null)
-            throw new InvalidOperationException("Medialog server certificate has no Subject Alternative Name extension.");
+            return false;
 
         var actualNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var reader = new AsnReader(extension.RawData, AsnEncodingRules.DER);
@@ -433,23 +530,16 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
         }
 
         var expected = new HashSet<string>(expectedNames, StringComparer.OrdinalIgnoreCase);
-        if (!actualNames.SetEquals(expected))
-            throw new InvalidOperationException(
-                $"Server certificate SAN does not match SigningService:Pki:ServerDnsNames. Expected [{string.Join(", ", expected)}], found [{string.Join(", ", actualNames)}].");
+        return actualNames.SetEquals(expected);
     }
 
-    private static void EnsureCertificateInStore(StoreName storeName, X509Certificate2 certificate)
+    private static void ValidateSubjectAlternativeNames(
+        X509Certificate2 certificate,
+        IEnumerable<string> expectedNames)
     {
-        using var trustStore = new X509Store(storeName, StoreLocation.CurrentUser);
-        trustStore.Open(OpenFlags.ReadWrite);
-
-        var exists = trustStore.Certificates
-            .OfType<X509Certificate2>()
-            .Any(item => string.Equals(
-                item.Thumbprint, certificate.Thumbprint, StringComparison.OrdinalIgnoreCase));
-
-        if (!exists)
-            trustStore.Add(X509CertificateLoader.LoadCertificate(certificate.RawData));
+        if (!HasExpectedSubjectAlternativeNames(certificate, expectedNames))
+            throw new InvalidOperationException(
+                $"Server certificate SAN does not match SigningService:Pki:ServerDnsNames. Expected [{string.Join(", ", expectedNames)}].");
     }
 
     private CngKey OpenOrCreateKey(string keyName)

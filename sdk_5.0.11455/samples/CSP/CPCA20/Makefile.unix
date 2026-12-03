@@ -1,0 +1,5 @@
+out=CPCA20
+CSP_EXTRA_LIBS += -lenroll
+add_CPPFLAGS += ${CLANG_CXX_STDLIB}
+add_ldflags += ${CLANG_CXX_STDLIB}
+include ../../examples.unix.mk

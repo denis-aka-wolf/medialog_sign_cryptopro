@@ -1,0 +1,2 @@
+out=StreamMessage
+include ../../examples.unix.mk

@@ -1,0 +1,23 @@
+***************
+*** 178,191 ****
+      </Link>
+    </ItemDefinitionGroup>
+    <ItemGroup>
+-     <ProjectReference Include="..\..\..\..\shared\jsoncpp\makefiles\vs71\lib_json_nonddk.vcxproj">
+-       <Project>{8555dde8-0ae5-4847-ae41-5992798e41fc}</Project>
+-     </ProjectReference>
+-     <ProjectReference Include="..\..\support\win_ms\cpsupr2.vcxproj">
+-       <Project>{c7d71c02-5f76-4b2b-b426-ba8fabf3fff4}</Project>
+-     </ProjectReference>
+-   </ItemGroup>
+-   <ItemGroup>
+      <ClCompile Include="..\..\support\log_initer.cpp" />
+      <ClCompile Include="apdu_handle_2012.c" />
+      <ClCompile Include="apdu_handle_common.c" />
+--- 178,183 ----
+      </Link>
+    </ItemDefinitionGroup>
+    <ItemGroup>
+      <ClCompile Include="..\..\support\log_initer.cpp" />
+      <ClCompile Include="apdu_handle_2012.c" />
+      <ClCompile Include="apdu_handle_common.c" />

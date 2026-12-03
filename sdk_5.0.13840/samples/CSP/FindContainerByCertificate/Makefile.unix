@@ -1,0 +1,2 @@
+out=FindContainerByCertificate
+include ../../examples.unix.mk

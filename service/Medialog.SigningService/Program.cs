@@ -79,7 +79,11 @@ if (!System.Net.IPAddress.TryParse(bindAddressText, out var bindAddress))
 
 options.Listen(bindAddress, serviceOptions.Https.Port, listen =>
     {
-        listen.UseHttps(https =>
+        // Supply the bootstrap certificate explicitly so Kestrel never falls back to
+        // the ASP.NET Core developer certificate lookup in a Windows service.
+        // OnAuthenticate below supplies the current certificate context (including
+        // the issuing CA) for each TLS handshake and therefore supports rotation.
+        listen.UseHttps(serverCertificate, https =>
         {
             https.OnAuthenticate = (_, sslOptions) =>
             {
@@ -117,6 +121,14 @@ builder.Services
     .AddCertificate(options =>
     {
         options.AllowedCertificateTypes = CertificateTypes.Chained;
+
+        // Validate Medialog client certificates against this service's own PKI instead of
+        // writing the CA certificates into the Windows CurrentUser or LocalMachine trust stores.
+        // The root is the only trust anchor; the Issuing CA is supplied as an intermediate.
+        options.ChainTrustValidationMode = X509ChainTrustMode.CustomRootTrust;
+        options.CustomTrustStore.Add(pkiResult.RootCaCertificate);
+        options.AdditionalChainCertificates.Add(pkiResult.IssuingCaCertificate);
+
         // Internal Medialog client certificates are checked against the SQLite registry in
         // OnCertificateValidated. CRL/OCSP distribution is a separate, not-yet-implemented gate.
         options.RevocationMode = X509RevocationMode.NoCheck;
@@ -208,6 +220,14 @@ pkiLifecycleManager = app.Services.GetRequiredService<PkiLifecycleManager>();
 var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
 var registryStore = app.Services.GetRequiredService<ClientRegistryStore>();
 await registryStore.InitializeAsync();
+var bootstrapTokenPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(
+    serviceOptions.Enrollment.FirstAdminBootstrapTokenPath));
+var configuredBootstrapToken = File.Exists(bootstrapTokenPath)
+    ? (await File.ReadAllTextAsync(bootstrapTokenPath)).Trim()
+    : string.Empty;
+var configuredBootstrapTokenHash = configuredBootstrapToken.Length >= 40
+    ? SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuredBootstrapToken))
+    : Array.Empty<byte>();
 var bridge = app.Services.GetRequiredService<BridgeProcessClient>();
 var logger = app.Services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("SigningService");
@@ -290,9 +310,161 @@ app.MapGet("/api/v1/health", () => Results.Ok(new
         issuingCaThumbprint = pkiResult.IssuingCaCertificate.Thumbprint,
         serverCertificateThumbprint = pkiLifecycleManager.CurrentServerCertificate.Thumbprint,
         serverCertificateNotAfterUtc = pkiLifecycleManager.CurrentServerCertificate.NotAfter.ToUniversalTime(),
+        serverCertificateNames = pkiOptions.ServerDnsNames,
         automaticRenewalEnabled = pkiOptions.Lifecycle.Enabled
     }
 })).AllowAnonymous();
+
+app.MapGet("/api/v1/pki/root", () => Results.Ok(new
+{
+    certificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+    subject = pkiResult.RootCaCertificate.Subject,
+    thumbprint = pkiResult.RootCaCertificate.Thumbprint,
+    sha256Fingerprint = Convert.ToHexString(
+        SHA256.HashData(pkiResult.RootCaCertificate.RawData)),
+    notAfterUtc = pkiResult.RootCaCertificate.NotAfter.ToUniversalTime(),
+    issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+    issuingCaSubject = pkiResult.IssuingCaCertificate.Subject,
+    issuingCaSha256Fingerprint = Convert.ToHexString(
+        SHA256.HashData(pkiResult.IssuingCaCertificate.RawData)),
+    issuingCaNotAfterUtc = pkiResult.IssuingCaCertificate.NotAfter.ToUniversalTime(),
+    trustNote = "The certificates are public, but receiving them over this connection does not establish trust. Verify sha256Fingerprint through an independent trusted channel before adding the Root CA to a trust store."
+})).AllowAnonymous();
+
+app.MapPost("/api/v1/enrollment/first-admin", async (
+    FirstAdminBootstrapRequest request,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(request.BootstrapToken) ||
+        request.BootstrapToken.Length > 128 ||
+        string.IsNullOrWhiteSpace(request.RequestId) ||
+        !Guid.TryParseExact(request.RequestId, "N", out var parsedRequestId) ||
+        string.IsNullOrWhiteSpace(request.DisplayName) ||
+        request.DisplayName.Trim().Length > 200 ||
+        string.IsNullOrWhiteSpace(request.CsrPem) ||
+        request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "Invalid first administrator enrollment request." });
+
+    var suppliedTokenHash = SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(request.BootstrapToken));
+    var requestId = parsedRequestId.ToString("N");
+    var csrSha256 = Convert.ToHexString(SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(request.CsrPem)));
+
+    IResult ExistingResult(FirstAdminBootstrapRecord record)
+    {
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(record.TokenHash), suppliedTokenHash) ||
+            !string.Equals(record.RequestId, requestId, StringComparison.Ordinal) ||
+            !string.Equals(record.CsrSha256, csrSha256, StringComparison.Ordinal))
+            return Results.Conflict(new
+            {
+                error = "First administrator enrollment has already been completed. Start a new administrative recovery procedure if this is not the original request."
+            });
+
+        using var savedCertificate = X509CertificateLoader.LoadCertificate(record.CertificateDer);
+        return Results.Ok(new
+        {
+            clientId = record.ClientId,
+            certificatePem = savedCertificate.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            rootCaSha256Fingerprint = Convert.ToHexString(
+                SHA256.HashData(pkiResult.RootCaCertificate.RawData)),
+            thumbprint = savedCertificate.Thumbprint,
+            notBeforeUtc = savedCertificate.NotBefore.ToUniversalTime(),
+            notAfterUtc = savedCertificate.NotAfter.ToUniversalTime(),
+            requestId,
+            trustNote = "The public certificate chain is returned for installation. The Root CA must already have been independently verified and trusted."
+        });
+    }
+
+    var previous = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+    if (previous is not null)
+        return ExistingResult(previous);
+
+    if (configuredBootstrapTokenHash.Length != 32)
+        return Results.Problem(
+            title: "First administrator enrollment is not configured on this server.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    if (!CryptographicOperations.FixedTimeEquals(
+        suppliedTokenHash, configuredBootstrapTokenHash))
+        return Results.Json(new { error = "The first administrator bootstrap token is invalid." },
+            statusCode: StatusCodes.Status401Unauthorized);
+
+    if ((await registryStore.ListClientsAsync(cancellationToken)).Count != 0)
+        return Results.Conflict(new { error = "First administrator bootstrap is permanently closed because the client registry is not empty." });
+
+    var clientId = Guid.NewGuid().ToString("N");
+    X509Certificate2 issuedCertificate;
+    try
+    {
+        issuedCertificate = clientCertificateIssuer.IssueClientCertificate(
+            clientId, request.CsrPem);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new
+        {
+            error = "CSR is invalid or does not match the supported client certificate profile."
+        });
+    }
+    catch (InvalidOperationException exception)
+    {
+        logger.LogError(exception, "First administrator certificate issuance is unavailable.");
+        return Results.Problem(
+            title: "First administrator certificate issuance is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    using (issuedCertificate)
+    {
+        try
+        {
+            await registryStore.BootstrapFirstAdministratorWithTokenAsync(
+                clientId,
+                request.DisplayName,
+                issuedCertificate.Thumbprint ?? string.Empty,
+                issuedCertificate.SerialNumber,
+                issuedCertificate.Subject,
+                issuedCertificate.Issuer,
+                new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+                new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+                Convert.ToHexString(suppliedTokenHash),
+                requestId,
+                csrSha256,
+                issuedCertificate.Export(X509ContentType.Cert),
+                cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // A concurrent request may have won the one-time bootstrap transaction. Return the
+            // saved public certificate only when the token, request ID and CSR all match exactly.
+            var competing = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+            if (competing is not null)
+                return ExistingResult(competing);
+            return Results.Conflict(new
+            {
+                error = "First administrator bootstrap is permanently closed or another enrollment request is in progress."
+            });
+        }
+
+        await dailyLog.ServiceAsync("FIRST_ADMINISTRATOR_ENROLLED", new
+        {
+            clientId,
+            thumbprint = issuedCertificate.Thumbprint,
+            requestId
+        }, cancellationToken);
+
+        var stored = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+        if (stored is null)
+            return Results.Problem(
+                title: "Administrator registration completed but its recovery record is unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        return ExistingResult(stored);
+    }
+}).AllowAnonymous().RequireRateLimiting("Enrollment");
 
 app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
     string clientId,
@@ -648,6 +820,18 @@ app.MapPost("/api/v1/admin/pki/server-certificate/rotate", async (
 app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationToken) =>
 {
     var identity = WindowsIdentity.GetCurrent();
+    var identitySid = identity.User?.Value ?? string.Empty;
+    var identityType = identitySid.StartsWith("S-1-5-80-", StringComparison.OrdinalIgnoreCase)
+        ? "VirtualServiceAccount"
+        : identitySid is "S-1-5-18" or "S-1-5-19" or "S-1-5-20"
+            ? "BuiltInServiceAccount"
+            : "UserAccount";
+    var signerStoreLocation = identityType == "UserAccount"
+        ? StoreLocation.CurrentUser
+        : StoreLocation.LocalMachine;
+    var signerStoreLocationName = signerStoreLocation == StoreLocation.CurrentUser
+        ? "CurrentUser"
+        : "LocalMachine";
     var configuredBridgePath = serviceOptions.Bridge.ExecutablePath;
     var bridgeExecutable = string.IsNullOrWhiteSpace(configuredBridgePath)
         ? string.Empty
@@ -657,6 +841,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
 
     JsonObject? bridgeStatus = null;
     string? bridgeErrorType = null;
+    string? bridgeErrorMessage = null;
     try
     {
         bridgeStatus = await bridge.InvokeAsync(
@@ -669,6 +854,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     catch (Exception exception)
     {
         bridgeErrorType = exception.GetType().Name;
+        bridgeErrorMessage = exception.Message;
         logger.LogWarning(exception, "Bridge diagnostic probe failed.");
         await dailyLog.ErrorAsync(
             "BRIDGE_DIAGNOSTIC_PROBE_FAILED",
@@ -679,6 +865,11 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     var bridgeRuntimeReady =
         bridgeStatus?["cadesDllLoaded"]?.GetValue<bool>() == true &&
         (bridgeStatus?["cryptoProProviderCount"]?.GetValue<int>() ?? 0) > 0;
+    var expectedBridgeStore = signerStoreLocationName + @"\MY";
+    var bridgeStoreMatchesIdentity = string.Equals(
+        bridgeStatus?["certificateStore"]?.GetValue<string>(),
+        expectedBridgeStore,
+        StringComparison.OrdinalIgnoreCase);
     if (bridgeStatus is not null && !bridgeRuntimeReady)
         bridgeErrorType = "BridgeRuntimeNotReady";
 
@@ -688,6 +879,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
     string? certificateStoreErrorType = null;
     try
     {
+        // The service's own Root CA, Issuing CA and HTTPS certificate remain in CurrentUser\\My.
         using var store = new X509Store(StoreName.My, StoreLocation.CurrentUser);
         store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
         certificateCount = store.Certificates.Count;
@@ -700,13 +892,40 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         certificateStoreErrorType = exception.GetType().Name;
     }
 
+    var signerStoreReadable = false;
+    var signerCertificateCount = 0;
+    var signerCertificatesWithPrivateKeys = 0;
+    string? signerStoreErrorType = null;
+    try
+    {
+        // Match Native Bridge: regular user identities use CurrentUser; service identities use LocalMachine.
+        using var store = new X509Store(StoreName.My, signerStoreLocation);
+        store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+        signerCertificateCount = store.Certificates.Count;
+        signerCertificatesWithPrivateKeys = store.Certificates
+            .OfType<X509Certificate2>().Count(certificate => certificate.HasPrivateKey);
+        signerStoreReadable = true;
+    }
+    catch (Exception exception)
+    {
+        signerStoreErrorType = exception.GetType().Name;
+    }
+
     return Results.Ok(new
     {
-        status = bridgeRuntimeReady ? "ok" : "degraded",
+        status = bridgeRuntimeReady && signerStoreReadable && bridgeStoreMatchesIdentity ? "ok" : "degraded",
         service = "running",
         version = typeof(SigningServiceOptions).Assembly.GetName().Version?.ToString(),
         processIdentity = identity.Name,
+        processIdentitySid = identitySid,
+        identityType,
+        signerCertificateStoreLocation = signerStoreLocationName,
+        bridgeStoreMatchesIdentity,
         userName = Environment.UserName,
+        userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        userProfileDirectoryExists = Directory.Exists(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
+        appDataPath = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         machineName = Environment.MachineName,
         sessionId = Process.GetCurrentProcess().SessionId,
         httpsPort = serviceOptions.Https.Port,
@@ -717,6 +936,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             executableExists = bridgeExecutable.Length > 0 && File.Exists(bridgeExecutable),
             executablePath = bridgeExecutable,
             errorType = bridgeErrorType,
+            errorMessage = bridgeErrorMessage,
             status = bridgeStatus
         },
         currentUserCertificateStore = new
@@ -725,6 +945,14 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             certificateCount,
             certificatesWithPrivateKeys,
             errorType = certificateStoreErrorType
+        },
+        signerCertificateStore = new
+        {
+            location = signerStoreLocationName,
+            readable = signerStoreReadable,
+            certificateCount = signerCertificateCount,
+            certificatesWithPrivateKeys = signerCertificatesWithPrivateKeys,
+            errorType = signerStoreErrorType
         }
     });
 }).RequireAuthorization("Admin");
@@ -779,7 +1007,8 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
 
         return Results.Problem(
             title: "CryptoPro Bridge is unavailable.",
-            detail: "Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation.",
+            detail: $"Check CryptoPro CSP, CAdES Runtime, service identity and Native Bridge installation. " +
+                $"Diagnostic: {exception.GetType().Name}: {exception.Message}",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).RequireAuthorization("Admin");
@@ -801,6 +1030,101 @@ app.MapGet("/api/v1/admin/certificates", async (CancellationToken cancellationTo
         return Results.Problem(
             title: "CryptoPro certificate enumeration failed.",
             statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/diagnostics/signing-test/{thumbprint}", async (
+    string thumbprint,
+    CancellationToken cancellationToken) =>
+{
+    var normalizedThumbprint = CertificateStore.NormalizeThumbprint(thumbprint);
+    if (normalizedThumbprint.Length != 40)
+        return Results.BadRequest(new
+        {
+            code = "INVALID_THUMBPRINT",
+            message = "A complete SHA-1 certificate thumbprint is required."
+        });
+
+    var workDirectory = Path.Combine(
+        Path.GetTempPath(), "MedialogSign-CryptoPro-Test-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(workDirectory);
+    var inputPath = Path.Combine(workDirectory, "diagnostic.txt");
+    var signaturePath = Path.Combine(workDirectory, "diagnostic.p7s");
+
+    try
+    {
+        await File.WriteAllTextAsync(
+            inputPath,
+            "Medialog Sign CryptoPro service identity signing diagnostic",
+            new System.Text.UTF8Encoding(false),
+            cancellationToken);
+
+        await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "sign-detached",
+            ["inputPath"] = inputPath,
+            ["outputPath"] = signaturePath,
+            ["thumbprint"] = normalizedThumbprint,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+
+        var verification = await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "verify-detached",
+            ["inputPath"] = inputPath,
+            ["signaturePath"] = signaturePath,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+
+        var valid = verification["valid"]?.GetValue<bool>() == true &&
+                    verification["apiSucceeded"]?.GetValue<bool>() == true;
+
+        await dailyLog.ServiceAsync("ADMIN_CRYPTO_SIGNING_TEST", new
+        {
+            certificateThumbprint = normalizedThumbprint,
+            valid,
+            processIdentity = WindowsIdentity.GetCurrent().Name
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            success = valid,
+            profile = "CAdES-BES",
+            detached = true,
+            certificateThumbprint = normalizedThumbprint,
+            processIdentity = WindowsIdentity.GetCurrent().Name,
+            verificationStatus = verification["status"]?.GetValue<string>()
+        });
+    }
+    catch (BridgeOperationException exception)
+    {
+        await dailyLog.ErrorAsync(
+            "ADMIN_CRYPTO_SIGNING_TEST_FAILED",
+            exception.Code,
+            cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "CryptoPro service-identity signing test failed.",
+            detail: exception.Code,
+            statusCode: StatusCodes.Status422UnprocessableEntity);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync(
+            "ADMIN_CRYPTO_SIGNING_TEST_FAILED",
+            exception.GetType().FullName ?? "Exception",
+            cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "CryptoPro service-identity signing test failed.",
+            detail: exception.GetType().Name,
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        try { if (Directory.Exists(workDirectory)) Directory.Delete(workDirectory, recursive: true); }
+        catch (Exception cleanupError)
+        {
+            logger.LogWarning(cleanupError, "Could not remove CryptoPro diagnostic temporary directory.");
+        }
     }
 }).RequireAuthorization("Admin");
 
@@ -881,6 +1205,8 @@ await app.RunAsync();
 
 public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
+public sealed record FirstAdminBootstrapRequest(
+    string BootstrapToken, string RequestId, string DisplayName, string CsrPem);
 public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
 
 public sealed record RenewClientCertificateRequest(string CsrPem);

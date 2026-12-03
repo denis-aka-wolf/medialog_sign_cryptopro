@@ -1,0 +1,244 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4ae87981-ba2a-47a4-9849-5d751e36168d}</UniqueIdentifier>
+      <Extensions>cpp;c;cxx;rc;def;r;odl;idl;hpj;bat</Extensions>
+    </Filter>
+    <Filter Include="Source Files\ric">
+      <UniqueIdentifier>{b7801e76-352a-4e22-acf2-129355df549e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Oscar">
+      <UniqueIdentifier>{dad691f8-0603-4888-8963-002c39f88199}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Oscar2">
+      <UniqueIdentifier>{c974eca1-b909-418d-9369-6f2bdca99ecb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Magistra">
+      <UniqueIdentifier>{d324dbea-25ae-4bd9-b6b5-6417d44b32cd}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{7ca52372-fff7-4d86-9df2-82bea6d4af59}</UniqueIdentifier>
+      <Extensions>h;hpp;hxx;hm;inl</Extensions>
+    </Filter>
+    <Filter Include="Header Files\Reader.h">
+      <UniqueIdentifier>{81a9d2a7-9e43-4349-8398-c569a3bb780c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Reader.kit">
+      <UniqueIdentifier>{f5d00086-736a-42ff-b8e6-2e7f6258021b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{c38ee3b1-7b10-4e15-9146-6a594b21f0ab}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\..\version.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc_is.c">
+      <Filter>Source Files\Oscar</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc_reg.c">
+      <Filter>Source Files\Oscar</Filter>
+    </ClCompile>
+    <ClCompile Include="..\oscchp.c">
+      <Filter>Source Files\Oscar</Filter>
+    </ClCompile>
+    <ClCompile Include="..\oscids.c">
+      <Filter>Source Files\Oscar</Filter>
+    </ClCompile>
+    <ClCompile Include="..\oscuform.c">
+      <Filter>Source Files\Oscar</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc2_flen.c">
+      <Filter>Source Files\Oscar2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc2_is.c">
+      <Filter>Source Files\Oscar2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc2_offs.c">
+      <Filter>Source Files\Oscar2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\osc2ids.c">
+      <Filter>Source Files\Oscar2</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_con.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_fld.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_fop.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_is.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_lout.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_open.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_reg.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_sf.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_uform.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_uni.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\mag_unig.c">
+      <Filter>Source Files\Magistra</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_con.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Win32\ric_dll.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_dup.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_fop.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_free.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_inst.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_is.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_log.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_lout.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_pch.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_prj.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Win32\ric_prop.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_reg.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_uni.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_unreg.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ricchp.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ricuform.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_clos.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_limit.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_open.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_rd.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_wr.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ric_vpin.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ricsf.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ricuni.c">
+      <Filter>Source Files\ric</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\mag_is_impl.h">
+      <Filter>Source Files\Magistra</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ric_int.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ric_prj.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\Win32\ric_rc.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\oscar.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\ric.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\std_decl.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\sup_syse.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\sup_wnd.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\support.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\trust.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\gen_prj.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\reader.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\scard.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\sup_sys.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\rdr_indie.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\Win32\ric_rc.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.Itanium.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.Win32.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.x64.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\Win32\magistra.ico" />
+    <None Include="..\Win32\oscar.ico" />
+    <None Include="..\Win32\ric.ico" />
+    <None Include="ric.proj" />
+  </ItemGroup>
+</Project>

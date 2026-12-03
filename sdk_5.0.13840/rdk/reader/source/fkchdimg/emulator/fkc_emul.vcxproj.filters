@@ -1,0 +1,153 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hpp;hxx;hm;inl;inc;xsd</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav</Extensions>
+    </Filter>
+    <Filter Include="Source Files\internal">
+      <UniqueIdentifier>{cabc4dfb-7ad4-4b9d-ad7f-79fd6499d405}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\logger">
+      <UniqueIdentifier>{f4c850d5-ac3a-49e9-b769-8e455c414371}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\rsa">
+      <UniqueIdentifier>{e8f51df8-e204-49f8-a3fc-034f8343b432}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\rsa">
+      <UniqueIdentifier>{8ba5ca0f-1bb9-4e7d-8ec6-c305de4617c6}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="dbg_prints.c">
+      <Filter>Source Files\internal</Filter>
+    </ClCompile>
+    <ClCompile Include="apdu_handle_2012.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="apdu_handle_common.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="emul_crypto.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="file_system_opers.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FKCEllipticOpers.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="ApduHandle.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="fkc_emul_win.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="fkc_emul_init.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Service.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\..\CSP\samples\eke_example\ECParams.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\..\CSP\samples\eke_example\EllipticFunctions.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\..\CSP\samples\eke_example\EasyElliptic.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\..\..\CSP\samples\eke_example\EasyArithm.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="fkchdimginfofile.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\support\log_initer2.cpp">
+      <Filter>Source Files\logger</Filter>
+    </ClCompile>
+    <ClCompile Include="emul_logger.cpp">
+      <Filter>Source Files\logger</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\ltm_desc.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\rsa_make_key.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\rsa_exptmod.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\mpi.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\rsa_export.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+    <ClCompile Include="rsa\crypt_inits.c">
+      <Filter>Source Files\rsa</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="fkc_emul.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="apdu_handle_2012.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="emul_crypto.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="apdu_handle_common.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="file_system_opers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="fkc_elliptic.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="apdu_commands.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="emul_dbg.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\..\CSP\samples\eke_example\ECParams.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\..\CSP\samples\eke_example\EllipticFunctions.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\..\CSP\samples\eke_example\EasyElliptic.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\..\CSP\samples\eke_example\EasyArithm.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="rsa\mpi.h">
+      <Filter>Header Files\rsa</Filter>
+    </ClInclude>
+    <ClInclude Include="rsa\tomcrypt.h">
+      <Filter>Header Files\rsa</Filter>
+    </ClInclude>
+    <ClInclude Include="rsa\tomcrypt_cfg.h">
+      <Filter>Header Files\rsa</Filter>
+    </ClInclude>
+    <ClInclude Include="rsa\tomcrypt_math.h">
+      <Filter>Header Files\rsa</Filter>
+    </ClInclude>
+    <ClInclude Include="rsa\tomcrypt_pk.h">
+      <Filter>Header Files\rsa</Filter>
+    </ClInclude>
+  </ItemGroup>
+</Project>

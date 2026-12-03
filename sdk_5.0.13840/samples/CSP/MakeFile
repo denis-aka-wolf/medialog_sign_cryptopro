@@ -1,0 +1,70 @@
+#
+# Copyright(C) 2000-2010 Проект ИОК
+#
+# Этот файл содержит информацию, являющуюся
+# собственностью компании КриптоПро.
+#
+# Программный код, содержащийся в этом файле, предназначен
+# исключительно для целей обучения и не может быть использован
+# для защиты информации.
+#
+# Компания КриптоПро не несет никакой
+# ответственности за функционирование этого кода.
+#
+
+DIRS = \
+    CodingData\~ \
+    CreatingHash\~ \
+    CreatingCertificateRequest\~ \
+    CryptAcquireContext\~ \
+    CryptMessages\~ \
+    CryptMsgSign\~ \
+    DecryptFile\~ \
+    DecryptKey\~ \
+    DerivingSessionKey\~ \
+    DuplicatingHash\~ \
+    DuplicatingSessionKey\~ \
+    EncryptFile\~ \
+    EncryptKey\~ \
+    EnumeratingProviders\~ \
+    ExportInFile\~ \
+    ExportingCertificate\~ \
+    ExportingSessionKey\~ \
+    FindContainerByCertificate\~ \
+    KeyCopy\~ \
+    PrfKeyMat\~ \
+    SessionKeyParameters\~ \
+    SigningHash\~ \
+    SignUtility\~ \
+    SILENT\~ \
+    StreamMessage\~ \
+    CEnvelop\~ \
+    CSignData\~ \
+    Request\~ \
+    WordSignCheck\~ \
+    WordPluginCheck\~ \
+    XMLSignForVerify\~ \
+    XMLVerify\~ \
+    XMLVerifyTwoSigs\~ \
+
+   	
+SDKPROJ =CSP
+
+!include "..\dirprop.mak"
+
+all: $(DIRS)
+
+clean:
+    @$(MAKE) -nologo /$(MAKEFLAGS) clean=1
+
+csources: mkd $(DIRS)
+    @copy makefile "$(dest)"
+    @copy examples.unix.mk "$(dest)"
+    @copy csp.mak "$(dest)"
+    @copy Makefile.unix "$(dest)"
+
+mkd:
+    -mkdir "$(dest)"
+
+$(DIRS):
+!include "..\dir.mak"

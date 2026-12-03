@@ -1,0 +1,7 @@
+#define VER_FILEVERSION_MAJOR		5
+#define VER_FILEVERSION_MINOR		0
+#define VER_FILETYPE			VFT_DLL
+#define VER_FILEDESCRIPTION_STR		"Эмулятор смарт-карты ФКН 2012"
+#define VER_FILEDESCRIPTION_STR_EN	"FKC smart card emulator"
+#define VER_INTERNALNAME_STR		"fkc_emul"
+#define VER_ORIGINALFILENAME_STR	"fkc_emul.exe"

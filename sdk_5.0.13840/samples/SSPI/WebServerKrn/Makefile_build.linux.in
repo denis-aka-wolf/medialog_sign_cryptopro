@@ -1,0 +1,26 @@
+# vim:set sw=4 ts=8 fileencoding=cp1251::Кодировка:WINDOWS-1251[АБЁЪЯабёъя]
+#
+# Copyright(C) 2013 Проект ИОК
+#
+# Этот файл содержит информацию, являющуюся
+# собственностью компании КриптоПро.
+#
+# Программный код, содержащийся в этом файле, предназначен
+# исключительно для целей обучения и не может быть использован
+# для защиты информации.
+#
+# Компания КриптоПро не несет никакой
+# ответственности за функционирование этого кода.
+#
+
+obj-m := drtktls_srv.o
+drtktls_srv-objs := drtktls_srv_linuxk.o WSKernelPart.o
+EXTRA_CFLAGS:= @CSP_EXTRA_KERNEL_FLAGS@
+
+# Можно использовать, начиная с 2.6.28
+# Если понадобится, то уточним проверку
+ifneq ($(VERSION),2)
+KBUILD_EXTRA_SYMBOLS= \
+		      @abs_top_builddir@/CSP/SSP/.tmp/Module.symvers \
+		      @abs_top_builddir@/CSP/kernel/.tmp/Module.symvers
+endif

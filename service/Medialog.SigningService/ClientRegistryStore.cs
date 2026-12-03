@@ -102,6 +102,16 @@ public sealed class ClientRegistryStore
 
             CREATE INDEX IF NOT EXISTS IX_EnrollmentInvitations_ClientId
                 ON EnrollmentInvitations(ClientId);
+
+            CREATE TABLE IF NOT EXISTS FirstAdminBootstrap (
+                BootstrapId INTEGER NOT NULL PRIMARY KEY CHECK (BootstrapId = 1),
+                TokenHash TEXT NOT NULL,
+                RequestId TEXT NOT NULL,
+                CsrSha256 TEXT NOT NULL,
+                ClientId TEXT NOT NULL,
+                CertificateDer BLOB NOT NULL,
+                CreatedUtc TEXT NOT NULL
+            );
             """;
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
@@ -707,6 +717,144 @@ public sealed class ClientRegistryStore
         await transaction.CommitAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Returns the durable first-admin response record. It contains only the public certificate
+    /// and hashes, allowing the client to retry after a lost HTTP response without issuing a
+    /// second administrator certificate.
+    /// </summary>
+    public async Task<FirstAdminBootstrapRecord?> FindFirstAdminBootstrapAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT TokenHash, RequestId, CsrSha256, ClientId, CertificateDer, CreatedUtc
+            FROM FirstAdminBootstrap WHERE BootstrapId = 1 LIMIT 1;
+            """;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+        return new FirstAdminBootstrapRecord(
+            reader.GetString(0), reader.GetString(1), reader.GetString(2),
+            reader.GetString(3), (byte[])reader[4], ParseTimestamp(reader.GetString(5)));
+    }
+
+    /// <summary>
+    /// Atomically creates the first administrator and stores an idempotent public response.
+    /// The caller supplies SHA-256 hashes, never the raw bootstrap token.
+    /// </summary>
+    public async Task BootstrapFirstAdministratorWithTokenAsync(
+        string clientId,
+        string displayName,
+        string thumbprint,
+        string serialNumber,
+        string subject,
+        string issuer,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        string tokenHash,
+        string requestId,
+        string csrSha256,
+        byte[] certificateDer,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Guid.TryParseExact(clientId, "N", out _) ||
+            !Guid.TryParseExact(requestId, "N", out _))
+            throw new ArgumentException("ClientId and RequestId must be 32-character registry identifiers.");
+        if (string.IsNullOrWhiteSpace(displayName) || displayName.Trim().Length > 200)
+            throw new ArgumentException("DisplayName must contain 1 to 200 characters.", nameof(displayName));
+        if (tokenHash.Length != 64 || csrSha256.Length != 64 || certificateDer.Length is < 1 or > 32768)
+            throw new ArgumentException("First administrator bootstrap proof or certificate is invalid.");
+
+        var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer) || notAfterUtc <= notBeforeUtc ||
+            notAfterUtc <= DateTimeOffset.UtcNow)
+            throw new ArgumentException("Administrator certificate metadata is invalid.");
+
+        var now = DateTimeOffset.UtcNow;
+        var timestamp = FormatTimestamp(now);
+        const string actor = "client-first-admin-bootstrap";
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await using (var countCommand = connection.CreateCommand())
+        {
+            countCommand.Transaction = (SqliteTransaction)transaction;
+            countCommand.CommandText = "SELECT COUNT(*) FROM Clients;";
+            var clientCount = Convert.ToInt64(
+                await countCommand.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture);
+            if (clientCount != 0)
+                throw new InvalidOperationException("First administrator bootstrap is permanently closed.");
+        }
+
+        await using (var clientCommand = connection.CreateCommand())
+        {
+            clientCommand.Transaction = (SqliteTransaction)transaction;
+            clientCommand.CommandText = """
+                INSERT INTO Clients
+                    (ClientId, DisplayName, Status, RolesJson, CreatedUtc, UpdatedUtc, CreatedBy)
+                VALUES
+                    ($clientId, $displayName, 'Active', $roles, $now, $now, $actor);
+                """;
+            clientCommand.Parameters.AddWithValue("$clientId", clientId);
+            clientCommand.Parameters.AddWithValue("$displayName", displayName.Trim());
+            clientCommand.Parameters.AddWithValue("$roles", JsonSerializer.Serialize(new[] { "Admin", "Client" }));
+            clientCommand.Parameters.AddWithValue("$now", timestamp);
+            clientCommand.Parameters.AddWithValue("$actor", actor);
+            await clientCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var certificateCommand = connection.CreateCommand())
+        {
+            certificateCommand.Transaction = (SqliteTransaction)transaction;
+            certificateCommand.CommandText = """
+                INSERT INTO ClientCertificates
+                    (Thumbprint, ClientId, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, Status, RegisteredUtc)
+                VALUES
+                    ($thumbprint, $clientId, $serialNumber, $subject, $issuer,
+                     $notBefore, $notAfter, 'Active', $registered);
+                """;
+            certificateCommand.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+            certificateCommand.Parameters.AddWithValue("$clientId", clientId);
+            certificateCommand.Parameters.AddWithValue("$serialNumber", serialNumber);
+            certificateCommand.Parameters.AddWithValue("$subject", subject);
+            certificateCommand.Parameters.AddWithValue("$issuer", issuer);
+            certificateCommand.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            certificateCommand.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            certificateCommand.Parameters.AddWithValue("$registered", timestamp);
+            await certificateCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var bootstrapCommand = connection.CreateCommand())
+        {
+            bootstrapCommand.Transaction = (SqliteTransaction)transaction;
+            bootstrapCommand.CommandText = """
+                INSERT INTO FirstAdminBootstrap
+                    (BootstrapId, TokenHash, RequestId, CsrSha256, ClientId, CertificateDer, CreatedUtc)
+                VALUES (1, $tokenHash, $requestId, $csrSha256, $clientId, $certificateDer, $createdUtc);
+                """;
+            bootstrapCommand.Parameters.AddWithValue("$tokenHash", tokenHash);
+            bootstrapCommand.Parameters.AddWithValue("$requestId", requestId);
+            bootstrapCommand.Parameters.AddWithValue("$csrSha256", csrSha256);
+            bootstrapCommand.Parameters.AddWithValue("$clientId", clientId);
+            bootstrapCommand.Parameters.Add("$certificateDer", SqliteType.Blob).Value = certificateDer;
+            bootstrapCommand.Parameters.AddWithValue("$createdUtc", timestamp);
+            await bootstrapCommand.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
+            "FIRST_ADMINISTRATOR_BOOTSTRAPPED", "Client", clientId,
+            new { displayName = displayName.Trim(), roles = new[] { "Admin", "Client" }, requestId },
+            cancellationToken);
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, actor,
+            "ADMINISTRATOR_CERTIFICATE_REGISTERED", "ClientCertificate", normalizedThumbprint,
+            new { clientId, subject, issuer, notAfterUtc },
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<ClientRegistryEntry> CreateClientAsync(
         string displayName,
         IReadOnlyCollection<string>? roles,
@@ -1070,6 +1218,10 @@ public sealed class ClientRegistryStore
     private static DateTimeOffset ParseTimestamp(string value) =>
         DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.None);
 }
+
+public sealed record FirstAdminBootstrapRecord(
+    string TokenHash, string RequestId, string CsrSha256, string ClientId,
+    byte[] CertificateDer, DateTimeOffset CreatedUtc);
 
 public sealed record ClientRegistryEntry(
     string ClientId,

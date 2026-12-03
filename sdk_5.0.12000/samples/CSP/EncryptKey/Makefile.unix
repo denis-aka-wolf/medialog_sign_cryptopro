@@ -1,0 +1,2 @@
+out=EncryptKey
+include ../../examples.unix.mk

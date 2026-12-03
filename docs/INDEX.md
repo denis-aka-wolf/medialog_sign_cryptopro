@@ -1,14 +1,15 @@
 # Документация Medialog Sign CryptoPro
 
-Документация Native Bridge, Signing Service API, Windows-клиента и установщиков. Для быстрого входа выберите роль и нужный сценарий.
+Документация Native Bridge, Signing Service API, Windows-клиента и установщиков.
 
 ## С чего начать
 
 | Роль | Документ | Для чего |
 |---|---|---|
-| Разработчик интеграции | [API_REFERENCE.md](API_REFERENCE.md) | Все методы HTTP API, аутентификация, форматы запросов, ответы и ограничения |
+| Системный администратор / Release engineer | [INSTALLER_BUILD_GUIDE.md](INSTALLER_BUILD_GUIDE.md) | Полная сборка Server и Client Setup, инструменты, артефакты и контроль SHA-256 |
+| Системный администратор | [WINDOWS_DEPLOYMENT_GUIDE.md](WINDOWS_DEPLOYMENT_GUIDE.md) | Подготовка Windows, установка сервера и клиента, PKI, TLS/mTLS, обновление и удаление |
 | Пользователь или оператор клиента | [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Подключение клиента Flutter, mTLS и диагностика |
-| Системный администратор | [WINDOWS_INSTALLERS.md](WINDOWS_INSTALLERS.md) | Сборка, установка сервера/клиента и acceptance |
+| Разработчик интеграции | [API_REFERENCE.md](API_REFERENCE.md) | HTTP API, аутентификация, запросы и ответы |
 | Архитектор или разработчик | [ARCHITECTURE.md](ARCHITECTURE.md) | Компоненты, границы безопасности и потоки данных |
 | Разработчик криптографической части | [CADES_IMPLEMENTATION_SPEC.md](CADES_IMPLEMENTATION_SPEC.md) | Спецификация реализации CAdES |
 
@@ -29,15 +30,17 @@
 
 | Документ | Содержание |
 |---|---|
-| [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Клиент Flutter для Windows, консоль API, mTLS и диагностика |
+| [CLIENT_GUIDE.md](CLIENT_GUIDE.md) | Клиент Flutter для Windows, API-консоль, mTLS и диагностика |
 | [API_REFERENCE.md](API_REFERENCE.md) | Методы, которые вызывает клиент |
 
 ## Сборка, тестирование и эксплуатация
 
 | Документ | Содержание |
 |---|---|
-| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Сборка Native Bridge, сервиса и SDK/Runtime |
-| [WINDOWS_INSTALLERS.md](WINDOWS_INSTALLERS.md) | Server Setup и Client Setup, параметры и ограничения |
+| [INSTALLER_BUILD_GUIDE.md](INSTALLER_BUILD_GUIDE.md) | Сборка двух Windows-инсталляторов, SDK и toolchain, структура bundles/staging, выходные EXE, SHA-256 |
+| [WINDOWS_DEPLOYMENT_GUIDE.md](WINDOWS_DEPLOYMENT_GUIDE.md) | Целевые требования, установка/обновление/удаление сервера и клиента, сертификаты и диагностика |
+| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Краткая точка входа к актуальным командам |
+| [WINDOWS_INSTALLERS.md](WINDOWS_INSTALLERS.md) | Краткая ссылка на документацию Installer 2.0 |
 | [TESTING.md](TESTING.md) | План тестирования и подтверждённые результаты |
 | [NATIVE_BRIDGE_PRACTICAL_TEST.md](NATIVE_BRIDGE_PRACTICAL_TEST.md) | Практический CAdES-BES sign/verify и negative test |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Диагностика |
@@ -62,4 +65,4 @@
 
 ## Статусы документации
 
-Документы должны различать проектируемое поведение, реализацию в исходниках, успешную сборку и поведение, подтверждённое интеграционным тестом. Наличие функции в коде само по себе не означает production readiness. Текущие ограничения и статус приёмки явно отмечены в руководствах клиента и установщиков.
+Документы различают проектируемое поведение, реализацию в исходниках, успешную сборку и поведение, подтверждённое интеграционным тестом. Наличие функции в коде само по себе не означает production readiness.

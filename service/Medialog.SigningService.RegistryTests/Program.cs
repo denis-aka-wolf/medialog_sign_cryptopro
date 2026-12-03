@@ -326,6 +326,36 @@ try
         var adminClientId = Guid.NewGuid().ToString("N");
         using var adminCertificate = bootstrapIssuer.IssueClientCertificate(adminClientId, adminCsr);
 
+        var retryDatabasePath = Path.Combine(testRoot, "first-admin-retry-registry.db");
+        var retryStore = new ClientRegistryStore(Options.Create(new SigningServiceOptions
+        {
+            Registry = new SigningServiceOptions.RegistryOptions
+            {
+                DatabasePath = retryDatabasePath,
+                BackupDirectoryPath = Path.Combine(testRoot, "retry-backups")
+            }
+        }));
+        await retryStore.InitializeAsync();
+        var bootstrapTokenHash = new string('A', 64);
+        var bootstrapRequestId = Guid.NewGuid().ToString("N");
+        var bootstrapCsrHash = new string('B', 64);
+        var publicCertificateDer = adminCertificate.Export(X509ContentType.Cert);
+        await retryStore.BootstrapFirstAdministratorWithTokenAsync(
+            adminClientId, "Retry-safe First Administrator",
+            adminCertificate.Thumbprint ?? string.Empty,
+            adminCertificate.SerialNumber, adminCertificate.Subject, adminCertificate.Issuer,
+            new DateTimeOffset(adminCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(adminCertificate.NotAfter.ToUniversalTime()),
+            bootstrapTokenHash, bootstrapRequestId, bootstrapCsrHash, publicCertificateDer);
+        var retryRecord = await retryStore.FindFirstAdminBootstrapAsync();
+        Check("first-admin bootstrap stores idempotency proof and public certificate for retry",
+            retryRecord is not null &&
+            retryRecord.TokenHash == bootstrapTokenHash &&
+            retryRecord.RequestId == bootstrapRequestId &&
+            retryRecord.CsrSha256 == bootstrapCsrHash &&
+            retryRecord.CertificateDer.SequenceEqual(publicCertificateDer) &&
+            (await retryStore.ListClientsAsync()).Single().Roles.Contains("Admin"));
+
         await bootstrapStore.BootstrapFirstAdministratorAsync(
             adminClientId, "First Administrator",
             adminCertificate.Thumbprint ?? string.Empty,

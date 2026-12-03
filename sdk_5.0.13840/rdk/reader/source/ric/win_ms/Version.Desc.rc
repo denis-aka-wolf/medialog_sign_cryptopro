@@ -1,0 +1,8 @@
+#define VER_FILEVERSION_MAJOR		5
+#define VER_FILEVERSION_MINOR		0
+#define VER_FILETYPE			VFT_DLL
+#define VER_FILEDESCRIPTION_STR		"Библиотека поддержки ключевых носителей Оскар и Форос для CSP/HSM"
+#define VER_FILEDESCRIPTION_STR_EN	"CSP/HSM Oscar and Foros key carriers support library"
+#define VER_INTERNALNAME_STR		"ric"
+#define VER_ORIGINALFILENAME_STR	"ric.dll"
+#define PRODUCTDESCRCINCLUDE            1

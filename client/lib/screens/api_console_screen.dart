@@ -6,7 +6,10 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/client_settings.dart';
 import '../services/native_mtls_client.dart';
+import '../services/server_trust_manager.dart';
+import 'first_admin_enrollment_screen.dart';
 
 class ApiConsoleScreen extends StatefulWidget {
   const ApiConsoleScreen({super.key});
@@ -273,7 +276,9 @@ final _ops = <_Op>[
 class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     with SingleTickerProviderStateMixin {
   final _server = TextEditingController(text: 'https://localhost:8443');
-  final _http = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+  late HttpClient _http;
+  bool _serverEdited = false;
+  Future<void> _settingsWrite = Future<void>.value();
   final _fields = <String, TextEditingController>{};
   final _results = <int, String>{};
   final _busy = <int>{};
@@ -284,6 +289,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   @override
   void initState() {
     super.initState();
+    _http = _createHttpClient();
+    _loadSavedServerAddress();
     _loadClientCertificates();
     _tabs = TabController(length: _ops.length, vsync: this);
     _tabs.addListener(() {
@@ -294,6 +301,27 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         _fields['$i:${f.name}'] = TextEditingController(text: f.initial);
       }
     }
+  }
+
+  Future<void> _loadSavedServerAddress() async {
+    final address = await ClientSettings.loadServerAddress();
+    if (!mounted || _serverEdited || address == null) return;
+
+    _server.value = TextEditingValue(
+      text: address,
+      selection: TextSelection.collapsed(offset: address.length),
+    );
+  }
+
+  void _saveServerAddress(String address) {
+    _serverEdited = true;
+    _settingsWrite = _settingsWrite.then((_) async {
+      try {
+        await ClientSettings.saveServerAddress(address);
+      } catch (error) {
+        debugPrint('Не удалось сохранить адрес Signing Service: $error');
+      }
+    });
   }
 
   Future<void> _loadClientCertificates() async {
@@ -310,6 +338,112 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       });
     } catch (error) {
       if (mounted) setState(() => _certificateLoadError = error.toString());
+    }
+  }
+
+  HttpClient _createHttpClient() =>
+      HttpClient()..connectionTimeout = const Duration(seconds: 12);
+
+  Future<void> _establishServerTrust() async {
+    final address = Uri.tryParse(_server.text.trim());
+    if (address == null || address.scheme != 'https' || address.host.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Сначала укажите корректный HTTPS-адрес сервера.')),
+      );
+      return;
+    }
+
+    try {
+      final fingerprint = await ServerTrustManager.installServerTrust(
+        address,
+        confirmFingerprint: (actualFingerprint) async {
+          final accepted = await showDialog<bool>(
+            context: context,
+            barrierDismissible: false,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Доверять этому серверу?'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Сервер предъявил неизвестный Medialog Root CA. Разрешение добавит этот корневой сертификат в доверенные сертификаты текущего пользователя Windows. Первое подключение может быть перехвачено. Для защиты от подмены сверьте отпечаток с сервером по независимому каналу.',
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('SHA-256 Root CA'),
+                  const SizedBox(height: 4),
+                  SelectableText(
+                    actualFingerprint,
+                    style: const TextStyle(
+                      fontFamily: 'Consolas',
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext, false),
+                  child: const Text('Отклонить'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, true),
+                  child: const Text('Доверять'),
+                ),
+              ],
+            ),
+          );
+          return accepted == true;
+        },
+      );
+
+      _http.close(force: true);
+      _http = _createHttpClient();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Доверие к Medialog Root CA установлено. SHA-256: $fingerprint.',
+            ),
+          ),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        final details = error.toString();
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('Не удалось проверить Root CA'),
+            content: SizedBox(
+              width: 760,
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  details,
+                  style: const TextStyle(
+                    fontFamily: 'Consolas',
+                    fontSize: 11,
+                  ),
+                ),
+              ),
+            ),
+            actions: [
+              TextButton.icon(
+                onPressed: () => Clipboard.setData(
+                  ClipboardData(text: details),
+                ),
+                icon: const Icon(Icons.copy),
+                label: const Text('Копировать диагностику'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Закрыть'),
+              ),
+            ],
+          ),
+        );
+      }
+      rethrow;
     }
   }
 
@@ -477,6 +611,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     try {
       final path = _path(i);
       final uri = _uri(path);
+      await _establishServerTrust();
       if (op.mtls) {
         final thumbprint = _selectedThumbprint;
         if (thumbprint == null)
@@ -595,6 +730,26 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       ),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
+      actions: [
+        TextButton.icon(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => FirstAdminEnrollmentScreen(
+                initialServerAddress: _server.text.trim(),
+              ),
+            ),
+          ).then((_) => _loadClientCertificates()),
+          icon: const Icon(Icons.person_add_alt_1_outlined),
+          label: const Text('Первый администратор'),
+        ),
+        const SizedBox(width: 8),
+        TextButton.icon(
+          onPressed: _establishServerTrust,
+          icon: const Icon(Icons.verified_user_outlined),
+          label: const Text('Установить доверие'),
+        ),
+        const SizedBox(width: 8),
+      ],
     ),
     body: Column(
       children: [
@@ -612,6 +767,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               Expanded(
                 child: TextField(
                   controller: _server,
+                  onChanged: _saveServerAddress,
                   decoration: const InputDecoration(
                     isDense: true,
                     border: OutlineInputBorder(),

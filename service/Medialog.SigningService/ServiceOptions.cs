@@ -7,6 +7,7 @@ public sealed class SigningServiceOptions
     public BridgeOptions Bridge { get; set; } = new();
     public FileLoggingOptions Logging { get; set; } = new();
     public RegistryOptions Registry { get; set; } = new();
+    public EnrollmentOptions Enrollment { get; set; } = new();
 
     public sealed class HttpsOptions
     {
@@ -31,6 +32,11 @@ public sealed class SigningServiceOptions
     {
         public string DatabasePath { get; set; } = "%ProgramData%/Medialog/SigningService/data/client-registry.db";
         public string BackupDirectoryPath { get; set; } = "%ProgramData%/Medialog/SigningService/backups";
+    }
+
+    public sealed class EnrollmentOptions
+    {
+        public string FirstAdminBootstrapTokenPath { get; set; } = "%ProgramData%/Medialog/SigningService/data/first-admin-bootstrap.token";
     }
 
     public sealed class FileLoggingOptions

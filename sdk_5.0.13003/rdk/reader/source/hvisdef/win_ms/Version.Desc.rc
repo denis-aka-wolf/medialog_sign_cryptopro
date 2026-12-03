@@ -1,0 +1,8 @@
+#define VER_FILEVERSION_MAJOR		5
+#define VER_FILEVERSION_MINOR		0
+#define VER_FILETYPE			VFT_DLL
+#define VER_FILEDESCRIPTION_STR		"Базовый визуализатор"
+#define VER_FILEDESCRIPTION_STR_EN	"Default visualizer"
+#define VER_INTERNALNAME_STR		"hvisdef"
+#define VER_ORIGINALFILENAME_STR	"hvisdef.dll"
+#define PRODUCTDESCRCINCLUDE            1

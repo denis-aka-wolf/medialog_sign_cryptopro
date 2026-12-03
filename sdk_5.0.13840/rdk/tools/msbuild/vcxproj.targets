@@ -1,0 +1,121 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" >
+    <Import Condition="'$(MSBuildIncludeIncluded)'==''" Project="msbuild.include" />
+
+    <PropertyGroup>
+        <VcxprojTargetsIncluded>true</VcxprojTargetsIncluded>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(LegacyBuild)'!='' And '$(Configuration)|$(Platform)'=='Release|Win32'">Windows7.1SDK</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(LegacyBuild)'!=''">v90</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='9.0'">v90</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='10.0'">v100</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='11.0'">v110</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='12.0'">v120</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='14.0'">v140</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='15.0'">v141</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='16.0'">v142</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='17.0'">v143</PlatformToolset>
+		<PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='18.0'">v145</PlatformToolset>
+        <WinSDKVer Condition="'$(VisualStudioVersion)'!='' And '$(VisualStudioVersion)'&gt;='14.0'">$([Microsoft.Build.Utilities.ToolLocationHelper]::GetLatestSDKTargetPlatformVersion('Windows', '10.0'))</WinSDKVer>
+        <WindowsTargetPlatformVersion Condition="'$(WindowsTargetPlatformVersion)'==''">$(WinSDKVer)</WindowsTargetPlatformVersion>
+        <IgnoreImportLibrary>true</IgnoreImportLibrary>
+        <LinkIncremental>false</LinkIncremental>
+        <PCHFolder Condition="'$(PlatformToolset)'=='v140_clang_c2'">..\</PCHFolder>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <!--Если это не задано WDK обнуляет OutDir в файле "\Program Files (x86)\Windows Kits\10\build\WindowsDriver.Shared.Props"-->
+        <ConversionToolVersion>0.0</ConversionToolVersion>
+        <CustomBeforeMicrosoftCommonTargets>$(MSBuildThisFileDirectory)\CryptoProCustomBeforeMicrosoftCommonTargetsVS12.targets</CustomBeforeMicrosoftCommonTargets>
+        <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)\CryptoProCustomAfterMicrosoftCommonTargets.targets</CustomAfterMicrosoftCommonTargets>
+        <ForceImportBeforeCppTargets>$(MSBuildThisFileDirectory)\CryptoProForceImportBeforeCppTargets.props</ForceImportBeforeCppTargets>
+        <!--<ForceImportAfterCppTargets>$(MSBuildThisFileDirectory)\CryptoProForceImportAfterCppTargets.targets</ForceImportAfterCppTargets>-->
+    </PropertyGroup>
+    <Target Name="ValidateVcxprojInclude">
+        <Error Condition="'$(VcxprojTargetsIncluded)'!='true'"
+               Text="Не задана переменная VcxprojTargetsIncluded" />
+    </Target>
+
+    <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+        <WholeProgramOptimization>false</WholeProgramOptimization>
+    </PropertyGroup>
+    <PropertyGroup>
+        <!-- Disable AVX vectorization-->
+        <ClCompileAdditionalOptions>/d2Qvec-sse2only /Zc:threadSafeInit- /Zc:inline</ClCompileAdditionalOptions>
+        <!-- /Zo (Enhance Optimized Debugging)-->
+        <ClCompileAdditionalOptions Condition="'$(Configuration)'=='Release'">/Ob3 /Zo $(ClCompileAdditionalOptions)</ClCompileAdditionalOptions>
+        <!-- disable SSE2 modern intrinsic -->
+        <ClCompileAdditionalOptions Condition="'$(Configuration)'=='Release' And '$(Platform)'=='Win32'">/d2noftol3 $(ClCompileAdditionalOptions)</ClCompileAdditionalOptions>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(CPBuildRunCodeAnalysis)'!='' And ('$(PlatformToolsetVersion)'=='120' Or '$(PlatformToolsetVersion)'=='140' Or '$(PlatformToolsetVersion)'=='150')">
+        <RunCodeAnalysis>true</RunCodeAnalysis>
+    </PropertyGroup>
+
+    <ItemDefinitionGroup>
+        <ClCompile Condition="'$(THIRD_PARTY)'==''">
+            <BufferSecurityCheck Condition="'$(Configuration)'=='Release'">false</BufferSecurityCheck>
+            <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+            <OmitFramePointers Condition="'$(Configuration)'=='Release'">true</OmitFramePointers>
+            <FavorSizeOrSpeed Condition="'$(Configuration)'=='Release'">Size</FavorSizeOrSpeed>
+            <WholeProgramOptimization Condition="'$(Configuration)'=='Release'">true</WholeProgramOptimization>
+            <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+            <WarningLevel>Level4</WarningLevel>
+            <TreatWarningAsError>true</TreatWarningAsError>
+            <MultiProcessorCompilation>true</MultiProcessorCompilation>
+            <ControlFlowGuard>false</ControlFlowGuard>
+            <StringPooling>true</StringPooling>
+            <FunctionLevelLinking>true</FunctionLevelLinking>
+            <DisableSpecificWarnings>4206;4091;4961</DisableSpecificWarnings>
+            <DisableSpecificWarnings Condition="'$(PlatformToolset)'=='WindowsKernelModeDriver10.0'">%(DisableSpecificWarnings);4996</DisableSpecificWarnings>
+            <PreprocessorDefinitions Condition="'$(Configuration)'=='Release'">_CRT_SECURE_NO_WARNINGS;_NO_CRT_STDIO_INLINE;_CRT_SECURE_CPP_OVERLOAD_SECURE_NAMES=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+            <!--Отключил, разработчики жаловались: http://tyan:8080/browse/CPCSP-4202?focusedCommentId=58624&page=com.atlassian.jira.plugin.system.issuetabpanels:comment-tabpanel#comment-58624
+        <PreprocessorDefinitions Condition="'$(Configuration)'=='Debug' And '$(PlatformToolset)'!='WindowsKernelModeDriver10.0'">_CRTDBG_MAP_ALLOC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <ForcedIncludeFiles Condition="'$(Configuration)'=='Debug'">crtdbg.h</ForcedIncludeFiles>
+        -->
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v140'">$(ClCompileAdditionalOptions) %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v141'">$(ClCompileAdditionalOptions) /Qspectre %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v142'">$(ClCompileAdditionalOptions) /Qspectre /Zc:tlsGuards- /Wv:18 /d2FH4- %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v143'">$(ClCompileAdditionalOptions) /Qspectre /Zc:tlsGuards- /Wv:18 /d2FH4- /volatile:iso %(AdditionalOptions)</AdditionalOptions>
+			<AdditionalOptions Condition="'$(PlatformToolset)'=='v145'">$(ClCompileAdditionalOptions) /Qspectre /Zc:tlsGuards- /Wv:18 /d2FH4- /volatile:iso %(AdditionalOptions)</AdditionalOptions>
+            <EnablePREfast Condition="'$(CPBuildRunCodeAnalysis)'!=''">true</EnablePREfast>
+            <!-- пусть будет SSE on old platform -->
+            <EnableEnhancedInstructionSet Condition="'$(Platform)'=='Win32' And '$(PlatformToolset)'=='v120'">StreamingSIMDExtensions</EnableEnhancedInstructionSet>
+            <RuntimeTypeInfo>false</RuntimeTypeInfo>
+        </ClCompile>
+        <Lib Condition="'$(Configuration)'=='Release'" >
+            <LinkTimeCodeGeneration>true</LinkTimeCodeGeneration>
+        </Lib>
+        <Lib Condition="'$(PlatformToolset)'=='v142' Or '$(PlatformToolset)'=='v143' Or '$(PlatformToolset)'=='v145'">
+            <AdditionalLibraryDirectories>$(ToolsDir)\lib\$(Platform);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+        </Lib>
+        <Link>
+            <OptimizeReferences>true</OptimizeReferences>
+            <EnableCOMDATFolding>true</EnableCOMDATFolding>
+            <ProfileGuidedDatabase>$(PGODir)\$(PlatformLowCase)\$(ConfigurationLowCase)\$(TargetName).pgd</ProfileGuidedDatabase>
+            <LinkTimeCodeGeneration Condition="'$(PGOMODE)' != '' And '$(Configuration)'=='Release'">$(PGOMODE)</LinkTimeCodeGeneration>
+            <LinkTimeCodeGeneration Condition="('$(PGOMODE)' == '' Or '$(IsDriver)' == 'true') And '$(Configuration)'=='Release'">UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+            <AdditionalLibraryDirectories>$(ToolsDir)\lib\$(Platform);%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+            <DelayLoadDLLs>shlwapi.dll;user32.dll;shell32.dll;msi.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+            <AdditionalOptions Condition="'%(LinkTimeCodeGeneration)'=='UseLinkTimeCodeGeneration'">/NOCOFFGRPINFO %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions>/ignore:4199 %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v142'">/d2:-FH4- %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v143'">/d2:-FH4- %(AdditionalOptions)</AdditionalOptions>
+            <AdditionalOptions Condition="'$(PlatformToolset)'=='v145'">/d2:-FH4- %(AdditionalOptions)</AdditionalOptions>
+            <EnableUAC Condition="'$(ConfigurationType)'!='Application'">false</EnableUAC>
+        </Link>
+        <ProjectReference>
+            <SetPlatform>Platform=$(Platform)</SetPlatform>
+        </ProjectReference>
+        <ResourceCompile>
+            <SuppressStartupBanner>true</SuppressStartupBanner>
+        </ResourceCompile>
+    </ItemDefinitionGroup>
+
+    <Target Name="UseLocalMT"
+            BeforeTargets="Manifest">
+        <PropertyGroup>
+            <MtToolExe>$(ToolsDirFull)\mt\mt.exe</MtToolExe>
+        </PropertyGroup>
+        <Message Text="MtToolExe=$(MtToolExe)" />
+    </Target>
+
+</Project>
