@@ -1,0 +1,93 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{6417d3ec-78c5-4e66-8c8b-467b77b77328}</UniqueIdentifier>
+      <Extensions>h;hpp;hxx;hm;inl</Extensions>
+    </Filter>
+    <Filter Include="Header Files\Reader.h">
+      <UniqueIdentifier>{2c13b34d-7ab7-4e1f-8829-109066def3e7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Header Files\Reader.kit">
+      <UniqueIdentifier>{5119a100-42e0-4140-871c-a58c705293cb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{f3fa0f3f-e123-4bcb-935b-26c1ff2d378c}</UniqueIdentifier>
+      <Extensions>cpp;c;cxx;rc;def;r;odl;idl;hpj;bat</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{f620882f-7659-498d-938f-4f08d5265726}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\fkchdimgint.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\fkchdimgprj.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\std_decl.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\sup_syse.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\support.h">
+      <Filter>Header Files\Reader.h</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\gen_prj.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\reader.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader.kit\sup_sys.h">
+      <Filter>Header Files\Reader.kit</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\..\include\reader\rdr_indie.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\fkccommon.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\emulator\apdu_commands.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\fkchdimgdll.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\version.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\fkchdimg.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\fkccommon.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\fkchdimgprj.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="..\fkchdimg.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Version.Win32.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="Version.x64.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+    <ResourceCompile Include="..\fkchdimg_rc.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="fkchdimg.proj" />
+  </ItemGroup>
+</Project>

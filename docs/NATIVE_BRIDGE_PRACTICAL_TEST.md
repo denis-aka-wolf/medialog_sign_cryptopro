@@ -22,7 +22,7 @@ Test-Path $Bridge
 
 ## 2. Получение списка сертификатов
 
-Bridge перечисляет сертификаты в хранилище CurrentUser\My пользователя, от имени которого запущен процесс. В ответе присутствуют thumbprint, subjectName, issuerName, serialNumber, validFrom, validTo, hasPrivateKey, dateRangeValid и isReadyForSigning.
+Bridge определяет тип identity по SID процесса и перечисляет сертификаты подписантов в соответствующем хранилище: `CurrentUser\MY` для обычной пользовательской учётной записи или `LocalMachine\MY` для `NT SERVICE` и встроенных системных identity. Этот список не доказывает доступность private key для службы. В ответе присутствуют thumbprint, subjectName, issuerName, serialNumber, validFrom, validTo, hasPrivateKey, dateRangeValid и isReadyForSigning.
 
 isReadyForSigning: true является предварительным признаком по наличию связи с ключом и сроку действия. Это не проверка доверия к цепочке, отзыва сертификата или фактической доступности токена. Реальная возможность подписания подтверждается операцией подписания.
 
@@ -32,14 +32,14 @@ isReadyForSigning: true является предварительным приз
 
 ~~~powershell
 $Thumbprint = "55A229B307443FD3250F06A3E75A0A1AC5D5EDD6"
-Get-Item "Cert:\CurrentUser\My\$Thumbprint" | Format-List Subject,Issuer,Thumbprint,NotBefore,NotAfter,HasPrivateKey
+Get-Item "Cert:\LocalMachine\My\$Thumbprint" | Format-List Subject,Issuer,Thumbprint,NotBefore,NotAfter,HasPrivateKey
 ~~~
 
 Экспортировать открытый сертификат и проверить цепочку средствами Windows:
 
 ~~~powershell
 New-Item -ItemType Directory -Force .\test-data | Out-Null
-Export-Certificate -Cert (Get-Item "Cert:\CurrentUser\My\$Thumbprint") -FilePath .\test-data\signer.cer -Force | Out-Null
+Export-Certificate -Cert (Get-Item "Cert:\LocalMachine\My\$Thumbprint") -FilePath .\test-data\signer.cer -Force | Out-Null
 certutil -verify -urlfetch .\test-data\signer.cer
 ~~~
 
@@ -152,3 +152,10 @@ New-Item -ItemType Directory -Force .\test-data | Out-Null; [IO.File]::WriteAllT
 - [Сборка и установка](BUILD_AND_INSTALL.md)
 - [Диагностика](TROUBLESHOOTING.md)
 - [История изменений](CHANGELOG.md)
+
+
+## Проверка именно под Windows-службой
+
+Запуск `scripts/test-cades-profiles.ps1` из PowerShell проверяет доступность сертификата и ключа для текущего интерактивного пользователя, а не для `NT SERVICE\MedialogSign`. Он не является окончательным тестом установки.
+
+Окончательная проверка выполняется запросом CAdES-подписания через установленный Signing Service. Bridge запускается самим процессом службы и наследует его service token. Успешные detached/attached sign + verify через API подтверждают доступ к сертификату в `LocalMachine\MY` и фактическую возможность использовать соответствующий CryptoPro private key. Повторить после перезагрузки Windows.

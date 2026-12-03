@@ -1,0 +1,41 @@
+#!/bin/sh
+ARG=32
+FRAMEWORK_DIR=$1
+IOS_SDK_DIR=$2
+for i in $*
+do
+	case $i in
+	--help|--usage) echo "Usage: setenv_ios.sh <crypto pro csp framework dir> <ios sdk dir>" >&2
+		exit 1;;
+	esac
+done
+
+SIZEOF_VOID_P=4
+
+add_CPPFLAGS="-I$IOS_SDK_DIR/usr/lib/gcc/arm-apple-darwin10/4.2.1/include/ -I$IOS_SDK_DIR/usr/include/ -I$IOS_SDK_DIR/usr/include/c++/4.2.1/armv7-apple-darwin10/ -D_COMPACT"
+echo "CC=/Developer/Platforms/iPhoneOS.platform/Developer/usr/bin/arm-apple-darwin10-gcc-4.2.1;export CC;"
+echo "CXX=/Developer/Platforms/iPhoneOS.platform/Developer/usr/bin/arm-apple-darwin10-gcc-4.2.1;export CXX;"
+if test -z "$INSTALL"
+then 
+    if type install >/dev/null;then
+	INSTALL=install
+    else
+	INSTALL=cp
+    fi
+fi
+prefix=@prefix@
+includedir=@includedir@
+if test -z "$includedir"
+then
+includedir=@prefix@/include
+fi
+
+echo "CSP_DIR=@prefix@;export CSP_DIR"
+echo "CSP_INCLUDE=$includedir;export CSP_INCLUDE"
+echo "add_CPPFLAGS=\"$add_CPPFLAGS $extern_CPPFLAGS\";export add_CPPFLAGS"
+echo "SIZEOF_VOID_P=$SIZEOF_VOID_P;export SIZEOF_VOID_P"
+echo "INSTALL=$INSTALL;export INSTALL"
+echo "CXXFLAGS=\"-I$IOS_SDK_DIR/usr/lib/gcc/arm-apple-darwin10/4.2.1/include/ -I$IOS_SDK_DIR/usr/include/ -I$IOS_SDK_DIR/usr/include/c++/4.2.1/armv7-apple-darwin10/\";export CXXFLAGS"
+echo "CSP_LIB=\"$FRAMEWORK_DIR\";export CSP_LIB"
+echo "CSP_EXTRA_LIBS=\"$FRAMEWORK_DIR/CPROCSP -F$IOS_SDK_DIR/System/Library/Frameworks/ -framework Foundation -framework UIKit -framework CoreGraphics -L$IOS_SDK_DIR/usr/lib/ -liconv -lz -lstdc++ -lpthread\";export CSP_EXTRA_LIBS"
+echo "RDK_EXTRA_LIBS=\"$FRAMEWORK_DIR/CPROCSP -F$IOS_SDK_DIR/System/Library/Frameworks/ -framework Foundation -framework UIKit -framework CoreGraphics -L$IOS_SDK_DIR/usr/lib/ -liconv -lz -lstdc++ -lpthread\";export RDK_EXTRA_LIBS"

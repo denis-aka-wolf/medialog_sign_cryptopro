@@ -1,0 +1,42 @@
+#!/bin/bash
+# vim:set sw=4 ts=8 fileencoding=cp1251::Кодировка:WINDOWS-1251[АБЁЪЯабёъя]
+#
+# Copyright(C) 2013 Проект ИОК
+#
+# Этот файл содержит информацию, являющуюся
+# собственностью компании КриптоПро.
+#
+# Программный код, содержащийся в этом файле, предназначен
+# исключительно для целей обучения и не может быть использован
+# для защиты информации.
+#
+# Компания КриптоПро не несет никакой
+# ответственности за функционирование этого кода.
+#
+
+KVER=${1:-`uname -r`}
+eval `@prefix@/src/doxygen/setenv.sh`
+
+for BUILDDIR in /lib/modules/$KVER/build /usr/src/linux-$KVER /usr/src/linux-headers-$KVER /usr/src/kernels/$KVER
+do
+    if test -d $BUILDDIR || test -h $BUILDDIR
+    then
+    	break
+    fi
+done
+if ! test -d $BUILDDIR && ! test -h $BUILDDIR
+then
+    echo "Cannot find any suitable kernel headers"
+    exit 1
+fi
+ln -s Makefile.module Makefile
+@DEBUG_TRUE@ DEBUG="-DDEBUG"
+@DEBUG_FALSE@ DEBUG=""
+case $KVER in
+2.*) make -C $BUILDDIR SUBDIRS=$PWD CFLAGS_MODULE="$DEBUG -DUNIX -DLINUX -DCSP_LITE -DCSP_DRIVER -I@prefix@/include -I@prefix@/include/cpcsp -I@prefix@/include/interfaces -I@prefix@/include/reader -I@prefix@/ipsec/include -I@prefix@/src/drtktls -DMODULE" modules;;
+3.*) make -C $BUILDDIR M=$PWD CFLAGS_MODULE="$DEBUG -DUNIX -DLINUX -DCSP_LITE -DCSP_DRIVER -I@prefix@/include -I@prefix@/include/cpcsp -I@prefix@/include/interfaces -I@prefix@/include/reader -I@prefix@/ipsec/include -I@prefix@/src/drtktls -DMODULE";;
+4.*) make -C $BUILDDIR M=$PWD CFLAGS_MODULE="$DEBUG -DUNIX -DLINUX -DCSP_LITE -DCSP_DRIVER -I@prefix@/include -I@prefix@/include/cpcsp -I@prefix@/include/interfaces -I@prefix@/include/reader -I@prefix@/ipsec/include -I@prefix@/src/drtktls -DMODULE";;
+5.*|6.*) make -C $BUILDDIR M=$PWD CFLAGS_MODULE="$DEBUG -DUNIX -DLINUX -DCSP_LITE -DCSP_DRIVER -I@prefix@/include -I@prefix@/include/cpcsp -I@prefix@/include/interfaces -I@prefix@/include/reader -I@prefix@/ipsec/include -I@prefix@/src/drtktls -DMODULE" KBUILD_EXTRA_SYMBOLS=$MODVERSFILE;;
+*) echo Unsupported kernel: $KVER; exit 1;;
+esac
+rm Makefile

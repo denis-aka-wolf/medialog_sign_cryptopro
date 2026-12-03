@@ -1,0 +1,18 @@
+srctestdir=$(prefix)/src/doxygen/CSP/RetrievePending
+srctest_DATA=@srcdir@/Makefile.unix @srcdir@/RetrievePending.cpp
+noinst_PROGRAMS=RetrievePending
+AM_CPPFLAGS+= \
+	-I@top_srcdir@ \
+        -I@top_srcdir@/CSP/src/include \
+        -I@top_srcdir@/shared/include \
+	-I@top_srcdir@/reader/include
+AM_CXXFLAGS+=$(ERR_CXXFLAGS) $(WARN_FLAGS)
+
+RetrievePending_SOURCES=RetrievePending.cpp
+RetrievePending_LDADD= \
+	@top_builddir@/CSP/capilite/libcapi20.la \
+	@top_builddir@/CSP/capilite/libcapi10.la \
+	@top_builddir@/CSP/capilite/libenroll.la \
+        @DL_LIBS@ @BIN_LIBS@ @NET_LIBS@ @PTHREAD_LIBS@ @COMPAT_LIBS@
+
+EXTRA_DIST=Makefile.unix

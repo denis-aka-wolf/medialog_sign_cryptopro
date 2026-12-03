@@ -43,24 +43,39 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 
 ## Сборка установщиков
 
-Из корня репозитория на Windows x64 с .NET 10 SDK, Flutter SDK и собранным Native Bridge:
+Сборка выполняется из корня репозитория на Windows x64. Нужны .NET 10 SDK, Flutter SDK с Windows desktop support, MSVC C++ x64 toolchain, Windows SDK, CMake 3.24+, Inno Setup 6/7 и общий CryptoPro ЭЦП SDK 2.0.15273 в `docs/pki_sdk_docs/SDK`.
+
+Отдельно собирать Native Bridge вручную не требуется: серверный builder компилирует его автоматически.
+
+Серверный установщик:
 
 ~~~powershell
-.\scripts\build-bridge.ps1
-.\installer\scripts\build-release-artifacts.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
 ~~~
 
-Артефакты staging появляются в artifacts/installer-staging. Подробности и ограничения: [WINDOWS_INSTALLERS.md](docs/WINDOWS_INSTALLERS.md).
+Клиентский установщик:
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-client-installer.ps1
+~~~
+
+Оба установщика и release manifest:
+
+~~~powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-all-installers.ps1
+~~~
+
+Итоговые файлы находятся в `artifacts/local/installers/Server` и `artifacts/local/installers/Client`. Полная инструкция: [сборка инсталляторов](docs/INSTALLER_BUILD_GUIDE.md). Установка на целевых Windows системах: [руководство развёртывания сервера и клиента](docs/WINDOWS_DEPLOYMENT_GUIDE.md).
 
 ## Важные ограничения и безопасность
 
 - Служба подписания требует отдельную учётную запись Windows. LocalSystem запрещён, переход на LocalSystem в качестве запасного варианта отсутствует.
-- CryptoPro CSP/CAdES Runtime устанавливаются отдельно из официальных дистрибутивов и не встраиваются в установщики.
+- CryptoPro CSP и его лицензия не входят в установщик. Серверный Setup включает x64 CAdES C API Runtime MSI и устанавливает его автоматически при необходимости; клиентской машине CryptoPro CSP/CAdES не требуется.
 - Пароли service identity, PIN и закрытые ключи не должны попадать в командную строку, конфиги, логи или API.
 - Закрытые ключи не экспортируются и не передаются между клиентом и сервером.
 - Метод проверки доступности подтверждает доступность HTTP-службы и PKI, но не готовность CSP или закрытого ключа к подписанию.
-- Установщики успешно собираются, но пока не прошли полную приёмочные испытания установки Windows, не подписаны Authenticode и не готовы к развёртыванию в производственной среде.
-- Установщик клиента пока не настраивает адрес сервера, доверие к корневому УЦ и регистрацию по CSR.
+- Факт компиляции установщиков и факт их приёмки на целевых Windows системах фиксируются отдельно. До завершения полного набора Windows/CryptoPro испытаний, реального sign/verify и Authenticode signing пакеты не следует считать production-ready.
+- Установщик клиента не настраивает Root CA trust и не выполняет автоматическое CSR enrollment. Адрес сервера и выбор установленного клиентского сертификата настраиваются в самом приложении.
 - Установщик сервера пока не проверяет доступ к ключам CryptoPro и не выполняет приёмочные испытания подписания и проверки от имени учётной записи службы.
 - Подтверждение CAdES-BES не означает готовность CAdES-T/X Long Type 1 или готовность к производственной эксплуатации.
 

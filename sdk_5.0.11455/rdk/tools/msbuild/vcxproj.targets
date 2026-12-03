@@ -1,0 +1,92 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003" >
+    <Import Condition="'$(MSBuildIncludeIncluded)'==''" Project="msbuild.include" />
+
+    <PropertyGroup>
+        <VcxprojTargetsIncluded>true</VcxprojTargetsIncluded>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(LegacyBuild)'!='' And '$(Configuration)|$(Platform)'=='Release|Win32'">Windows7.1SDK</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(LegacyBuild)'!=''">v90</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='9.0'">v90</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='10.0'">v100</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='11.0'">v110</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='12.0'">v120</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='14.0'">v140</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='15.0'">v141</PlatformToolset>
+        <PlatformToolset Condition="'$(PlatformToolset)'=='' And '$(VisualStudioVersion)'=='16.0'">v142</PlatformToolset>
+        <WinSDKVer Condition="'$(VisualStudioVersion)'!='' And '$(VisualStudioVersion)'&gt;='14.0'">$([Microsoft.Build.Utilities.ToolLocationHelper]::GetLatestSDKTargetPlatformVersion('Windows', '10.0'))</WinSDKVer>
+        <WindowsTargetPlatformVersion Condition="'$(WindowsTargetPlatformVersion)'==''">$(WinSDKVer)</WindowsTargetPlatformVersion>
+        <IgnoreImportLibrary>true</IgnoreImportLibrary>
+        <LinkIncremental>false</LinkIncremental>
+        <PCHFolder Condition="'$(PlatformToolset)'=='v140_clang_c2'">..\</PCHFolder>
+    </PropertyGroup>
+                                 
+  <PropertyGroup>
+      <!--Если это не задано WDK обнуляет OutDir в файле "\Program Files (x86)\Windows Kits\10\build\WindowsDriver.Shared.Props"-->
+      <ConversionToolVersion>0.0</ConversionToolVersion>
+      <CustomBeforeMicrosoftCommonTargets>$(MSBuildThisFileDirectory)\CryptoProCustomBeforeMicrosoftCommonTargetsVS12.targets</CustomBeforeMicrosoftCommonTargets>
+      <CustomAfterMicrosoftCommonTargets>$(MSBuildThisFileDirectory)\CryptoProCustomAfterMicrosoftCommonTargets.targets</CustomAfterMicrosoftCommonTargets>
+  </PropertyGroup>
+  <Target Name="ValidateVcxprojInclude">    
+    <Error Condition="'$(VcxprojTargetsIncluded)'!='true'"
+           Text="Не задана переменная VcxprojTargetsIncluded" />
+  </Target>
+  <PropertyGroup Condition="'$(Configuration)'=='Release'" Label="Configuration">
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+  </PropertyGroup>
+    <PropertyGroup Condition="'$(CPBuildRunCodeAnalysis)'!='' And ('$(PlatformToolsetVersion)'=='120' Or '$(PlatformToolsetVersion)'=='140' Or '$(PlatformToolsetVersion)'=='150')">
+        <RunCodeAnalysis>true</RunCodeAnalysis>
+    </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile Condition="'$(THIRD_PARTY)'==''">
+        <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+        <WarningLevel>Level4</WarningLevel>
+        <TreatWarningAsError>true</TreatWarningAsError>
+        <MultiProcessorCompilation>true</MultiProcessorCompilation>
+        <ControlFlowGuard>false</ControlFlowGuard>
+        <StringPooling>true</StringPooling>
+        <FunctionLevelLinking>true</FunctionLevelLinking>
+        <DisableSpecificWarnings>4206;4091;4961</DisableSpecificWarnings>
+        <BufferSecurityCheck>false</BufferSecurityCheck>
+        <PreprocessorDefinitions>_ATL_XP_TARGETING;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <PreprocessorDefinitions Condition="'$(Configuration)'=='Release'">_NO_CRT_STDIO_INLINE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        <!--Отключил, разработчики жаловались: http://tyan:8080/browse/CPCSP-4202?focusedCommentId=58624&page=com.atlassian.jira.plugin.system.issuetabpanels:comment-tabpanel#comment-58624
+	<PreprocessorDefinitions Condition="'$(Configuration)'=='Debug'">_CRTDBG_MAP_ALLOC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+        -->
+	<AdditionalOptions Condition="'$(Platform)'=='Win32' And ('$(PlatformToolset)'=='v140' Or '$(PlatformToolset)'=='v120')">/d2noftol3 %(AdditionalOptions)</AdditionalOptions>
+        <AdditionalOptions Condition="'$(PlatformToolset)'=='v140'">/w14746 /Zc:threadSafeInit- /Zc:inline %(AdditionalOptions)</AdditionalOptions>
+        <AdditionalOptions Condition="'$(PlatformToolset)'=='v141'">/Qspectre /w14746 /Zc:threadSafeInit- /Zc:inline %(AdditionalOptions)</AdditionalOptions>
+        <EnablePREfast Condition="'$(CPBuildRunCodeAnalysis)'!=''">true</EnablePREfast>
+        <WholeProgramOptimization Condition="'$(Configuration)'=='Release'">true</WholeProgramOptimization>
+        <EnableEnhancedInstructionSet Condition="'$(Platform)'=='Win32' And '$(PlatformToolset)'!='WindowsKernelModeDriver10.0'">StreamingSIMDExtensions</EnableEnhancedInstructionSet>
+        <RuntimeTypeInfo>false</RuntimeTypeInfo>
+    </ClCompile>
+    <Lib Condition="'$(Configuration)'=='Release'" >
+        <LinkTimeCodeGeneration>true</LinkTimeCodeGeneration>
+    </Lib>
+    <Link>
+	<OptimizeReferences>true</OptimizeReferences>
+	<EnableCOMDATFolding>true</EnableCOMDATFolding>
+        <ProfileGuidedDatabase>$(PGODir)\$(PlatformLowCase)\$(ConfigurationLowCase)\$(TargetName).pgd</ProfileGuidedDatabase>
+        <LinkTimeCodeGeneration Condition="'$(PGOMODE)' != '' And '$(Configuration)'=='Release'">$(PGOMODE)</LinkTimeCodeGeneration>
+        <LinkTimeCodeGeneration Condition="('$(PGOMODE)' == '' Or '$(IsDriver)' == 'true') And '$(Configuration)'=='Release'">UseLinkTimeCodeGeneration</LinkTimeCodeGeneration>
+        <DelayLoadDLLs>shlwapi.dll;user32.dll;shell32.dll;%(DelayLoadDLLs)</DelayLoadDLLs>
+        <AdditionalLibraryDirectories Condition="'$(Platform)'=='Win32'">$(BaseOutDir)\lib\Win32;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+        <AdditionalLibraryDirectories Condition="'$(Platform)'=='x64'">$(BaseOutDir)\lib\x64;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+    </Link>
+    <ProjectReference>
+        <SetPlatform>Platform=$(Platform)</SetPlatform>
+    </ProjectReference>
+    <ResourceCompile>
+      <SuppressStartupBanner>true</SuppressStartupBanner>
+    </ResourceCompile>
+  </ItemDefinitionGroup>
+  
+<Target Name="UseLocalMT" 
+        BeforeTargets="Manifest">
+    <PropertyGroup>
+      <MtToolExe>$(ToolsDirFull)\mt\mt.exe</MtToolExe>
+    </PropertyGroup>
+    <Message Text="MtToolExe=$(MtToolExe)" />
+</Target>
+  
+</Project>

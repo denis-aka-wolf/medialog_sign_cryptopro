@@ -1,0 +1,13 @@
+# Все эти примеры использую legacy enroll API, использовать не рекомендуется 
+DIRS_SHORT = MSCA RetrievePending UnixEnroll InstallCert
+DIRS_LONG = $(DIRS_SHORT) CPCA20
+DIRS = $(DIRS_$(ENROLL_LIST))
+
+all:
+	for d in $(DIRS) ; do \
+            ( cd $$d; $(MAKE) -f Makefile.unix ) || fail=yes ; \
+	done ; \
+	test -z "$$fail"
+
+clean:
+	for d in $(DIRS); do ( cd $$d; $(MAKE) -f Makefile.unix clean) done

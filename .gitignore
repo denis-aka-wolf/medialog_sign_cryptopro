@@ -18,3 +18,6 @@ settings.ini
 *.key
 *.log
 
+
+# Generated Inno Setup wizard artwork
+/installer/assets/*.bmp

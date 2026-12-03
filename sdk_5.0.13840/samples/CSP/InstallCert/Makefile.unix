@@ -1,0 +1,3 @@
+out=InstallCert
+CSP_EXTRA_LIBS=-lenroll
+include ../../examples.unix.mk

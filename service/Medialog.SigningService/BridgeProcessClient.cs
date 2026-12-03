@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.ComponentModel;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -41,8 +43,20 @@ public sealed class BridgeProcessClient(IConfiguration configuration)
             }
         };
 
-        if (!process.Start())
-            throw new InvalidOperationException("Native Bridge process could not be started.");
+        try
+        {
+            if (!process.Start())
+                throw new InvalidOperationException("Windows returned false while starting Native Bridge.");
+        }
+        catch (Win32Exception exception)
+        {
+            var identity = WindowsIdentity.GetCurrent().Name;
+            throw new InvalidOperationException(
+                $"Windows could not start Native Bridge. Win32Error={exception.NativeErrorCode}; " +
+                $"Message={exception.Message}; Executable='{executable}'; Identity='{identity}'. " +
+                "Check the x64 CAdES Runtime DLLs, MSVC runtime and service-account access.",
+                exception);
+        }
 
         var stdoutTask = ReadBoundedAsync(process.StandardOutput, 8 * 1024 * 1024, cancellationToken);
         var stderrTask = ReadBoundedAsync(process.StandardError, 256 * 1024, cancellationToken);
@@ -63,7 +77,10 @@ public sealed class BridgeProcessClient(IConfiguration configuration)
             var stdout = await stdoutTask;
             var stderr = await stderrTask;
             if (string.IsNullOrWhiteSpace(stdout))
-                throw new InvalidOperationException($"Native Bridge returned an empty response. ExitCode={process.ExitCode}; stderrLength={stderr.Length}.");
+                throw new InvalidOperationException(
+                    $"Native Bridge exited without a response. ExitCode={process.ExitCode} " +
+                    $"(0x{unchecked((uint)process.ExitCode):X8}); stderr='{stderr.Trim()}'; " +
+                    $"Executable='{executable}'. A loader exit code such as 0xC0000135 usually indicates a missing DLL.");
 
             var response = JsonNode.Parse(stdout) as JsonObject
                 ?? throw new InvalidOperationException("Native Bridge response is not a JSON object.");

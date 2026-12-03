@@ -1,0 +1,17 @@
+DIRS=    CodingData CreatingHash CreatingCertificateRequest \
+    	 CryptAcquireContext CryptMsgSign CryptMessages DecryptFile \
+         DerivingSessionKey DuplicatingHash DuplicatingSessionKey \
+	 EncryptContainer\
+         EncryptFile EnumeratingProviders ExportInFile ExportingCertificate \
+         ExportingSessionKey FindContainerByCertificate KeyCopy PrfKeyMat SessionKeyParameters \
+    	 SigningHash SignUtility SILENT StreamMessage EncryptKey DecryptKey
+# Don't build SignUtility in unicode mode.
+all:
+	for d in $(DIRS) ; do \
+	    test "$$d" = 'SignUtility' && echo "$$add_CPPFLAGS" | grep 'DUNICODE' >/dev/null 2>&1 && continue ; \
+            ( cd $$d; $(MAKE) -f Makefile.unix ) || fail=yes ; \
+	done ; \
+	test -z "$$fail"
+
+clean:
+	for d in $(DIRS); do ( cd $$d; $(MAKE) -f Makefile.unix clean) done

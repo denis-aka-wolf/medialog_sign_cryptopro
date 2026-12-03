@@ -1,5 +1,8 @@
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include <windows.h>
+#include <sddl.h>
 #include <wincrypt.h>
 #include <ncrypt.h>
 #include <cades.h>
@@ -9,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
+#include <cwctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -189,10 +193,45 @@ static bool HasPrivateKeyLink(PCCERT_CONTEXT c) {
     return CertGetCertificateContextProperty(c, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &n) != FALSE ||
            CertGetCertificateContextProperty(c, CERT_KEY_CONTEXT_PROP_ID, nullptr, &n) != FALSE;
 }
+static std::wstring CurrentProcessUserSid() {
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
+        throw BridgeError("TOKEN_QUERY_FAILED", "Не удалось определить Windows identity Native Bridge.");
+    DWORD required = 0;
+    GetTokenInformation(token, TokenUser, nullptr, 0, &required);
+    std::vector<BYTE> buffer(required);
+    if (!required || !GetTokenInformation(token, TokenUser, buffer.data(), required, &required)) {
+        CloseHandle(token);
+        throw BridgeError("TOKEN_QUERY_FAILED", "Не удалось прочитать SID Windows identity Native Bridge.");
+    }
+    CloseHandle(token);
+    LPWSTR sidText = nullptr;
+    auto* tokenUser = reinterpret_cast<TOKEN_USER*>(buffer.data());
+    if (!ConvertSidToStringSidW(tokenUser->User.Sid, &sidText))
+        throw BridgeError("TOKEN_SID_CONVERSION_FAILED", "Не удалось преобразовать SID Windows identity Native Bridge.");
+    std::wstring result(sidText);
+    LocalFree(sidText);
+    return result;
+}
+static bool UseCurrentUserSignerStore() {
+    const auto sid = CurrentProcessUserSid();
+    // NT SERVICE\\<name> virtual accounts use service SIDs (S-1-5-80-*).
+    if (sid.rfind(L"S-1-5-80-", 0) == 0) return false;
+    // LocalSystem, LocalService and NetworkService do not have a normal user signer profile.
+    if (sid == L"S-1-5-18" || sid == L"S-1-5-19" || sid == L"S-1-5-20") return false;
+    return true;
+}
+static std::string SignerStoreLabel() {
+    return UseCurrentUserSignerStore() ? "CurrentUser\\MY" : "LocalMachine\\MY";
+}
 static HCERTSTORE OpenMyStore() {
+    const DWORD location = UseCurrentUserSignerStore()
+        ? CERT_SYSTEM_STORE_CURRENT_USER : CERT_SYSTEM_STORE_LOCAL_MACHINE;
     HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
-        CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
-    if (!s) throw BridgeError("CERT_STORE_OPEN_FAILED", "Не удалось открыть хранилище сертификатов CurrentUser\\MY.");
+        location | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+    if (!s) throw BridgeError("CERT_STORE_OPEN_FAILED",
+        std::string("Не удалось открыть хранилище сертификатов ") +
+        (UseCurrentUserSignerStore() ? "CurrentUser\\MY." : "LocalMachine\\MY."));
     return s;
 }
 static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& requested) {
@@ -202,7 +241,7 @@ static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& reque
     while ((current = CertEnumCertificatesInStore(store, current)) != nullptr) {
         if (Thumbprint(current) == normalized) return current;
     }
-    throw BridgeError("CERTIFICATE_NOT_FOUND", "Сертификат с указанным thumbprint не найден в CurrentUser\\MY.");
+    throw BridgeError("CERTIFICATE_NOT_FOUND", std::string("Сертификат с указанным thumbprint не найден в ") + (UseCurrentUserSignerStore() ? "CurrentUser\\MY." : "LocalMachine\\MY."));
 }
 static std::string LastErrorHex(DWORD e);
 static std::vector<BYTE> ReadFile(const std::string& utf8Path) {
@@ -245,7 +284,7 @@ static std::string LastErrorHex(DWORD e) { std::ostringstream o; o << "0x" << st
 
 static std::string ListCertificates() {
     HCERTSTORE store = OpenMyStore();
-    std::ostringstream out; out << "{\"certificates\":["; bool first = true;
+    std::ostringstream out; out << "{\"store\":" << JsonEscape(SignerStoreLabel()) << ",\"certificates\":["; bool first = true;
     PCCERT_CONTEXT c = nullptr;
     while ((c = CertEnumCertificatesInStore(store, c)) != nullptr) {
         std::string thumb = Thumbprint(c);
@@ -502,33 +541,66 @@ static std::string Verify(const std::map<std::string, std::string>& req, bool de
 }
 
 static std::string ProviderStatus() {
-    DWORD count = 0; std::ostringstream out; out << '['; bool first = true;
+    std::vector<std::wstring> allProviders;
+    std::vector<std::wstring> cryptoProProviders;
+    DWORD enumerationError = ERROR_SUCCESS;
+
     for (DWORD i = 0; ; ++i) {
         DWORD requiredBytes = 0, type = 0;
         SetLastError(ERROR_SUCCESS);
-        BOOL sizeOk = CryptEnumProvidersW(i, nullptr, 0, &type, nullptr, &requiredBytes);
-        if (!sizeOk && GetLastError() == ERROR_NO_MORE_ITEMS) break;
-        if (requiredBytes == 0) break;
-        const size_t charCount = (requiredBytes + sizeof(wchar_t) - 1) / sizeof(wchar_t);
-        std::vector<wchar_t> name(charCount + 1, L'\0');
+        if (!CryptEnumProvidersW(i, nullptr, 0, &type, nullptr, &requiredBytes)) {
+            const DWORD error = GetLastError();
+            if (error == ERROR_NO_MORE_ITEMS) break;
+            enumerationError = error;
+            break;
+        }
+        if (requiredBytes == 0) {
+            enumerationError = ERROR_INVALID_DATA;
+            break;
+        }
+
+        std::vector<wchar_t> name((requiredBytes + sizeof(wchar_t) - 1) / sizeof(wchar_t) + 1, L'\0');
         DWORD capacityBytes = static_cast<DWORD>(name.size() * sizeof(wchar_t));
         if (!CryptEnumProvidersW(i, nullptr, 0, &type, name.data(), &capacityBytes)) {
-            if (GetLastError() == ERROR_NO_MORE_ITEMS) break;
-            continue;
+            const DWORD error = GetLastError();
+            if (error == ERROR_NO_MORE_ITEMS) break;
+            enumerationError = error;
+            break;
         }
+
         std::wstring provider(name.data());
-        if (provider.find(L"Crypto-Pro") != std::wstring::npos || provider.find(L"Крипто-Про") != std::wstring::npos || provider.find(L"CryptoPro") != std::wstring::npos) {
-            if (!first) out << ','; first = false; out << JsonEscape(WideToUtf8(provider)); ++count;
+        allProviders.push_back(provider);
+        std::wstring normalized = provider;
+        std::transform(normalized.begin(), normalized.end(), normalized.begin(),
+            [](wchar_t ch) { return static_cast<wchar_t>(std::towlower(ch)); });
+        if (normalized.find(L"crypto-pro") != std::wstring::npos ||
+            normalized.find(L"крипто-про") != std::wstring::npos ||
+            normalized.find(L"cryptopro") != std::wstring::npos) {
+            cryptoProProviders.push_back(provider);
         }
     }
-    out << ']'; return "{\"cryptoProProviders\":" + out.str() + ",\"cryptoProProviderCount\":" + std::to_string(count) + '}';
-}
 
+    auto toJsonArray = [](const std::vector<std::wstring>& values) {
+        std::ostringstream out;
+        out << '[';
+        for (size_t i = 0; i < values.size(); ++i) {
+            if (i) out << ',';
+            out << JsonEscape(WideToUtf8(values[i]));
+        }
+        out << ']';
+        return out.str();
+    };
+
+    return "{\"cryptoProProviders\":" + toJsonArray(cryptoProProviders) +
+        ",\"cryptoProProviderCount\":" + std::to_string(cryptoProProviders.size()) +
+        ",\"allProviders\":" + toJsonArray(allProviders) +
+        ",\"providerEnumerationError\":" + std::to_string(enumerationError) + '}';
+}
 static std::string Dispatch(const std::map<std::string, std::string>& req, std::string& action) {
     auto it = req.find("action"); if (it == req.end() || it->second.empty()) throw BridgeError("ACTION_REQUIRED", "Не указано поле action.");
     action = it->second;
     if (action == "status") {
-        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"cadesDllLoaded\":"
+        std::ostringstream o; o << "{\"bridgeVersion\":\"0.1.0\",\"architecture\":\"x64\",\"certificateStore\":" << JsonEscape(SignerStoreLabel()) << ",\"cadesDllLoaded\":"
             << (GetModuleHandleW(L"cades.dll") ? "true" : "false") << "," << ProviderStatus().substr(1); return o.str();
     }
     if (action == "list-certificates") return ListCertificates();
