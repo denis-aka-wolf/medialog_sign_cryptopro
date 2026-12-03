@@ -110,7 +110,7 @@ begin
   CompletionMemo.ReadOnly := True;
   CompletionMemo.ScrollBars := ssVertical;
   CompletionMemo.WordWrap := True;
-  CompletionMemo.Text := 'После запуска службы здесь появятся адреса подключения.';
+  CompletionMemo.Text := 'Ожидание результата настройки Windows-службы...';
 
   ReinstallModePage := CreateInputOptionPage(wpWelcome,
     'Режим обслуживания сервера',
