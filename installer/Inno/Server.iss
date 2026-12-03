@@ -624,13 +624,13 @@ begin
       CompletionMemo.Text := 'ОШИБКА: код первичной регистрации создан, но не удалось прочитать его для передачи администратору.';
       exit;
     end;
-    if not Exec(ExpandConstant('{sys}\\sc.exe'), 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    if not Exec(ExpandConstant('{sys}\sc.exe'), 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     begin
       CompletionMemo.Text := CompletionMemo.Text + #13#10 +
         'ОШИБКА: не удалось перезапустить Signing Service после создания кода первичной регистрации.';
       exit;
     end;
-    Sleep(1500);
+    Sleep(3000);
     if not Exec(ExpandConstant('{sys}\\sc.exe'), 'start MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or
        (ResultCode <> 0) then
     begin
