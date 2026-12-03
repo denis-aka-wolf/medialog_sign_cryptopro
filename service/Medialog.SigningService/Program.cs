@@ -351,7 +351,7 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
     var csrSha256 = Convert.ToHexString(SHA256.HashData(
         System.Text.Encoding.UTF8.GetBytes(request.CsrPem)));
 
-    async Task<IResult> ExistingResultAsync(FirstAdminBootstrapRecord record)
+    IResult ExistingResult(FirstAdminBootstrapRecord record)
     {
         if (!CryptographicOperations.FixedTimeEquals(
                 Convert.FromHexString(record.TokenHash), suppliedTokenHash) ||
@@ -382,7 +382,7 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
 
     var previous = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
     if (previous is not null)
-        return await ExistingResultAsync(previous);
+        return ExistingResult(previous);
 
     if (configuredBootstrapTokenHash.Length != 32)
         return Results.Problem(
@@ -443,7 +443,7 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
             // saved public certificate only when the token, request ID and CSR all match exactly.
             var competing = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
             if (competing is not null)
-                return await ExistingResultAsync(competing);
+                return ExistingResult(competing);
             return Results.Conflict(new
             {
                 error = "First administrator bootstrap is permanently closed or another enrollment request is in progress."
@@ -462,7 +462,7 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
             return Results.Problem(
                 title: "Administrator registration completed but its recovery record is unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
-        return await ExistingResultAsync(stored);
+        return ExistingResult(stored);
     }
 }).AllowAnonymous().RequireRateLimiting("Enrollment");
 
