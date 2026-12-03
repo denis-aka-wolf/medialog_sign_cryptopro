@@ -29,7 +29,7 @@ else {
     }
 }
 
-$identity = New-Object System.Security.Principal.NTAccount($ServiceAccount)
+$identity = New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $ServiceAccount
 $sid = $identity.Translate([System.Security.Principal.SecurityIdentifier])
 $acl = New-Object System.Security.AccessControl.FileSecurity
 $acl.SetAccessRuleProtection($true, $false)
@@ -38,12 +38,12 @@ $propagation = [System.Security.AccessControl.PropagationFlags]::None
 $allow = [System.Security.AccessControl.AccessControlType]::Allow
 $full = [System.Security.AccessControl.FileSystemRights]::FullControl
 $read = [System.Security.AccessControl.FileSystemRights]::Read
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-    'NT AUTHORITY\SYSTEM', $full, $inheritance, $propagation, $allow)))
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-    'BUILTIN\Administrators', $full, $inheritance, $propagation, $allow)))
-$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
-    $sid, $read, $inheritance, $propagation, $allow)))
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    'NT AUTHORITY\SYSTEM', $full, $inheritance, $propagation, $allow))
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    'BUILTIN\Administrators', $full, $inheritance, $propagation, $allow))
+$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
+    $sid, $read, $inheritance, $propagation, $allow))
 [System.IO.File]::SetAccessControl($fullPath, $acl)
 
 Write-Output 'First-administrator bootstrap token is provisioned with a restricted ACL.'
