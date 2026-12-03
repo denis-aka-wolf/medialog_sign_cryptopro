@@ -71,6 +71,25 @@ mTLS + Admin. Создаёт одноразовое приглашение дл�
 
 Ответ: clientId, token, expiresUtc, note. Неизвестный clientId: 404; некорректный срок: 400; конфликт состояния: 409.
 
+### POST /api/v1/enrollment/first-admin
+
+Публичный HTTPS endpoint для первичной регистрации первого администратора. Требует 256-битный одноразовый bootstrap-код, который генерирует установщик сервера и показывает на странице завершения установки. Endpoint доступен только пока реестр клиентов пуст.
+
+```json
+{
+  "bootstrapToken": "<ONE_TIME_BOOTSTRAP_TOKEN>",
+  "requestId": "32-character-guid-without-hyphens",
+  "displayName": "Signing Service Administrator",
+  "csrPem": "-----BEGIN CERTIFICATE REQUEST-----\\n...\\n-----END CERTIFICATE REQUEST-----"
+}
+```
+
+Сервер проверяет bootstrap-код и proof-of-possession CSR, самостоятельно назначает роли `Admin` и `Client`, выпускает clientAuth-сертификат и атомарно регистрирует администратора. Ответ содержит `clientId`, `certificatePem`, `issuingCaCertificatePem`, `rootCaCertificatePem`, отпечатки CA, thumbprint сертификата и срок действия. Закрытый ключ не передаётся серверу.
+
+Клиент сохраняет requestId и CSR локально. Повтор с тем же bootstrap-кодом, requestId и CSR возвращает тот же публичный сертификат, если первый HTTP-ответ был потерян. Любой другой запрос после успешного bootstrap отклоняется. Ограничение частоты: 5 запросов в минуту на IP; максимальный размер тела: 128 KiB.
+
+Ошибки: 400 для некорректного запроса/CSR; 401 для неверного bootstrap-кода; 409 если первый Admin уже зарегистрирован или запрос отличается от сохранённого; 503 если bootstrap-код не настроен.
+
 ### POST /api/v1/enrollment/complete
 
 Публичный HTTPS endpoint первичной регистрации. Принимает одноразовый токен приглашения и CSR PKCS#10 с публичным ключом клиента.
@@ -190,7 +209,7 @@ Interaction logging switch действует в памяти процесса �
 8. Admin проверяет статус, роли и сертификаты клиента.
 9. SigningOperator вызывает подписания/проверки endpoints.
 
-Первый администратор создаётся отдельно локальной утилитой Medialog.SigningService.AdminBootstrap. Не создавайте первого Admin через публичный enrollment.
+Первый администратор создаётся отдельным endpoint POST /api/v1/enrollment/first-admin по одноразовому bootstrap-коду из установщика. Endpoint /api/v1/enrollment/complete предназначен только для последующих клиентов по приглашениям.
 
 ## Ограничения текущей версии
 
