@@ -101,8 +101,8 @@ var
   ResultCode: Integer;
 begin
   CompletionPage := CreateCustomPage(wpInstalling,
-    'Установка завершена',
-    'Служба запущена и прошла проверку доступности HTTPS. Адреса подключения:');
+    'Результат установки',
+    'Результат настройки Windows-службы и диагностическая информация:');
   CompletionMemo := TNewMemo.Create(WizardForm);
   CompletionMemo.Parent := CompletionPage.Surface;
   CompletionMemo.SetBounds(0, 0, CompletionPage.SurfaceWidth, CompletionPage.SurfaceHeight);
@@ -536,7 +536,10 @@ begin
   if CurStep = ssPostInstall then
   begin
     if not CopyFile(TempBridgePath, ExpandConstant('{app}\cryptopro_native_bridge.exe'), False) then
-      RaiseException('Не удалось установить выбранный Native Bridge в каталог сервера.');
+    begin
+      CompletionMemo.Text := 'ОШИБКА УСТАНОВКИ: не удалось скопировать Native Bridge в каталог сервера.';
+      exit;
+    end;
     HelperPath := ExpandConstant('{app}\tools\Medialog.ServiceProvisioner.exe');
     AccountMode := 'virtual';
     if AccountPage.SelectedValueIndex = 1 then AccountMode := 'system';
@@ -554,15 +557,43 @@ begin
       '" --port "' + Trim(NetworkPage.Values[2]) +
       '"';
     if not Exec(HelperPath, Params, ExpandConstant('{app}'), SW_SHOW, ewWaitUntilTerminated, ResultCode) then
-      RaiseException('Не удалось запустить помощник настройки Windows-службы.');
+    begin
+      CompletionMemo.Text :=
+        'ОШИБКА: не удалось запустить помощник настройки Windows-службы.' + #13#10 +
+        'Проверьте права администратора и журнал установки.';
+      exit;
+    end;
+
     if ResultCode = 2 then
-      RaiseException('Настройка службы отменена. Установочные файлы сохранены, служба не изменена.');
+    begin
+      if FileExists(ConnectionInfoPath) then
+        CompletionMemo.Text := ReadDiagnosticLog(ConnectionInfoPath)
+      else
+        CompletionMemo.Text := 'НАСТРОЙКА ОТМЕНЕНА. Помощник вернул код 2. Предыдущая служба, если она существовала, восстановлена.';
+      exit;
+    end;
+
     if ResultCode <> 0 then
-      RaiseException('Настройка службы не завершилась успешно. Файлы установщика и ProgramData сохранены для диагностики. Откройте журнал установки.');
+    begin
+      if FileExists(ConnectionInfoPath) then
+        CompletionMemo.Text := ReadDiagnosticLog(ConnectionInfoPath)
+      else
+        CompletionMemo.Text :=
+          'ОШИБКА НАСТРОЙКИ WINDOWS-СЛУЖБЫ.' + #13#10 +
+          'Код завершения помощника: ' + IntToStr(ResultCode) + #13#10 +
+          'Файлы установки сохранены. Основной журнал: ' +
+          ExpandConstant('{commonappdata}\Medialog\SigningService\logs\installer.log') + #13#10 +
+          'Резервный журнал: ' +
+          ExpandConstant('{tmp}\Medialog\SigningService\installer.log');
+      exit;
+    end;
+
     if FileExists(ConnectionInfoPath) then
       CompletionMemo.Text := ReadDiagnosticLog(ConnectionInfoPath)
     else
-      CompletionMemo.Text := 'Служба запущена, но файл со списком адресов подключения не создан.';
+      CompletionMemo.Text :=
+        'Помощник завершился без ошибки, но файл со списком адресов подключения не создан.' + #13#10 +
+        'Проверьте журнал установки.';
   end;
 end;
 
