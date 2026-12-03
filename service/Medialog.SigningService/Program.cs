@@ -220,6 +220,14 @@ pkiLifecycleManager = app.Services.GetRequiredService<PkiLifecycleManager>();
 var dailyLog = app.Services.GetRequiredService<DailyJsonLog>();
 var registryStore = app.Services.GetRequiredService<ClientRegistryStore>();
 await registryStore.InitializeAsync();
+var bootstrapTokenPath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(
+    serviceOptions.Enrollment.FirstAdminBootstrapTokenPath));
+var configuredBootstrapToken = File.Exists(bootstrapTokenPath)
+    ? (await File.ReadAllTextAsync(bootstrapTokenPath)).Trim()
+    : string.Empty;
+var configuredBootstrapTokenHash = configuredBootstrapToken.Length >= 40
+    ? SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(configuredBootstrapToken))
+    : Array.Empty<byte>();
 var bridge = app.Services.GetRequiredService<BridgeProcessClient>();
 var logger = app.Services.GetRequiredService<ILoggerFactory>()
     .CreateLogger("SigningService");
@@ -322,6 +330,126 @@ app.MapGet("/api/v1/pki/root", () => Results.Ok(new
     issuingCaNotAfterUtc = pkiResult.IssuingCaCertificate.NotAfter.ToUniversalTime(),
     trustNote = "The certificates are public, but receiving them over this connection does not establish trust. Verify sha256Fingerprint through an independent trusted channel before adding the Root CA to a trust store."
 })).AllowAnonymous();
+
+app.MapPost("/api/v1/enrollment/first-admin", async (
+    FirstAdminBootstrapRequest request,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(request.BootstrapToken) ||
+        request.BootstrapToken.Length > 128 ||
+        string.IsNullOrWhiteSpace(request.RequestId) ||
+        !Guid.TryParseExact(request.RequestId, "N", out var parsedRequestId) ||
+        string.IsNullOrWhiteSpace(request.DisplayName) ||
+        request.DisplayName.Trim().Length > 200 ||
+        string.IsNullOrWhiteSpace(request.CsrPem) ||
+        request.CsrPem.Length > 64 * 1024)
+        return Results.BadRequest(new { error = "Invalid first administrator enrollment request." });
+
+    if (configuredBootstrapTokenHash.Length != 32)
+        return Results.Problem(
+            title: "First administrator enrollment is not configured on this server.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    var suppliedTokenHash = SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(request.BootstrapToken));
+    if (!CryptographicOperations.FixedTimeEquals(
+        suppliedTokenHash, configuredBootstrapTokenHash))
+        return Results.Unauthorized();
+
+    var requestId = parsedRequestId.ToString("N");
+    var csrSha256 = Convert.ToHexString(SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes(request.CsrPem)));
+
+    async Task<IResult> ExistingResultAsync(FirstAdminBootstrapRecord record)
+    {
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(record.TokenHash), suppliedTokenHash) ||
+            !string.Equals(record.RequestId, requestId, StringComparison.Ordinal) ||
+            !string.Equals(record.CsrSha256, csrSha256, StringComparison.Ordinal))
+            return Results.Conflict(new
+            {
+                error = "First administrator enrollment has already been completed. Start a new administrative recovery procedure if this is not the original request."
+            });
+
+        using var savedCertificate = new X509Certificate2(record.CertificateDer);
+        return Results.Ok(new
+        {
+            clientId = record.ClientId,
+            certificatePem = savedCertificate.ExportCertificatePem(),
+            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+            rootCaSha256Fingerprint = Convert.ToHexString(
+                SHA256.HashData(pkiResult.RootCaCertificate.RawData)),
+            thumbprint = savedCertificate.Thumbprint,
+            notBeforeUtc = savedCertificate.NotBefore.ToUniversalTime(),
+            notAfterUtc = savedCertificate.NotAfter.ToUniversalTime(),
+            requestId,
+            trustNote = "The public certificate chain is returned for installation. The Root CA must already have been independently verified and trusted."
+        });
+    }
+
+    var previous = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+    if (previous is not null)
+        return await ExistingResultAsync(previous);
+
+    if ((await registryStore.ListClientsAsync(cancellationToken)).Count != 0)
+        return Results.Conflict(new { error = "First administrator bootstrap is permanently closed because the client registry is not empty." });
+
+    var clientId = Guid.NewGuid().ToString("N");
+    try
+    {
+        using var issuedCertificate = clientCertificateIssuer.IssueClientCertificate(
+            clientId, request.CsrPem);
+        await registryStore.BootstrapFirstAdministratorWithTokenAsync(
+            clientId,
+            request.DisplayName,
+            issuedCertificate.Thumbprint ?? string.Empty,
+            issuedCertificate.SerialNumber,
+            issuedCertificate.Subject,
+            issuedCertificate.Issuer,
+            new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+            Convert.ToHexString(suppliedTokenHash),
+            requestId,
+            csrSha256,
+            issuedCertificate.Export(X509ContentType.Cert),
+            cancellationToken);
+
+        await dailyLog.ServiceAsync("FIRST_ADMINISTRATOR_ENROLLED", new
+        {
+            clientId,
+            thumbprint = issuedCertificate.Thumbprint,
+            requestId
+        }, cancellationToken);
+
+        var stored = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+        if (stored is null)
+            return Results.Problem(
+                title: "Administrator registration completed but its recovery record is unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        return await ExistingResultAsync(stored);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new
+        {
+            error = "CSR is invalid or does not match the supported client certificate profile."
+        });
+    }
+    catch (InvalidOperationException)
+    {
+        // A concurrent request may have won the one-time bootstrap transaction. Return the
+        // saved public certificate only when the token, request ID and CSR all match exactly.
+        var stored = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+        if (stored is not null)
+            return await ExistingResultAsync(stored);
+        return Results.Conflict(new
+        {
+            error = "First administrator bootstrap is permanently closed or another enrollment request is in progress."
+        });
+    }
+}).AllowAnonymous().RequireRateLimiting("Enrollment");
 
 app.MapPost("/api/v1/admin/clients/{clientId}/enrollment-invitations", async (
     string clientId,
@@ -1062,6 +1190,8 @@ await app.RunAsync();
 
 public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
+public sealed record FirstAdminBootstrapRequest(
+    string BootstrapToken, string RequestId, string DisplayName, string CsrPem);
 public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
 
 public sealed record RenewClientCertificateRequest(string CsrPem);
