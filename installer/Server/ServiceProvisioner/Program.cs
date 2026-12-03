@@ -30,9 +30,12 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         Dictionary<string, string>? options = null;
+        string? installResultFile = null;
         try
         {
             options = Parse(args);
+            if (options.TryGetValue("result-file", out var resultPath))
+                installResultFile = resultPath;
 
             // The preflight is intentionally silent because Inno Setup invokes it
             // automatically, potentially more than once. All interactive/helper
@@ -117,6 +120,8 @@ internal static class Program
         {
             if (options?.ContainsKey("install") == true)
             {
+                TryWriteResultFile(installResultFile,
+                    "НАСТРОЙКА ОТМЕНЕНА\r\nОперация отменена пользователем. Предыдущая служба, если она существовала, будет восстановлена.");
                 try
                 {
                     if (GetServiceAccount() is not null)
@@ -134,7 +139,15 @@ internal static class Program
         }
         catch (Exception ex)
         {
-            try { WriteLog($"ERROR {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex}"); } catch { }
+            WriteLog($"ERROR {ex.GetType().FullName}: {ex.Message}{Environment.NewLine}{ex}");
+            if (options?.ContainsKey("install") == true)
+            {
+                TryWriteResultFile(installResultFile,
+                    "ОШИБКА НАСТРОЙКИ WINDOWS-СЛУЖБЫ\r\n\r\n" +
+                    ex.GetType().FullName + ": " + ex.Message + "\r\n\r\n" + ex +
+                    "\r\n\r\nОсновной журнал: " + Path.Combine(DataRoot, "logs", "installer.log") +
+                    "\r\nРезервный журнал: " + Path.Combine(Path.GetTempPath(), "Medialog", "SigningService", "installer.log"));
+            }
 
             // Inno Setup uses this mode for a silent probe. Never show a modal
             // MessageBox here: the installer must be able to install the runtime
@@ -241,12 +254,14 @@ internal static class Program
             RemoveServiceByName(ServiceName);
             ResetApplicationDataPreservingPki();
             if (File.Exists(configPath)) File.Delete(configPath);
-            WriteLog("Full reinstall selected: application database/configuration/logs were reset; PKI certificates, private keys, trust stores and lifecycle state were preserved.");
         }
 
         Directory.CreateDirectory(Path.Combine(DataRoot, "data"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "logs"));
         Directory.CreateDirectory(Path.Combine(DataRoot, "backups"));
+        RepairInstallerLogAcl();
+        if (fullReinstall)
+            WriteLog("Full reinstall selected: application database/configuration/logs were reset; PKI certificates, private keys, trust stores and lifecycle state were preserved.");
         ConfigureServiceJson(configPath, defaultsPath, bindAddress, advertised, port);
 
         // On upgrades, preserve the identity already configured on the service.
@@ -1598,11 +1613,70 @@ internal static class Program
         return (process.ExitCode, stdout.Result + stderr.Result);
     }
 
+    private static void RepairInstallerLogAcl()
+    {
+        var directory = Path.Combine(DataRoot, "logs");
+        try
+        {
+            var result = RunProcess("icacls.exe",
+                $"\\"{directory}\\" /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C");
+            if (result.ExitCode != 0)
+                WriteLog($"Could not refresh installer log directory ACL. icacls exit code={result.ExitCode}; output={result.Output.Trim()}");
+        }
+        catch (Exception ex)
+        {
+            WriteLog($"Could not refresh installer log directory ACL: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private static void TryWriteResultFile(string? outputPath, string content)
+    {
+        if (string.IsNullOrWhiteSpace(outputPath))
+            return;
+
+        try
+        {
+            var fullPath = Path.GetFullPath(outputPath);
+            var directory = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+            File.WriteAllText(fullPath, content + Environment.NewLine,
+                new System.Text.UTF8Encoding(true));
+        }
+        catch
+        {
+            // The result file is a best-effort channel to Inno Setup.
+            // Never replace the original installation exception with an I/O error.
+        }
+    }
+
     private static void WriteLog(string message)
     {
-        var path = Path.Combine(DataRoot, "logs", "installer.log");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.AppendAllText(path, $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}");
+        var line = $"{DateTimeOffset.Now:O} {message}{Environment.NewLine}";
+        var primaryPath = Path.Combine(DataRoot, "logs", "installer.log");
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(primaryPath)!);
+            File.AppendAllText(primaryPath, line);
+            return;
+        }
+        catch (Exception primaryError)
+        {
+            // ProgramData can temporarily have stale/restrictive ACLs during a
+            // full reinstall. Logging must never hide the actual provisioning error.
+            var fallbackPath = Path.Combine(
+                Path.GetTempPath(), "Medialog", "SigningService", "installer.log");
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(fallbackPath)!);
+                File.AppendAllText(fallbackPath,
+                    line + $"Primary log unavailable: {primaryError.GetType().Name}: {primaryError.Message}{Environment.NewLine}");
+            }
+            catch
+            {
+                // Logging is deliberately non-throwing, including the fallback.
+            }
+        }
     }
 
     private static class Native
