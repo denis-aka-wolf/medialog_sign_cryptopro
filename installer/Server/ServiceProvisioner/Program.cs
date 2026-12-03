@@ -20,7 +20,7 @@ internal static class Program
     private const string ServiceName = "MedialogSign";
     private const string LegacyServiceName = "MedialogSigningService";
     private const string ServiceAccount = @"NT SERVICE\MedialogSign";
-    private const string ServiceDisplayName = "Medialog CryptoPro Signing Service";
+    private const string ServiceDisplayName = "Medialog CryptoPro Signing Service (MedialogSign)";
     private const string FirewallRuleName = "Medialog Signing Service HTTPS";
     private const string ManagedRootFriendlyName = "Medialog Signing Service Managed Root CA";
     private const string ManagedIssuingFriendlyName = "Medialog Signing Service Managed Issuing CA";
@@ -235,6 +235,10 @@ internal static class Program
             // still hold log/database handles. Inno Setup stops the service too,
             // but the provisioner must enforce this invariant itself.
             StopService();
+            // Recreate the current service so the account selected in the full-reinstall
+            // wizard is actually applied. Keeping the SCM registration would make
+            // CreateOrUpdateService preserve its previous StartName unconditionally.
+            RemoveServiceByName(ServiceName);
             ResetApplicationDataPreservingPki();
             if (File.Exists(configPath)) File.Delete(configPath);
             WriteLog("Full reinstall selected: application database/configuration/logs were reset; PKI certificates, private keys, trust stores and lifecycle state were preserved.");
@@ -248,7 +252,11 @@ internal static class Program
         // On upgrades, preserve the identity already configured on the service.
         // On a fresh install, use the account selected in the installer wizard.
         var existingAccount = GetServiceAccount();
-        var retainedAccount = existingAccount ?? ReadRetainedServiceAccount() ?? GetServiceAccount(LegacyServiceName);
+        // Full reinstall is an explicit identity-selection boundary: do not silently
+        // restore a retained/legacy account after the operator chose another option.
+        var retainedAccount = fullReinstall
+            ? existingAccount
+            : existingAccount ?? ReadRetainedServiceAccount() ?? GetServiceAccount(LegacyServiceName);
         var targetAccount = retainedAccount ?? (accountMode switch
         {
             "virtual" => ServiceAccount,
@@ -930,8 +938,18 @@ internal static class Program
                         0x10, 0x2, 0x1, $"\"{exe}\"", null, IntPtr.Zero, null,
                         requestedAccount, passwordPointer);
                     if (service == IntPtr.Zero)
-                        throw new Win32Exception(Marshal.GetLastWin32Error(),
-                            $"Не удалось зарегистрировать Windows-службу под учётной записью «{requestedAccount}». Проверьте пароль и право «Вход в систему в качестве службы».");
+                    {
+                        var error = Marshal.GetLastWin32Error();
+                        var detail = error switch
+                        {
+                            1078 => "Имя службы или отображаемое имя уже занято другой зарегистрированной службой. Проверьте старую службу MedialogSigningService и её DisplayName.",
+                            1057 => "Неверный пароль учётной записи службы.",
+                            1069 => "Windows не смогла выполнить вход службы. Проверьте пароль и право «Вход в систему в качестве службы».",
+                            _ => new Win32Exception(error).Message
+                        };
+                        throw new Win32Exception(error,
+                            $"Не удалось зарегистрировать Windows-службу «{ServiceName}» под учётной записью «{requestedAccount}». {detail}");
+                    }
                 }
                 finally
                 {
