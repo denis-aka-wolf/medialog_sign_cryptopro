@@ -1493,12 +1493,46 @@ internal static class Program
     private static void RemoveServiceByName(string serviceName)
     {
         var query = RunProcess("sc.exe", $"query {serviceName}");
-        if (query.ExitCode != 0) return;
+        if (query.ExitCode != 0)
+        {
+            if (IsServiceNotFound(query.Output)) return;
+            throw new InvalidOperationException(
+                $"Не удалось проверить регистрацию Windows-службы {serviceName}: {query.Output.Trim()}");
+        }
+
         StopServiceByName(serviceName);
-        var result = RunProcess("sc.exe", $"delete {serviceName}");
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException($"Не удалось удалить регистрацию Windows-службы {serviceName}.");
+
+        // DeleteService is asynchronous from the installer's point of view:
+        // SCM keeps the service name reserved until every open service handle is
+        // closed. Creating the same service immediately can therefore fail with
+        // ERROR_SERVICE_MARKED_FOR_DELETE (1072), especially during full reinstall.
+        var delete = RunProcess("sc.exe", $"delete {serviceName}");
+        if (delete.ExitCode != 0 &&
+            !delete.Output.Contains("1072", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Не удалось удалить регистрацию Windows-службы {serviceName}: {delete.Output.Trim()}");
+
+        for (var attempt = 0; attempt < 120; attempt++)
+        {
+            query = RunProcess("sc.exe", $"query {serviceName}");
+            if (query.ExitCode != 0 && IsServiceNotFound(query.Output))
+                return;
+            if (query.ExitCode != 0 &&
+                !query.Output.Contains("1072", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(
+                    $"Не удалось подтвердить удаление Windows-службы {serviceName}: {query.Output.Trim()}");
+            Thread.Sleep(250);
+        }
+
+        throw new TimeoutException(
+            $"Windows не освободила имя службы {serviceName} за 30 секунд. " +
+            "Возможно, другой процесс всё ещё держит открытый дескриптор службы. Повторите установку после перезагрузки.");
     }
+
+    private static bool IsServiceNotFound(string output) =>
+        output.Contains("1060", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("does not exist", StringComparison.OrdinalIgnoreCase) ||
+        output.Contains("не существует", StringComparison.OrdinalIgnoreCase);
 
     private static void RemoveFirewallRule() =>
         RunProcess("netsh.exe", $"advfirewall firewall delete rule name=\"{FirewallRuleName}\"");
