@@ -48,7 +48,8 @@ class _FirstAdminEnrollmentScreenState extends State<FirstAdminEnrollmentScreen>
       final file = File(path);
       if (!await file.exists()) return;
       final value = (await file.readAsString()).trim();
-      if (!RegExp(r'^[A-Za-z0-9_-]{40,128}
+      if (value.length < 40 || value.length > 128 ||
+          !RegExp(r'^[A-Za-z0-9_-]+
     final appData = Platform.environment['APPDATA'];
     final profile = Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
     final root = appData != null && appData.isNotEmpty
@@ -286,8 +287,10 @@ RequestType = PKCS10
   );
 }
 ).hasMatch(value)) {
-        if (mounted) setState(() => status =
-            'Локальный файл BOOTSTRAP CODE найден, но его содержимое имеет неверный формат. Введите код вручную или проверьте установку сервера.');
+        if (mounted) {
+          setState(() => status =
+              'Локальный файл BOOTSTRAP CODE найден, но его содержимое имеет неверный формат. Введите код вручную или проверьте установку сервера.');
+        }
         return;
       }
       if (mounted && token.text.trim().isEmpty) {
@@ -297,8 +300,10 @@ RequestType = PKCS10
         });
       }
     } on FileSystemException {
-      if (mounted) setState(() => status =
-          'Найден локальный сервер, но текущая учётная запись Windows не имеет права читать BOOTSTRAP CODE. Запустите клиент под учётной записью, которой выполнялась установка сервера, либо введите код вручную.');
+      if (mounted) {
+        setState(() => status =
+            'Файл BOOTSTRAP CODE найден, но текущая учётная запись Windows не имеет права его читать. Запустите клиент под учётной записью, которой выполнялась установка сервера, либо введите код вручную.');
+      }
     } catch (_) {
       // Automatic discovery is best-effort; manual entry remains available.
     }
