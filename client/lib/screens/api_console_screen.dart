@@ -738,7 +738,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                 initialServerAddress: _server.text.trim(),
               ),
             ),
-          ),
+          ).then((_) => _loadClientCertificates()),
           icon: const Icon(Icons.person_add_alt_1_outlined),
           label: const Text('Первый администратор'),
         ),
