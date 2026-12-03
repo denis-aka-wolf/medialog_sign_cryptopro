@@ -541,29 +541,6 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
-    ServiceAccount := 'NT SERVICE\MedialogSign';
-    if AccountPage.SelectedValueIndex = 1 then ServiceAccount := 'NT AUTHORITY\SYSTEM';
-    if AccountPage.SelectedValueIndex = 2 then ServiceAccount := Trim(UserAccountPage.Values[0]);
-    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-      TempBootstrapScriptPath + '" -TokenPath "' + FirstAdminTokenPath +
-      '" -ServiceAccount "' + ServiceAccount + '"';
-    if ExistingInstallation and (SelectedReinstallMode = 0) then
-      Params := Params + ' -Regenerate';
-    if not Exec(PowerShellPath, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or
-       (ResultCode <> 0) then
-    begin
-      CompletionMemo.Text :=
-        'ОШИБКА: не удалось создать защищённый код первичной регистрации администратора.' + #13#10 +
-        'Код завершения PowerShell: ' + IntToStr(ResultCode) + #13#10 +
-        'Установка службы не будет продолжена.';
-      exit;
-    end;
-    if not LoadStringFromFile(FirstAdminTokenPath, BootstrapToken) then
-    begin
-      CompletionMemo.Text := 'ОШИБКА: код первичной регистрации создан, но не удалось прочитать его для передачи администратору.';
-      exit;
-    end;
     if not CopyFile(TempBridgePath, ExpandConstant('{app}\cryptopro_native_bridge.exe'), False) then
     begin
       CompletionMemo.Text := 'ОШИБКА УСТАНОВКИ: не удалось скопировать Native Bridge в каталог сервера.';
@@ -623,6 +600,44 @@ begin
       CompletionMemo.Text :=
         'Помощник завершился без ошибки, но файл со списком адресов подключения не создан.' + #13#10 +
         'Проверьте журнал установки.';
+
+    ServiceAccount := 'NT SERVICE\MedialogSign';
+    if AccountPage.SelectedValueIndex = 1 then ServiceAccount := 'NT AUTHORITY\SYSTEM';
+    if AccountPage.SelectedValueIndex = 2 then ServiceAccount := Trim(UserAccountPage.Values[0]);
+    PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+      TempBootstrapScriptPath + '" -TokenPath "' + FirstAdminTokenPath +
+      '" -ServiceAccount "' + ServiceAccount + '"';
+    if ExistingInstallation and (SelectedReinstallMode = 0) then
+      Params := Params + ' -Regenerate';
+    if not Exec(PowerShellPath, Params, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or
+       (ResultCode <> 0) then
+    begin
+      CompletionMemo.Text :=
+        'ОШИБКА: не удалось создать защищённый код первичной регистрации администратора.' + #13#10 +
+        'Код завершения PowerShell: ' + IntToStr(ResultCode) + #13#10 +
+        'Установка службы не будет продолжена.';
+      exit;
+    end;
+    if not LoadStringFromFile(FirstAdminTokenPath, BootstrapToken) then
+    begin
+      CompletionMemo.Text := 'ОШИБКА: код первичной регистрации создан, но не удалось прочитать его для передачи администратору.';
+      exit;
+    end;
+    if not Exec(ExpandConstant('{sys}\\sc.exe'), 'stop MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    begin
+      CompletionMemo.Text := CompletionMemo.Text + #13#10 +
+        'ОШИБКА: не удалось перезапустить Signing Service после создания кода первичной регистрации.';
+      exit;
+    end;
+    Sleep(1500);
+    if not Exec(ExpandConstant('{sys}\\sc.exe'), 'start MedialogSign', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or
+       (ResultCode <> 0) then
+    begin
+      CompletionMemo.Text := CompletionMemo.Text + #13#10 +
+        'ОШИБКА: код регистрации создан, но служба не перезапустилась. Запустите службу MedialogSign вручную.';
+      exit;
+    end;
 
     CompletionMemo.Text := CompletionMemo.Text + #13#10 + #13#10 +
       'ПЕРВЫЙ АДМИНИСТРАТОР' + #13#10 +
