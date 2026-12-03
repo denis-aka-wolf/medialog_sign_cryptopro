@@ -11,6 +11,11 @@ import '../services/native_mtls_client.dart';
 import '../services/server_trust_manager.dart';
 import 'first_admin_enrollment_screen.dart';
 
+const _clientVersion = String.fromEnvironment(
+  'CLIENT_VERSION',
+  defaultValue: 'dev',
+);
+
 class ApiConsoleScreen extends StatefulWidget {
   const ApiConsoleScreen({super.key});
   @override
@@ -724,6 +729,23 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               fontWeight: FontWeight.w700,
               letterSpacing: 1.1,
               color: Color(0xFF526783),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEAF0F6),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              _clientVersion == 'dev' ? 'DEV' : 'v$_clientVersion',
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF526783),
+                letterSpacing: .3,
+              ),
             ),
           ),
         ],
