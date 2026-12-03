@@ -362,7 +362,7 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
                 error = "First administrator enrollment has already been completed. Start a new administrative recovery procedure if this is not the original request."
             });
 
-        using var savedCertificate = new X509Certificate2(record.CertificateDer);
+        using var savedCertificate = X509CertificateLoader.LoadCertificate(record.CertificateDer);
         return Results.Ok(new
         {
             clientId = record.ClientId,
@@ -397,24 +397,58 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
         return Results.Conflict(new { error = "First administrator bootstrap is permanently closed because the client registry is not empty." });
 
     var clientId = Guid.NewGuid().ToString("N");
+    X509Certificate2 issuedCertificate;
     try
     {
-        using var issuedCertificate = clientCertificateIssuer.IssueClientCertificate(
+        issuedCertificate = clientCertificateIssuer.IssueClientCertificate(
             clientId, request.CsrPem);
-        await registryStore.BootstrapFirstAdministratorWithTokenAsync(
-            clientId,
-            request.DisplayName,
-            issuedCertificate.Thumbprint ?? string.Empty,
-            issuedCertificate.SerialNumber,
-            issuedCertificate.Subject,
-            issuedCertificate.Issuer,
-            new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
-            new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
-            Convert.ToHexString(suppliedTokenHash),
-            requestId,
-            csrSha256,
-            issuedCertificate.Export(X509ContentType.Cert),
-            cancellationToken);
+    }
+    catch (ArgumentException)
+    {
+        return Results.BadRequest(new
+        {
+            error = "CSR is invalid or does not match the supported client certificate profile."
+        });
+    }
+    catch (InvalidOperationException exception)
+    {
+        logger.LogError(exception, "First administrator certificate issuance is unavailable.");
+        return Results.Problem(
+            title: "First administrator certificate issuance is unavailable.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+
+    using (issuedCertificate)
+    {
+        try
+        {
+            await registryStore.BootstrapFirstAdministratorWithTokenAsync(
+                clientId,
+                request.DisplayName,
+                issuedCertificate.Thumbprint ?? string.Empty,
+                issuedCertificate.SerialNumber,
+                issuedCertificate.Subject,
+                issuedCertificate.Issuer,
+                new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+                new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+                Convert.ToHexString(suppliedTokenHash),
+                requestId,
+                csrSha256,
+                issuedCertificate.Export(X509ContentType.Cert),
+                cancellationToken);
+        }
+        catch (InvalidOperationException)
+        {
+            // A concurrent request may have won the one-time bootstrap transaction. Return the
+            // saved public certificate only when the token, request ID and CSR all match exactly.
+            var competing = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
+            if (competing is not null)
+                return await ExistingResultAsync(competing);
+            return Results.Conflict(new
+            {
+                error = "First administrator bootstrap is permanently closed or another enrollment request is in progress."
+            });
+        }
 
         await dailyLog.ServiceAsync("FIRST_ADMINISTRATOR_ENROLLED", new
         {
@@ -429,25 +463,6 @@ app.MapPost("/api/v1/enrollment/first-admin", async (
                 title: "Administrator registration completed but its recovery record is unavailable.",
                 statusCode: StatusCodes.Status503ServiceUnavailable);
         return await ExistingResultAsync(stored);
-    }
-    catch (ArgumentException)
-    {
-        return Results.BadRequest(new
-        {
-            error = "CSR is invalid or does not match the supported client certificate profile."
-        });
-    }
-    catch (InvalidOperationException)
-    {
-        // A concurrent request may have won the one-time bootstrap transaction. Return the
-        // saved public certificate only when the token, request ID and CSR all match exactly.
-        var stored = await registryStore.FindFirstAdminBootstrapAsync(cancellationToken);
-        if (stored is not null)
-            return await ExistingResultAsync(stored);
-        return Results.Conflict(new
-        {
-            error = "First administrator bootstrap is permanently closed or another enrollment request is in progress."
-        });
     }
 }).AllowAnonymous().RequireRateLimiting("Enrollment");
 
