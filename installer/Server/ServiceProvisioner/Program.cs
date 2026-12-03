@@ -121,7 +121,7 @@ internal static class Program
             if (options?.ContainsKey("install") == true)
             {
                 TryWriteResultFile(installResultFile,
-                    "НАСТРОЙКА ОТМЕНЕНА\r\nОперация отменена пользователем. Предыдущая служба, если она существовала, будет восстановлена.");
+                    "НАСТРОЙКА ОТМЕНЕНА\r\nОперация отменена пользователем. Помощник попытается восстановить прежнее состояние службы; подробности доступны в журнале.");
                 try
                 {
                     if (GetServiceAccount() is not null)
