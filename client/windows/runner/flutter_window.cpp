@@ -74,6 +74,35 @@ bool HasPrivateKey(PCCERT_CONTEXT cert) {
   }
   return true;
 }
+bool HasNonExportableCngPrivateKey(PCCERT_CONTEXT cert) {
+  HCRYPTPROV_OR_NCRYPT_KEY_HANDLE key = 0;
+  DWORD spec = 0;
+  BOOL caller_free = FALSE;
+  if (!CryptAcquireCertificatePrivateKey(
+          cert, CRYPT_ACQUIRE_SILENT_FLAG | CRYPT_ACQUIRE_ALLOW_NCRYPT_KEY_FLAG,
+          nullptr, &key, &spec, &caller_free)) {
+    return false;
+  }
+
+  bool non_exportable = false;
+  if (spec == CERT_NCRYPT_KEY_SPEC) {
+    DWORD policy = 0;
+    DWORD result_size = 0;
+    const SECURITY_STATUS status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_EXPORT_POLICY_PROPERTY,
+        reinterpret_cast<PBYTE>(&policy), sizeof(policy), &result_size, 0);
+    if (status == ERROR_SUCCESS && result_size == sizeof(policy)) {
+      non_exportable =
+          (policy & (NCRYPT_ALLOW_EXPORT_FLAG | NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG)) == 0;
+    }
+  }
+
+  if (caller_free) {
+    if (spec == CERT_NCRYPT_KEY_SPEC) NCryptFreeObject(key);
+    else CryptReleaseContext(static_cast<HCRYPTPROV>(key), 0);
+  }
+  return non_exportable;
+}
 bool HasClientAuthEku(PCCERT_CONTEXT cert) {
   PCERT_ENHKEY_USAGE usage = nullptr; DWORD size = 0;
   if (!CertGetEnhancedKeyUsage(cert, 0, nullptr, &size)) return false;
@@ -145,7 +174,7 @@ Encodable ImportPfx(const Map& args) {
   PCCERT_CONTEXT cert = nullptr;
   bool failed = false;
   while ((cert = CertEnumCertificatesInStore(imported, cert)) != nullptr) {
-    if (!HasPrivateKey(cert) || !HasClientAuthEku(cert) ||
+    if (!HasNonExportableCngPrivateKey(cert) || !HasClientAuthEku(cert) ||
         CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0) {
       failed = true;
       break;
@@ -162,7 +191,7 @@ Encodable ImportPfx(const Map& args) {
   CertCloseStore(destination, 0);
   CertCloseStore(imported, 0);
   if (failed || imported_count != 1 || imported_thumbprint.empty()) {
-    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid, current client-auth certificate with an accessible private key")}});
+    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid client-auth certificate with a non-exportable CNG private key")}});
   }
 
   return Encodable(Map{
