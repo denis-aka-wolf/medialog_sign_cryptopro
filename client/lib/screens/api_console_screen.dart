@@ -1308,49 +1308,31 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   }
 
   Widget _responseView(int i, String? result) => SingleChildScrollView(
-    padding: const EdgeInsets.all(22),
+    padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1050),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'ОТВЕТ СЕРВЕРА',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Копировать ответ',
-                  onPressed: result == null ? null : () => Clipboard.setData(ClipboardData(text: result)),
-                  icon: const Icon(Icons.copy, size: 18),
-                ),
-                IconButton(
-                  tooltip: 'Очистить ответ',
-                  onPressed: result == null ? null : () => setState(() => _results.remove(i)),
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                ),
-              ],
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 180),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101820),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: SelectableText(
+            result ?? '',
+            style: const TextStyle(
+              color: Color(0xFFE5EDF4),
+              fontFamily: 'Consolas',
+              fontSize: 12,
+              height: 1.45,
             ),
-            Container(
-              width: double.infinity,
-              constraints: const BoxConstraints(minHeight: 220),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: const Color(0xFF101820), borderRadius: BorderRadius.circular(8)),
-              child: SelectableText(
-                result ?? 'Ответ ещё не получен. Перейдите на вкладку «Запрос» и выполните endpoint.',
-                style: const TextStyle(color: Color(0xFFE5EDF4), fontFamily: 'Consolas', fontSize: 12, height: 1.45),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     ),
   );
-}
 
 
 class _MedialogBrandMarkPainter extends CustomPainter {
