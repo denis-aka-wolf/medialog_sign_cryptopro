@@ -748,6 +748,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               '${const JsonEncoder.withIndent('  ').convert(decoded)}\n\n' +
               'PFX импортирован в CurrentUser\\\\MY. Отпечаток проверен. Контрольный mTLS-запрос: HTTP $probeStatus.';
           await _loadClientCertificates();
+          if (mounted) {
+            setState(() => _selectedThumbprint = importedThumbprint);
+          }
         }
       }
 
