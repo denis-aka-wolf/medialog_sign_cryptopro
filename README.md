@@ -47,10 +47,10 @@ CAdES-T и CAdES-X Long Type 1 требуют отдельного заверш�
 
 Отдельно собирать Native Bridge вручную не требуется: серверный builder компилирует его автоматически.
 
-Серверный установщик:
+Серверный установщик (локальная сборка без Git pull/commit/push, с предварительной проверкой синтаксиса PowerShell):
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-installer.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-setup.ps1
 ~~~
 
 Клиентский установщик:
