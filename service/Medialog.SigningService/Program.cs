@@ -1383,6 +1383,6 @@ public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
 public sealed record FirstAdminBootstrapRequest(
     string BootstrapToken, string RequestId, string DisplayName, string CsrPem);
-public sealed record CompleteEnrollmentRequest(string InvitationToken, string? CsrPem, string? PfxPassword);
+public sealed record CompleteEnrollmentRequest(string InvitationToken, string? CsrPem);
 
 public sealed record RenewClientCertificateRequest(string CsrPem);
