@@ -1035,15 +1035,6 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       length: 2,
       child: Column(
         children: [
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: const TabBar(
-              tabs: [
-                Tab(icon: Icon(Icons.upload_file_outlined), text: 'Запрос'),
-                Tab(icon: Icon(Icons.download_outlined), text: 'Ответ'),
-              ],
-            ),
-          ),
           Expanded(
             child: TabBarView(
               children: [
@@ -1165,6 +1156,15 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                   ),
                 ),
                 _responseView(i, result),
+              ],
+            ),
+          ),
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: const TabBar(
+              tabs: [
+                Tab(icon: Icon(Icons.upload_file_outlined), text: 'Запрос'),
+                Tab(icon: Icon(Icons.download_outlined), text: 'Ответ'),
               ],
             ),
           ),
