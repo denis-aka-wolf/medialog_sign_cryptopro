@@ -783,47 +783,75 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Row(
-        children: [
-          CustomPaint(
-            size: const Size(38, 38),
-            painter: _MedialogBrandMarkPainter(),
-          ),
-          const SizedBox(width: 12),
-          const Text(
-            'Medialog Sign CryptoPro',
-            style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
-          ),
-          const SizedBox(width: 14),
-          Container(width: 1, height: 24, color: const Color(0xFFD8E2F0)),
-          const SizedBox(width: 14),
-          const Text(
-            'ADMIN CONSOLE',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.1,
-              color: Color(0xFF526783),
-            ),
-          ),
-          const SizedBox(width: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAF0F6),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              _clientVersion == 'dev' ? 'DEV' : 'v$_clientVersion',
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF526783),
-                letterSpacing: .3,
+      title: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 520) {
+            return Row(
+              children: [
+                CustomPaint(
+                  size: const Size(32, 32),
+                  painter: _MedialogBrandMarkPainter(),
+                ),
+                const SizedBox(width: 8),
+                const Flexible(
+                  child: Text(
+                    'MEDIALOG SIGN  /  ADMIN CONSOLE',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: .1,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              CustomPaint(
+                size: const Size(38, 38),
+                painter: _MedialogBrandMarkPainter(),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(width: 12),
+              const Text(
+                'Medialog Sign CryptoPro',
+                style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
+              ),
+              const SizedBox(width: 14),
+              Container(width: 1, height: 24, color: const Color(0xFFD8E2F0)),
+              const SizedBox(width: 14),
+              const Text(
+                'ADMIN CONSOLE',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.1,
+                  color: Color(0xFF526783),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEAF0F6),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  _clientVersion == 'dev' ? 'DEV' : 'v$_clientVersion',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF526783),
+                    letterSpacing: .3,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.white,
