@@ -597,6 +597,11 @@ public sealed class ClientRegistryStore
             throw new ArgumentException("Encrypted enrollment artifact is invalid.");
 
         var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (normalizedThumbprint.Length != 40 || normalizedThumbprint.Any(value => !Uri.IsHexDigit(value)) ||
+            string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer) || notAfterUtc <= notBeforeUtc)
+            throw new ArgumentException("Server-generated certificate metadata is invalid.");
+
         var tokenHash = Convert.ToHexString(SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(invitationToken)));
         var passwordHash = Convert.ToHexString(SHA256.HashData(
