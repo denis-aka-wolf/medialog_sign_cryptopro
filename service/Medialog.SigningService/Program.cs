@@ -691,7 +691,7 @@ app.MapPost("/api/v1/enrollment/complete", async (
             recoverable = true
         }, cancellationToken);
 
-        return Results.Ok(BuildServerEnrollmentResponse(artifact, request.PfxPassword));
+        return BuildServerEnrollmentResponse(artifact, request.PfxPassword);
     }
     catch (CryptographicException exception)
     {
