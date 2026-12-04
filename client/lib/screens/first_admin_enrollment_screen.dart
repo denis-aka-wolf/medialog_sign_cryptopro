@@ -138,7 +138,7 @@ RequestType = PKCS10
       final result = await Process.run('certreq.exe', ['-new', infPath, csrPath], runInShell: false);
       if (result.exitCode != 0 || !await File(csrPath).exists()) {
         throw ProcessException('certreq.exe', ['-new', infPath, csrPath],
-            result.stdout.toString() + '\n' + result.stderr.toString(), result.exitCode);
+            '\${result.stdout}\n\${result.stderr}', result.exitCode);
       }
       final csr = await File(csrPath).readAsString();
       if (!csr.contains('CERTIFICATE REQUEST')) throw const FormatException('certreq.exe вернул некорректный CSR.');
@@ -242,7 +242,7 @@ RequestType = PKCS10
         final accepted = await Process.run('certreq.exe', ['-accept', '-user', certPath], runInShell: false);
         if (accepted.exitCode != 0) {
           throw ProcessException('certreq.exe', ['-accept', '-user', certPath],
-              accepted.stdout.toString() + '\n' + accepted.stderr.toString(), accepted.exitCode);
+              '\${accepted.stdout}\n\${accepted.stderr}', accepted.exitCode);
         }
       }
       certificates = await NativeMtlsClient.listClientCertificates();
