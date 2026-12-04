@@ -518,9 +518,6 @@ app.MapPost("/api/v1/enrollment/complete", async (
     // A CSR means the client owns the key pair. The server only issues a public certificate.
     if (!string.IsNullOrWhiteSpace(request.CsrPem))
     {
-        if (!string.IsNullOrWhiteSpace(pfxPassword))
-            return Results.BadRequest(new { error = "PfxPassword must not be sent when csrPem is supplied." });
-
         var clientId = await registryStore.FindEnrollmentClientIdAsync(
             request.InvitationToken, cancellationToken);
         if (clientId is null)
