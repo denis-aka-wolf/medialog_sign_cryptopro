@@ -57,33 +57,22 @@ else {
     }
 }
 
-$acl = New-Object System.Security.AccessControl.FileSecurity
-$acl.SetAccessRuleProtection($true, $false)
-$inheritance = [System.Security.AccessControl.InheritanceFlags]::None
-$propagation = [System.Security.AccessControl.PropagationFlags]::None
-$allow = [System.Security.AccessControl.AccessControlType]::Allow
-$full = [System.Security.AccessControl.FileSystemRights]::FullControl
-$read = [System.Security.AccessControl.FileSystemRights]::Read
-
-# Use well-known SIDs instead of localized account names. This avoids
-# NTAccount-to-SID translation failures on localized Windows installations.
-$systemSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-$administratorsSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    $systemSid, $full, $inheritance, $propagation, $allow))
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    $administratorsSid, $full, $inheritance, $propagation, $allow))
-
-# Allow the interactive account that ran the elevated installer to read the token
-# from the local client. Do not grant read access to all local users.
 $installerUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 if ($null -eq $installerUserSid) {
     throw 'Unable to resolve the Windows SID of the installer account.'
 }
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    $installerUserSid, $read, $inheritance, $propagation, $allow))
-$acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    $sid, $read, $inheritance, $propagation, $allow))
+
+# Build the DACL directly as SDDL. FileSystemAccessRule.AddAccessRule can still
+# trigger account-name translation on some Windows/PowerShell combinations,
+# even when its constructor receives SecurityIdentifier instances.
+# SDDL uses well-known aliases for SYSTEM/Administrators and literal SIDs for
+# the installer and service identities, so no account-name lookup is required.
+$sddl = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;$($installerUserSid.Value))(A;;FR;;;$($sid.Value))"
+$acl = New-Object System.Security.AccessControl.FileSecurity
+$acl.SetSecurityDescriptorSddlForm(
+    $sddl,
+    [System.Security.AccessControl.AccessControlSections]::Access
+)
 
 Set-Acl -LiteralPath $fullPath -AclObject $acl
 
