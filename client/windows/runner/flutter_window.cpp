@@ -111,6 +111,68 @@ Encodable ListCertificates() {
   CertCloseStore(store, 0);
   return Encodable(items);
 }
+Encodable ImportPfx(const Map& args) {
+  const auto* pfx_value = Get(args, "pfx");
+  const auto password = Utf8ToWide(StringArg(args, "password"));
+  if (!pfx_value || !std::holds_alternative<std::vector<uint8_t>>(*pfx_value) ||
+      std::get<std::vector<uint8_t>>(*pfx_value).empty() || password.empty()) {
+    return Encodable(Map{{Encodable("error"), Encodable("A non-empty PFX byte array and password are required")}});
+  }
+
+  const auto& pfx = std::get<std::vector<uint8_t>>(*pfx_value);
+  CRYPT_DATA_BLOB blob{};
+  blob.cbData = static_cast<DWORD>(pfx.size());
+  blob.pbData = const_cast<BYTE*>(pfx.data());
+
+  // CRYPT_EXPORTABLE is deliberately NOT specified. Windows imports the private key
+  // into the current user's key store as non-exportable.
+  HCERTSTORE imported = PFXImportCertStore(
+      &blob, password.c_str(), CRYPT_USER_KEYSET | PKCS12_PREFER_CNG_KSP);
+  if (!imported) {
+    return Encodable(Map{{Encodable("error"), Encodable("Windows could not import the password-protected PKCS#12 container")}});
+  }
+
+  HCERTSTORE destination = CertOpenStore(
+      CERT_STORE_PROV_SYSTEM_W, 0, 0,
+      CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+  if (!destination) {
+    CertCloseStore(imported, 0);
+    return Encodable(Map{{Encodable("error"), Encodable("Cannot open CurrentUser\\MY certificate store")}});
+  }
+
+  int imported_count = 0;
+  std::string imported_thumbprint;
+  PCCERT_CONTEXT cert = nullptr;
+  bool failed = false;
+  while ((cert = CertEnumCertificatesInStore(imported, cert)) != nullptr) {
+    if (!HasPrivateKey(cert) || !HasClientAuthEku(cert) ||
+        CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0) {
+      failed = true;
+      break;
+    }
+    if (!CertAddCertificateContextToStore(
+            destination, cert, CERT_STORE_ADD_REPLACE_EXISTING, nullptr)) {
+      failed = true;
+      break;
+    }
+    ++imported_count;
+    imported_thumbprint = Thumbprint(cert);
+  }
+
+  CertCloseStore(destination, 0);
+  CertCloseStore(imported, 0);
+  if (failed || imported_count != 1 || imported_thumbprint.empty()) {
+    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid, current client-auth certificate with an accessible private key")}});
+  }
+
+  return Encodable(Map{
+      {Encodable("success"), Encodable(true)},
+      {Encodable("store"), Encodable("CurrentUser\\MY")},
+      {Encodable("thumbprint"), Encodable(imported_thumbprint)},
+      {Encodable("privateKeyExportable"), Encodable(false)},
+      {Encodable("importedCertificates"), Encodable(imported_count)}
+  });
+}
 struct Handles {
   HINTERNET session=nullptr, connection=nullptr, request=nullptr;
   ~Handles(){ if(request)WinHttpCloseHandle(request); if(connection)WinHttpCloseHandle(connection); if(session)WinHttpCloseHandle(session); }
@@ -216,10 +278,11 @@ bool FlutterWindow::OnCreate() {
          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name()=="listClientCertificates") {
           result->Success(ListCertificates());
-        } else if (call.method_name()=="request") {
+        } else if (call.method_name()=="request" ||
+                   call.method_name()=="importPfx") {
           const auto* args=std::get_if<Map>(call.arguments());
           if(!args){result->Error("BAD_ARGUMENTS","Expected a map of request arguments");return;}
-          auto response=DoRequest(*args);
+          auto response = call.method_name()=="importPfx" ? ImportPfx(*args) : DoRequest(*args);
           if(std::holds_alternative<Map>(response) &&
              Get(std::get<Map>(response),"error")){
             result->Error("NATIVE_MTLS_ERROR",StringArg(std::get<Map>(response),"error"));
