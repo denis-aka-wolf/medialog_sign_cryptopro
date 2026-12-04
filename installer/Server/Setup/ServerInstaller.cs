@@ -77,6 +77,7 @@ internal static class ServerInstaller
         https["BindAddress"] = bind.ToString();
         https["Port"] = port;
         var pki = signing["Pki"]?.AsObject() ?? throw new InvalidDataException("Отсутствует SigningService:Pki.");
+        pki["AdvertisedServerName"] = advertised;
         pki["ServerDnsNames"] = new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonValue.Create(advertised));
         var logging = signing["Logging"]?.AsObject();
         if (logging is not null) logging["RootPath"] = Path.Combine(dataRoot, "logs");
