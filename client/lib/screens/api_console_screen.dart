@@ -508,14 +508,16 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     for (final f in op.fields) {
       final v = _field(i, f.name).text.trim();
       if (v.isEmpty ||
-          ['clientId', 'limit', 'category', 'date'].contains(f.name))
+          ['clientId', 'limit', 'category', 'date'].contains(f.name)) {
         continue;
+      }
       if (f.name == 'lifetimeMinutes') {
         out[f.name] = int.tryParse(v) ?? 15;
       } else if (f.name == 'roles') {
         final x = jsonDecode(v);
-        if (x is! List)
+        if (x is! List) {
           throw const FormatException('Roles должны быть JSON-массивом.');
+        }
         out[f.name] = x;
       } else if (f.name == 'interactionLoggingEnabled') {
         if (v != 'true' && v != 'false')
@@ -619,10 +621,11 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       await _establishServerTrust();
       if (op.mtls) {
         final thumbprint = _selectedThumbprint;
-        if (thumbprint == null)
+        if (thumbprint == null) {
           throw const FormatException(
             'Нет сертификата с private key и clientAuth в CurrentUser\\\\MY. Для первого администратора сначала выполните AdminBootstrap.',
           );
+        }
         final headers = <String, String>{'Accept': '*/*'};
         Uint8List? body;
         if (op.multipart) {
@@ -632,10 +635,11 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
             allowMalformed: true,
           );
           final match = RegExp(r'^--(medialog-[^\r\n]+)').firstMatch(first);
-          if (match == null)
+          if (match == null) {
             throw const FormatException(
               'Не удалось определить multipart boundary.',
             );
+          }
           headers['Content-Type'] =
               'multipart/form-data; boundary=${match.group(1)}';
         } else if (op.method != 'GET') {
