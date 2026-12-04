@@ -18,6 +18,24 @@ class NativeMtlsClient {
     final values = await _channel.invokeListMethod<dynamic>('listClientCertificates');
     return (values ?? const []).whereType<Map>().map(NativeClientCertificate.fromMap).toList();
   }
+  static Future<String> importPfx({
+    required Uint8List pfx,
+    required String password,
+  }) async {
+    final result = await _channel.invokeMapMethod<dynamic, dynamic>(
+      'importPfx',
+      {'pfx': pfx, 'password': password},
+    );
+    if (result == null || result['success'] != true) {
+      throw StateError('Windows PFX import did not confirm success.');
+    }
+    final thumbprint = result['thumbprint'] as String? ?? '';
+    if (thumbprint.isEmpty) {
+      throw StateError('Windows PFX import returned no certificate thumbprint.');
+    }
+    return thumbprint;
+  }
+
   static Future<Map<dynamic, dynamic>> request({
     required String method, required String url, required String thumbprint,
     required Map<String, String> headers, Uint8List? body,

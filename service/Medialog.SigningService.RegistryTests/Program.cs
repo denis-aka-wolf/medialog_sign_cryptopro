@@ -89,6 +89,29 @@ try
         Check("issued client certificate contains no private key",
             !issuedClientCertificate.HasPrivateKey && issuedPublicKey?.KeySize == 3072);
 
+        var serverKeyClientId = Guid.NewGuid().ToString("N");
+        using (var serverIssued = issuer.IssueClientCertificateWithPrivateKey(serverKeyClientId))
+        {
+            Check("server-generated client certificate includes its private key",
+                serverIssued.HasPrivateKey &&
+                serverIssued.Subject == $"CN=Medialog Client {serverKeyClientId}");
+
+            const string pfxPassword = "test-password-with-more-than-32-characters";
+            var pfx = serverIssued.Export(X509ContentType.Pkcs12, pfxPassword);
+            using var restored = X509CertificateLoader.LoadPkcs12(
+                pfx, pfxPassword, X509KeyStorageFlags.EphemeralKeySet);
+            using var restoredPrivateKey = restored.GetRSAPrivateKey();
+            using var restoredPublicKey = restored.GetRSAPublicKey();
+            var challenge = RandomNumberGenerator.GetBytes(64);
+            var signature = restoredPrivateKey!.SignData(
+                challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            Check("server-generated PFX round-trips with a matching private key",
+                restored.HasPrivateKey &&
+                restoredPrivateKey.KeySize == 3072 &&
+                restoredPublicKey!.VerifyData(
+                    challenge, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+        }
+
         using var weakKey = RSA.Create(2048);
         var weakRequest = new CertificateRequest(
             "CN=Weak", weakKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -225,6 +248,35 @@ try
                 replacementInvitation.Token, new string('D', 40), "04DE56FA",
                 $"CN=Medialog Client {secondClient.ClientId}", "CN=Medialog Issuing CA",
                 notBefore, notAfter));
+    }
+
+    var serverEnrollmentClient = await store.CreateClientAsync(
+        "Server key enrollment recovery test", ["Client"], "registry-test");
+    var serverEnrollmentInvitation = await store.CreateEnrollmentInvitationAsync(
+        serverEnrollmentClient.ClientId, "registry-test", 15);
+    if (serverEnrollmentInvitation is not null)
+    {
+        const string retryPassword = "a-stable-random-password-used-for-retry-123456";
+        var serverEnrollmentThumbprint = new string('F', 40);
+        var completed = await store.CompleteServerEnrollmentAsync(
+            serverEnrollmentInvitation.Token, retryPassword,
+            serverEnrollmentThumbprint, "AABBCCDD",
+            $"CN=Medialog Client {serverEnrollmentClient.ClientId}",
+            "CN=Medialog Issuing CA", notBefore, notAfter,
+            [1, 2, 3], [4, 5, 6], [7, 8, 9], new byte[12], new byte[16]);
+        var recovered = await store.FindServerEnrollmentArtifactAsync(
+            serverEnrollmentInvitation.Token, retryPassword);
+        Check("server-generated enrollment stores a recoverable encrypted artifact",
+            completed && recovered is not null &&
+            recovered.ClientId == serverEnrollmentClient.ClientId &&
+            recovered.EncryptedPfx.SequenceEqual(new byte[] { 4, 5, 6 }));
+        await CheckThrows<InvalidOperationException>(
+            "server-generated enrollment recovery rejects a different PFX password",
+            async () =>
+            {
+                _ = await store.FindServerEnrollmentArtifactAsync(
+                    serverEnrollmentInvitation.Token, retryPassword + "-wrong");
+            });
     }
 
     var renewedOldThumbprint = new string('C', 40);

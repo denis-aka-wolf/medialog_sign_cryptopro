@@ -74,6 +74,53 @@ bool HasPrivateKey(PCCERT_CONTEXT cert) {
   }
   return true;
 }
+bool HasRsa3072NonExportableCngPrivateKey(PCCERT_CONTEXT cert) {
+  HCRYPTPROV_OR_NCRYPT_KEY_HANDLE key = 0;
+  DWORD spec = 0;
+  BOOL caller_free = FALSE;
+  if (!CryptAcquireCertificatePrivateKey(
+          cert, CRYPT_ACQUIRE_SILENT_FLAG | CRYPT_ACQUIRE_ALLOW_NCRYPT_KEY_FLAG,
+          nullptr, &key, &spec, &caller_free)) {
+    return false;
+  }
+
+  bool valid = false;
+  if (spec == CERT_NCRYPT_KEY_SPEC) {
+    DWORD policy = 0;
+    DWORD result_size = 0;
+    const SECURITY_STATUS policy_status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_EXPORT_POLICY_PROPERTY,
+        reinterpret_cast<PBYTE>(&policy), sizeof(policy), &result_size, 0);
+
+    WCHAR algorithm[64]{};
+    DWORD algorithm_size = 0;
+    const SECURITY_STATUS algorithm_status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_ALGORITHM_PROPERTY,
+        reinterpret_cast<PBYTE>(algorithm), sizeof(algorithm), &algorithm_size, 0);
+
+    DWORD key_length = 0;
+    DWORD key_length_size = 0;
+    const SECURITY_STATUS length_status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_LENGTH_PROPERTY,
+        reinterpret_cast<PBYTE>(&key_length), sizeof(key_length), &key_length_size, 0);
+
+    const bool non_exportable =
+        policy_status == ERROR_SUCCESS && result_size == sizeof(policy) &&
+        (policy & (NCRYPT_ALLOW_EXPORT_FLAG | NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG)) == 0;
+    const bool rsa_3072 =
+        algorithm_status == ERROR_SUCCESS && algorithm_size >= sizeof(WCHAR) &&
+        _wcsicmp(algorithm, L"RSA") == 0 &&
+        length_status == ERROR_SUCCESS && key_length_size == sizeof(key_length) &&
+        key_length == 3072;
+    valid = non_exportable && rsa_3072;
+  }
+
+  if (caller_free) {
+    if (spec == CERT_NCRYPT_KEY_SPEC) NCryptFreeObject(key);
+    else CryptReleaseContext(static_cast<HCRYPTPROV>(key), 0);
+  }
+  return valid;
+}
 bool HasClientAuthEku(PCCERT_CONTEXT cert) {
   PCERT_ENHKEY_USAGE usage = nullptr; DWORD size = 0;
   if (!CertGetEnhancedKeyUsage(cert, 0, nullptr, &size)) return false;
@@ -110,6 +157,74 @@ Encodable ListCertificates() {
   }
   CertCloseStore(store, 0);
   return Encodable(items);
+}
+Encodable ImportPfx(const Map& args) {
+  const auto* pfx_value = Get(args, "pfx");
+  auto password = Utf8ToWide(StringArg(args, "password"));
+  struct PasswordWiper {
+    std::wstring& value;
+    ~PasswordWiper() {
+      if (!value.empty()) SecureZeroMemory(value.data(), value.size() * sizeof(wchar_t));
+    }
+  } password_wiper{password};
+  if (!pfx_value || !std::holds_alternative<std::vector<uint8_t>>(*pfx_value) ||
+      std::get<std::vector<uint8_t>>(*pfx_value).empty() || password.empty()) {
+    return Encodable(Map{{Encodable("error"), Encodable("A non-empty PFX byte array and password are required")}});
+  }
+
+  const auto& pfx = std::get<std::vector<uint8_t>>(*pfx_value);
+  CRYPT_DATA_BLOB blob{};
+  blob.cbData = static_cast<DWORD>(pfx.size());
+  blob.pbData = const_cast<BYTE*>(pfx.data());
+
+  // CRYPT_EXPORTABLE is deliberately NOT specified. Windows imports the private key
+  // into the current user's key store as non-exportable.
+  HCERTSTORE imported = PFXImportCertStore(
+      &blob, password.c_str(), CRYPT_USER_KEYSET | PKCS12_PREFER_CNG_KSP);
+  if (!imported) {
+    return Encodable(Map{{Encodable("error"), Encodable("Windows could not import the password-protected PKCS#12 container")}});
+  }
+
+  HCERTSTORE destination = CertOpenStore(
+      CERT_STORE_PROV_SYSTEM_W, 0, 0,
+      CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+  if (!destination) {
+    CertCloseStore(imported, 0);
+    return Encodable(Map{{Encodable("error"), Encodable("Cannot open CurrentUser\\MY certificate store")}});
+  }
+
+  int imported_count = 0;
+  std::string imported_thumbprint;
+  PCCERT_CONTEXT cert = nullptr;
+  bool failed = false;
+  while ((cert = CertEnumCertificatesInStore(imported, cert)) != nullptr) {
+    if (!HasRsa3072NonExportableCngPrivateKey(cert) || !HasClientAuthEku(cert) ||
+        CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0) {
+      failed = true;
+      break;
+    }
+    if (!CertAddCertificateContextToStore(
+            destination, cert, CERT_STORE_ADD_REPLACE_EXISTING, nullptr)) {
+      failed = true;
+      break;
+    }
+    ++imported_count;
+    imported_thumbprint = Thumbprint(cert);
+  }
+
+  CertCloseStore(destination, 0);
+  CertCloseStore(imported, 0);
+  if (failed || imported_count != 1 || imported_thumbprint.empty()) {
+    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid client-auth certificate with a non-exportable RSA-3072 CNG private key")}});
+  }
+
+  return Encodable(Map{
+      {Encodable("success"), Encodable(true)},
+      {Encodable("store"), Encodable("CurrentUser\\MY")},
+      {Encodable("thumbprint"), Encodable(imported_thumbprint)},
+      {Encodable("privateKeyExportable"), Encodable(false)},
+      {Encodable("importedCertificates"), Encodable(imported_count)}
+  });
 }
 struct Handles {
   HINTERNET session=nullptr, connection=nullptr, request=nullptr;
@@ -174,7 +289,17 @@ Encodable DoRequest(const Map& args) {
   BOOL sent=WinHttpSendRequest(h.request,headers.empty()?WINHTTP_NO_ADDITIONAL_HEADERS:headers.c_str(),
       headers.empty()?0:static_cast<DWORD>(headers.size()),body.empty()?WINHTTP_NO_REQUEST_DATA:body.data(),
       static_cast<DWORD>(body.size()),static_cast<DWORD>(body.size()),0);
-  bool ok=sent && WinHttpReceiveResponse(h.request,nullptr);
+  DWORD transport_error = sent ? ERROR_SUCCESS : GetLastError();
+  const char* failed_stage = sent ? nullptr : "WinHttpSendRequest";
+  BOOL received = FALSE;
+  if (sent) {
+    received = WinHttpReceiveResponse(h.request, nullptr);
+    if (!received) {
+      transport_error = GetLastError();
+      failed_stage = "WinHttpReceiveResponse";
+    }
+  }
+  bool ok = sent && received;
   DWORD status=0,status_size=sizeof(status);
   if(ok)ok=WinHttpQueryHeaders(h.request,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
       WINHTTP_HEADER_NAME_BY_INDEX,&status,&status_size,WINHTTP_NO_HEADER_INDEX)!=FALSE;
@@ -188,8 +313,22 @@ Encodable DoRequest(const Map& args) {
   DWORD header_size=0;WinHttpQueryHeaders(h.request,WINHTTP_QUERY_RAW_HEADERS_CRLF,WINHTTP_HEADER_NAME_BY_INDEX,nullptr,&header_size,WINHTTP_NO_HEADER_INDEX);
   std::wstring raw_headers;
   if(header_size){raw_headers.resize(header_size/sizeof(wchar_t));if(WinHttpQueryHeaders(h.request,WINHTTP_QUERY_RAW_HEADERS_CRLF,WINHTTP_HEADER_NAME_BY_INDEX,raw_headers.data(),&header_size,WINHTTP_NO_HEADER_INDEX))raw_headers.resize(wcslen(raw_headers.c_str()));}
+  std::string transport_details;
+  if (!ok) {
+    transport_details = std::string(failed_stage ? failed_stage : "WinHTTP response processing") +
+        " failed (Win32 error " + std::to_string(transport_error) + ")";
+    if (transport_error == ERROR_WINHTTP_SECURE_FAILURE) {
+      DWORD security_flags = 0;
+      DWORD security_flags_size = sizeof(security_flags);
+      if (WinHttpQueryOption(h.request, WINHTTP_OPTION_SECURITY_FLAGS,
+                             &security_flags, &security_flags_size)) {
+        transport_details += "; TLS security flags=" + std::to_string(security_flags);
+      }
+    }
+  }
   CertFreeCertificateContext(cert);CertCloseStore(store,0);
-  if(!ok)return Encodable(Map{{Encodable("error"),Encodable("WinHTTP request failed; TLS validation remains enabled")}});
+  if(!ok)return Encodable(Map{{Encodable("error"),Encodable(
+      transport_details + "; TLS validation remains enabled")}});
   Map result;
   result[Encodable("statusCode")]=Encodable(static_cast<int>(status));
   result[Encodable("headers")]=Encodable(WideToUtf8(raw_headers));
@@ -216,10 +355,11 @@ bool FlutterWindow::OnCreate() {
          std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
         if (call.method_name()=="listClientCertificates") {
           result->Success(ListCertificates());
-        } else if (call.method_name()=="request") {
+        } else if (call.method_name()=="request" ||
+                   call.method_name()=="importPfx") {
           const auto* args=std::get_if<Map>(call.arguments());
           if(!args){result->Error("BAD_ARGUMENTS","Expected a map of request arguments");return;}
-          auto response=DoRequest(*args);
+          auto response = call.method_name()=="importPfx" ? ImportPfx(*args) : DoRequest(*args);
           if(std::holds_alternative<Map>(response) &&
              Get(std::get<Map>(response),"error")){
             result->Error("NATIVE_MTLS_ERROR",StringArg(std::get<Map>(response),"error"));

@@ -41,10 +41,8 @@ class _FirstAdminEnrollmentScreenState extends State<FirstAdminEnrollmentScreen>
     try {
       final programData = Platform.environment['ProgramData'];
       if (programData == null || programData.isEmpty) return;
-      final path = programData + Platform.pathSeparator +
-          'Medialog' + Platform.pathSeparator + 'SigningService' +
-          Platform.pathSeparator + 'data' + Platform.pathSeparator +
-          'first-admin-bootstrap.token';
+      final path =
+          '$programData${Platform.pathSeparator}Medialog${Platform.pathSeparator}SigningService${Platform.pathSeparator}data${Platform.pathSeparator}first-admin-bootstrap.token';
       final file = File(path);
       if (!await file.exists()) return;
       final value = (await file.readAsString()).trim();
@@ -78,10 +76,12 @@ class _FirstAdminEnrollmentScreenState extends State<FirstAdminEnrollmentScreen>
     final profile = Platform.environment['USERPROFILE'] ?? Directory.systemTemp.path;
     final root = appData != null && appData.isNotEmpty
         ? appData
-        : profile + Platform.pathSeparator + '.medialog-signing-client';
-    final dir = Directory(root + Platform.pathSeparator + 'Medialog' + Platform.pathSeparator + 'SigningClient');
+        : '$profile${Platform.pathSeparator}.medialog-signing-client';
+    final dir = Directory(
+      '$root${Platform.pathSeparator}Medialog${Platform.pathSeparator}SigningClient',
+    );
     await dir.create(recursive: true);
-    return File(dir.path + Platform.pathSeparator + 'first-admin-pending.json');
+    return File('${dir.path}${Platform.pathSeparator}first-admin-pending.json');
   }
 
   Future<void> _loadPending() async {
@@ -115,8 +115,8 @@ class _FirstAdminEnrollmentScreenState extends State<FirstAdminEnrollmentScreen>
     final id = _newId();
     final temp = await Directory.systemTemp.createTemp('medialog-first-admin-');
     try {
-      final infPath = temp.path + Platform.pathSeparator + 'request.inf';
-      final csrPath = temp.path + Platform.pathSeparator + 'request.csr';
+      final infPath = '${temp.path}${Platform.pathSeparator}request.inf';
+      final csrPath = '${temp.path}${Platform.pathSeparator}request.csr';
       final inf = '''
 [Version]
 Signature="\$Windows NT\$"
@@ -138,7 +138,7 @@ RequestType = PKCS10
       final result = await Process.run('certreq.exe', ['-new', infPath, csrPath], runInShell: false);
       if (result.exitCode != 0 || !await File(csrPath).exists()) {
         throw ProcessException('certreq.exe', ['-new', infPath, csrPath],
-            result.stdout.toString() + '\n' + result.stderr.toString(), result.exitCode);
+            '\${result.stdout}\n\${result.stderr}', result.exitCode);
       }
       final csr = await File(csrPath).readAsString();
       if (!csr.contains('CERTIFICATE REQUEST')) throw const FormatException('certreq.exe вернул некорректный CSR.');
@@ -201,7 +201,11 @@ RequestType = PKCS10
       final pending = await _getPending(address, displayName);
       if (!mounted) return;
       final basePath = uri.path.replaceFirst(RegExp(r'/+$'), '');
-      final endpoint = uri.replace(path: basePath + '/api/v1/enrollment/first-admin', query: null, fragment: null);
+      final endpoint = uri.replace(
+        path: '$basePath/api/v1/enrollment/first-admin',
+        query: null,
+        fragment: null,
+      );
       setState(() => status = 'Отправка CSR на сервер…');
       http = HttpClient()..connectionTimeout = const Duration(seconds: 12);
       final request = await http.postUrl(endpoint).timeout(const Duration(seconds: 15));
@@ -217,7 +221,10 @@ RequestType = PKCS10
       if (payload is! Map<String, dynamic>) throw const FormatException('Некорректный JSON-ответ сервера.');
       if (response.statusCode != 200) {
         final message = payload['error']?.toString() ?? payload['title']?.toString() ?? responseText;
-        throw HttpException('HTTP ' + response.statusCode.toString() + ': ' + message, uri: endpoint);
+        throw HttpException(
+          'HTTP ${response.statusCode}: $message',
+          uri: endpoint,
+        );
       }
       final pem = payload['certificatePem'] as String?;
       final thumb = (payload['thumbprint'] as String? ?? '').replaceAll(RegExp(r'[^0-9a-fA-F]'), '').toUpperCase();
@@ -230,18 +237,20 @@ RequestType = PKCS10
             .replaceAll('-----END CERTIFICATE-----', '').replaceAll(RegExp(r'\s'), '');
         final der = base64.decode(b64);
         certDir = await Directory.systemTemp.createTemp('medialog-first-admin-cert-');
-        final certPath = certDir.path + Platform.pathSeparator + 'first-admin.cer';
+        final certPath = '${certDir.path}${Platform.pathSeparator}first-admin.cer';
         await File(certPath).writeAsBytes(der, flush: true);
         final accepted = await Process.run('certreq.exe', ['-accept', '-user', certPath], runInShell: false);
         if (accepted.exitCode != 0) {
           throw ProcessException('certreq.exe', ['-accept', '-user', certPath],
-              accepted.stdout.toString() + '\n' + accepted.stderr.toString(), accepted.exitCode);
+              '\${accepted.stdout}\n\${accepted.stderr}', accepted.exitCode);
         }
       }
       certificates = await NativeMtlsClient.listClientCertificates();
       if (!certificates.any((item) => item.thumbprint == thumb)) {
-        throw StateError('Windows не подтвердил установку сертификата ' + thumb +
-            '. Повторите запрос: сервер вернёт тот же сертификат.');
+        throw StateError(
+          'Windows не подтвердил установку сертификата $thumb. '
+          'Повторите запрос: сервер вернёт тот же сертификат.',
+        );
       }
 
       final pendingFile = await _pendingFile();
@@ -251,15 +260,17 @@ RequestType = PKCS10
       token.clear();
       await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
         title: const Text('Регистрация завершена'),
-        content: SelectableText('Администратор: ' + pending['name']! + '\n' +
-            'Client ID: ' + (payload['clientId']?.toString() ?? '') + '\n' +
-            'Сертификат: ' + thumb + '\n' +
-            'Действителен до: ' + (payload['notAfterUtc']?.toString() ?? '') + '\n\n' +
-            'Закрытый ключ остался в Windows CNG на этом компьютере.'),
+        content: SelectableText(
+          'Администратор: ${pending['name']}\n'
+          'Client ID: ${payload['clientId'] ?? ''}\n'
+          'Сертификат: $thumb\n'
+          'Действителен до: ${payload['notAfterUtc'] ?? ''}\n\n'
+          'Закрытый ключ остался в Windows CNG на этом компьютере.',
+        ),
         actions: [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Готово'))],
       ));
     } catch (e) {
-      if (mounted) setState(() => status = 'Ошибка: ' + e.toString());
+      if (mounted) setState(() => status = 'Ошибка: $e');
     } finally {
       http?.close(force: true);
       if (certDir != null && await certDir.exists()) await certDir.delete(recursive: true);

@@ -153,6 +153,14 @@ public sealed class PkiBootstrapService : IServerCertificateIssuer
                 .Select(value => value.Trim().TrimEnd('.')),
             StringComparer.OrdinalIgnoreCase);
 
+        // The installer stores the canonical client-facing endpoint separately from
+        // the SAN collection. Always fold it into the runtime SAN set so an older,
+        // partially migrated, or manually restored configuration cannot leave the
+        // advertised HTTPS hostname out of the server certificate.
+        var advertisedServerName = _options.AdvertisedServerName?.Trim().TrimEnd('.');
+        if (!string.IsNullOrWhiteSpace(advertisedServerName))
+            names.Add(advertisedServerName);
+
         names.Add("localhost");
         names.Add(IPAddress.Loopback.ToString());
         names.Add(Environment.MachineName);

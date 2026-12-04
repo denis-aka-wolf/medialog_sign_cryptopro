@@ -92,20 +92,45 @@ mTLS + Admin. Создаёт одноразовое приглашение дл�
 
 ### POST /api/v1/enrollment/complete
 
-Публичный HTTPS endpoint первичной регистрации. Принимает одноразовый токен приглашения и CSR PKCS#10 с публичным ключом клиента.
+Публичный HTTPS endpoint обычной регистрации по одноразовому invitation token. Поле `invitationToken` обязательно в обоих режимах. Режим выбирается наличием `csrPem`.
 
-~~~json
+#### Режим A: CSR передан
+
+```json
 {
   "invitationToken": "<ONE_TIME_TOKEN>",
   "csrPem": "-----BEGIN CERTIFICATE REQUEST-----\\n...\\n-----END CERTIFICATE REQUEST-----"
 }
-~~~
+```
 
-Сервер проверяет приглашение и CSR, самостоятельно задаёт subject/extensions, выпускает и регистрирует сертификат. Ограничение частоты запросов: 5 запросов в минуту на IP; CSR не более 64 KiB.
+Сервер проверяет приглашение и PKCS#10 proof-of-possession, самостоятельно задаёт subject/extensions, выпускает clientAuth сертификат и атомарно регистрирует сертификат с consumption invitation. RSA ключевая пара принадлежит клиенту; закрытый ключ не передаётся серверу. Поле `pfxPassword` в этом режиме запрещено.
 
-Ответ: clientId, certificatePem, issuingCaCertificatePem, rootCaCertificatePem, rootCaThumbprint, отпечаток сертификата, notBeforeUtc, notAfterUtc. Получение Root CA по тому же соединению не устанавливает доверие автоматически. Сверьте rootCaThumbprint через независимый доверенный канал.
+Ответ содержит `keyMode=client-generated`, `certificatePem`, `issuingCaCertificatePem`, `rootCaCertificatePem`, `rootCaThumbprint`, `thumbprint`, `notBeforeUtc`, `notAfterUtc`. PFX не возвращается.
 
-Ошибки: 400 для недействительного/истёкшего/использованного приглашения или неподдерживаемого CSR; 409 если приглашение перестало быть доступно до регистрации; 503 если центр выдачи сертификатов недоступен.
+#### Режим B: CSR отсутствует
+
+```json
+{
+  "invitationToken": "<ONE_TIME_TOKEN>",
+  "pfxPassword": "<SAME_INVITATION_TOKEN>"
+}
+```
+
+Flutter Client использует invitation token как PFX password. Токен содержит 256 бит случайности, поэтому он позволяет повторить запрос после потери HTTP-ответа без сохранения дополнительного секрета на рабочей станции. Это не второй фактор: password совпадает с invitation token.
+
+Сервер генерирует RSA-3072 ключевую пару, выпускает clientAuth сертификат, формирует password-protected PKCS#12 и возвращает `pfxBase64`. Recovery artifact хранится в SQLite в зашифрованном виде: PFX шифруется AES-256-GCM, AES-ключ оборачивается открытым ключом Issuing CA с RSA-OAEP-SHA256. В одной транзакции регистрируются сертификат, artifact и consumption invitation.
+
+Ответ содержит `keyMode=server-generated`, `pfxBase64`, публичный сертификат и цепочку, thumbprint, serial и validity. Flutter передаёт PFX нативному Windows runner. Runner вызывает `PFXImportCertStore` с `CRYPT_USER_KEYSET | PKCS12_PREFER_CNG_KSP`, не указывает `CRYPT_EXPORTABLE`, затем добавляет сертификат в `CurrentUser\\MY`. Клиент проверяет thumbprint, наличие private key и выполняет mTLS health probe.
+
+**Recovery:** повтор с тем же invitation token возвращает тот же PFX в течение 30 дней, если PFX password совпадает, клиент активен и сертификат не отозван. Неверный password возвращает 409. Artifact очищается при следующем recovery-запросе после 30-дневного срока. Для расшифрования требуется исходный private key Issuing CA, которым был обёрнут AES-ключ; backup и ротация CA должны учитывать это требование.
+
+CSR-режим не сохраняет recovery artifact. Потеря ответа после consumption invitation в этом режиме требует нового приглашения.
+
+Ограничение частоты: 5 запросов в минуту на IP. CSR не более 64 KiB; общий request body ограничен 128 KiB.
+
+Ошибки: 400 для некорректного запроса/CSR/приглашения; 409 для повторного запроса с неверным PFX password или недоступного приглашения; 429 для превышения rate limit; 503 при недоступности issuer или сбое формирования/расшифрования PFX.
+
+Важно: server-generated ключ является TLS client key для mTLS, а не ключом электронной подписи CryptoPro/CAdES. Не выводить `pfxBase64` в UI/логи и не сохранять plaintext PFX в файлы.
 
 ### POST /api/v1/certificates/renew
 
