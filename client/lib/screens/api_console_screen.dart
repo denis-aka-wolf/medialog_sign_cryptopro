@@ -61,12 +61,12 @@ final _ops = <_Op>[
     'Enrollment complete',
     'POST',
     '/api/v1/enrollment/complete',
-    description: 'Завершает регистрацию нового клиента по одноразовому invitation token. Передаёт токен приглашения и PKCS#10 CSR с публичным ключом клиента; сервер проверяет приглашение и выпускает клиентский сертификат.',
+    description: 'Завершает регистрацию по одноразовому invitation token. Если CSR PEM заполнен, ключ создаётся на клиенте и сервер выпускает только сертификат. Если CSR пустой, сервер создаёт ключ и возвращает PFX, который клиент импортирует в CurrentUser\\\\MY без разрешения экспорта.',
     fields: [
       _Field('invitationToken', 'Invitation token'),
       _Field('csrPem', 'CSR PEM', multiline: true),
     ],
-    note: 'Анонимный endpoint. CSR содержит публичный ключ.',
+    note: 'Анонимный HTTPS endpoint. Оставьте CSR пустым для серверной генерации ключа и автоматического импорта PFX. Пароль контейнера выводится из invitation token для безопасного повтора запроса; это не второй канал доверия.',
   ),
   _Op(
     'Create invitation',
@@ -674,7 +674,15 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         await _multipart(req, i, op);
       } else if (op.method != 'GET') {
         req.headers.contentType = ContentType.json;
-        req.write(jsonEncode(_body(i, op)));
+        final requestBody = _body(i, op);
+        if (op.title == 'Enrollment complete' &&
+            (_field(i, 'csrPem').text.trim().isEmpty)) {
+          // The invitation token is a cryptographically random 256-bit secret.
+          // Reusing it as the PFX password makes a lost-response retry deterministic
+          // without persisting another secret in plaintext on the workstation.
+          requestBody['pfxPassword'] = _field(i, 'invitationToken').text.trim();
+        }
+        req.write(jsonEncode(requestBody));
       }
       final res = await req.close().timeout(const Duration(seconds: 35));
       final bytes = await res.fold<List<int>>(<int>[], (a, b) => a..addAll(b));
@@ -684,7 +692,65 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         headerLines.add('$name: ${values.join(', ')}');
       });
       final headers = headerLines.join('\n');
-      final responseText = await _response(bytes, mime);
+      var responseText = await _response(bytes, mime);
+
+      if (op.title == 'Enrollment complete' &&
+          res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(utf8.decode(bytes));
+        if (decoded is Map<String, dynamic> &&
+            decoded['keyMode'] == 'server-generated') {
+          final token = _field(i, 'invitationToken').text.trim();
+          final pfxBase64 = decoded['pfxBase64'] as String?;
+          final expectedThumbprint = (decoded['thumbprint'] as String? ?? '')
+              .replaceAll(' ', '')
+              .toUpperCase();
+          if (pfxBase64 == null || expectedThumbprint.isEmpty) {
+            throw const FormatException(
+              'Сервер не вернул PFX или отпечаток выданного сертификата.',
+            );
+          }
+
+          final importedThumbprint = await NativeMtlsClient.importPfx(
+            pfx: Uint8List.fromList(base64Decode(pfxBase64)),
+            password: token,
+          );
+          if (importedThumbprint.replaceAll(' ', '').toUpperCase() !=
+              expectedThumbprint) {
+            throw StateError(
+              'Отпечаток импортированного сертификата не совпадает с ответом сервера.',
+            );
+          }
+
+          final installed = await NativeMtlsClient.listClientCertificates();
+          if (!installed.any((certificate) =>
+              certificate.thumbprint.replaceAll(' ', '').toUpperCase() ==
+              expectedThumbprint)) {
+            throw StateError(
+              'Сертификат не обнаружен в Windows CurrentUser\\\\MY после импорта.',
+            );
+          }
+
+          final probe = await NativeMtlsClient.request(
+            method: 'GET',
+            url: _uri('/api/v1/health').toString(),
+            thumbprint: importedThumbprint,
+            headers: const {'Accept': 'application/json'},
+          );
+          final probeStatus = probe['statusCode'] as int? ?? 0;
+          if (probeStatus != 200) {
+            throw StateError(
+              'Сертификат установлен, но контрольный mTLS-запрос завершился HTTP $probeStatus.',
+            );
+          }
+
+          decoded.remove('pfxBase64');
+          responseText =
+              '${const JsonEncoder.withIndent('  ').convert(decoded)}\n\n' +
+              'PFX импортирован в CurrentUser\\\\MY. Отпечаток проверен. Контрольный mTLS-запрос: HTTP $probeStatus.';
+          await _loadClientCertificates();
+        }
+      }
+
       setState(
         () => _results[i] =
             'HTTP ${res.statusCode} ${res.reasonPhrase}\n$uri\nContent-Type: $mime\n\nHEADERS\n$headers\n\nBODY\n$responseText',
