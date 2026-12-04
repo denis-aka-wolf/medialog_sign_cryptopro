@@ -520,8 +520,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         }
         out[f.name] = x;
       } else if (f.name == 'interactionLoggingEnabled') {
-        if (v != 'true' && v != 'false')
+        if (v != 'true' && v != 'false') {
           throw const FormatException('Допустимы true или false.');
+        }
         out[f.name] = v == 'true';
       } else {
         out[f.name] = v;
