@@ -1254,17 +1254,25 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               ),
             ),
           ),
-          const TabBar(
-            tabs: [
-              Tab(
-                icon: Icon(Icons.upload_file_outlined),
-                text: 'Запрос',
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 22),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1050),
+                child: const TabBar(
+                  tabs: [
+                    Tab(
+                      icon: Icon(Icons.upload_file_outlined),
+                      text: 'Запрос',
+                    ),
+                    Tab(
+                      icon: Icon(Icons.download_outlined),
+                      text: 'Ответ',
+                    ),
+                  ],
+                ),
               ),
-              Tab(
-                icon: Icon(Icons.download_outlined),
-                text: 'Ответ',
-              ),
-            ],
+            ),
           ),
           Expanded(
             flex: 2,
