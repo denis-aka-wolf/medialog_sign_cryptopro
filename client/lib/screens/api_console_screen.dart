@@ -453,6 +453,14 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   }
 
   TextEditingController _field(int i, String name) => _fields['$i:$name']!;
+
+  Future<void> _copyToClipboard(String value, String label) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$label скопирован в буфер обмена.')),
+    );
+  }
   @override
   void dispose() {
     _tabs.dispose();
@@ -1078,8 +1086,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       length: 2,
       child: Column(
         children: [
-          Expanded(
+          Flexible(
             flex: 3,
+            fit: FlexFit.loose,
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
               child: Center(
@@ -1239,23 +1248,23 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const TabBar(
-                        tabs: [
-                          Tab(
-                            icon: Icon(Icons.upload_file_outlined),
-                            text: 'Запрос',
-                          ),
-                          Tab(
-                            icon: Icon(Icons.download_outlined),
-                            text: 'Ответ',
-                          ),
-                        ],
-                      ),
                     ],
                   ),
                 ),
               ),
             ),
+          ),
+          const TabBar(
+            tabs: [
+              Tab(
+                icon: Icon(Icons.upload_file_outlined),
+                text: 'Запрос',
+              ),
+              Tab(
+                icon: Icon(Icons.download_outlined),
+                text: 'Ответ',
+              ),
+            ],
           ),
           Expanded(
             flex: 2,
@@ -1279,56 +1288,100 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       preview = 'Запрос пока нельзя сформировать:\n$error';
     }
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1050),
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 180),
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF101820),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: SelectableText(
-              preview,
-              style: const TextStyle(
-                color: Color(0xFFE5EDF4),
-                fontFamily: 'Consolas',
-                fontSize: 12,
-                height: 1.45,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => _copyToClipboard(preview, 'Запрос'),
+                  icon: const Icon(Icons.copy, size: 17),
+                  label: const Text('Копировать'),
+                ),
               ),
-            ),
+              Expanded(
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF101820),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      preview,
+                      style: const TextStyle(
+                        color: Color(0xFFE5EDF4),
+                        fontFamily: 'Consolas',
+                        fontSize: 12,
+                        height: 1.45,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _responseView(int i, String? result) => SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+  Widget _responseView(int i, String? result) => Padding(
+    padding: const EdgeInsets.fromLTRB(22, 10, 22, 18),
     child: Center(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 1050),
-        child: Container(
-          width: double.infinity,
-          constraints: const BoxConstraints(minHeight: 180),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF101820),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: SelectableText(
-            result ?? '',
-            style: const TextStyle(
-              color: Color(0xFFE5EDF4),
-              fontFamily: 'Consolas',
-              fontSize: 12,
-              height: 1.45,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  onPressed: result == null || result.isEmpty
+                      ? null
+                      : () => _copyToClipboard(result, 'Ответ'),
+                  icon: const Icon(Icons.copy, size: 17),
+                  label: const Text('Копировать'),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: result == null || result.isEmpty
+                      ? null
+                      : () => setState(() => _results.remove(i)),
+                  icon: const Icon(Icons.delete_outline, size: 17),
+                  label: const Text('Очистить'),
+                ),
+              ],
             ),
-          ),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF101820),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    result ?? '',
+                    style: const TextStyle(
+                      color: Color(0xFFE5EDF4),
+                      fontFamily: 'Consolas',
+                      fontSize: 12,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     ),
