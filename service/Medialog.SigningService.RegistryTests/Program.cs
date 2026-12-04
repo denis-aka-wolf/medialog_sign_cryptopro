@@ -250,6 +250,32 @@ try
                 notBefore, notAfter));
     }
 
+    var serverEnrollmentClient = await store.CreateClientAsync(
+        "Server key enrollment recovery test", ["Client"], "registry-test");
+    var serverEnrollmentInvitation = await store.CreateEnrollmentInvitationAsync(
+        serverEnrollmentClient.ClientId, "registry-test", 15);
+    if (serverEnrollmentInvitation is not null)
+    {
+        const string retryPassword = "a-stable-random-password-used-for-retry-123456";
+        var serverEnrollmentThumbprint = new string('F', 40);
+        var completed = await store.CompleteServerEnrollmentAsync(
+            serverEnrollmentInvitation.Token, retryPassword,
+            serverEnrollmentThumbprint, "AABBCCDD",
+            $"CN=Medialog Client {serverEnrollmentClient.ClientId}",
+            "CN=Medialog Issuing CA", notBefore, notAfter,
+            [1, 2, 3], [4, 5, 6], [7, 8, 9], new byte[12], new byte[16]);
+        var recovered = await store.FindServerEnrollmentArtifactAsync(
+            serverEnrollmentInvitation.Token, retryPassword);
+        Check("server-generated enrollment stores a recoverable encrypted artifact",
+            completed && recovered is not null &&
+            recovered.ClientId == serverEnrollmentClient.ClientId &&
+            recovered.EncryptedPfx.SequenceEqual(new byte[] { 4, 5, 6 }));
+        await CheckThrows<InvalidOperationException>(
+            "server-generated enrollment recovery rejects a different PFX password",
+            async () => await store.FindServerEnrollmentArtifactAsync(
+                serverEnrollmentInvitation.Token, retryPassword + "-wrong"));
+    }
+
     var renewedOldThumbprint = new string('C', 40);
     var renewedNewThumbprint = new string('E', 40);
     var renewalSucceeded = await store.RenewCertificateAsync(
