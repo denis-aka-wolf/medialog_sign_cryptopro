@@ -289,7 +289,17 @@ Encodable DoRequest(const Map& args) {
   BOOL sent=WinHttpSendRequest(h.request,headers.empty()?WINHTTP_NO_ADDITIONAL_HEADERS:headers.c_str(),
       headers.empty()?0:static_cast<DWORD>(headers.size()),body.empty()?WINHTTP_NO_REQUEST_DATA:body.data(),
       static_cast<DWORD>(body.size()),static_cast<DWORD>(body.size()),0);
-  bool ok=sent && WinHttpReceiveResponse(h.request,nullptr);
+  DWORD transport_error = sent ? ERROR_SUCCESS : GetLastError();
+  const char* failed_stage = sent ? nullptr : "WinHttpSendRequest";
+  BOOL received = FALSE;
+  if (sent) {
+    received = WinHttpReceiveResponse(h.request, nullptr);
+    if (!received) {
+      transport_error = GetLastError();
+      failed_stage = "WinHttpReceiveResponse";
+    }
+  }
+  bool ok = sent && received;
   DWORD status=0,status_size=sizeof(status);
   if(ok)ok=WinHttpQueryHeaders(h.request,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
       WINHTTP_HEADER_NAME_BY_INDEX,&status,&status_size,WINHTTP_NO_HEADER_INDEX)!=FALSE;
@@ -303,8 +313,24 @@ Encodable DoRequest(const Map& args) {
   DWORD header_size=0;WinHttpQueryHeaders(h.request,WINHTTP_QUERY_RAW_HEADERS_CRLF,WINHTTP_HEADER_NAME_BY_INDEX,nullptr,&header_size,WINHTTP_NO_HEADER_INDEX);
   std::wstring raw_headers;
   if(header_size){raw_headers.resize(header_size/sizeof(wchar_t));if(WinHttpQueryHeaders(h.request,WINHTTP_QUERY_RAW_HEADERS_CRLF,WINHTTP_HEADER_NAME_BY_INDEX,raw_headers.data(),&header_size,WINHTTP_NO_HEADER_INDEX))raw_headers.resize(wcslen(raw_headers.c_str()));}
+  std::string transport_details;
+  if (!ok) {
+    transport_details = std::string(failed_stage ? failed_stage : "WinHTTP response processing") +
+        " failed (Win32 error " + std::to_string(transport_error) + ")";
+    if (transport_error == ERROR_WINHTTP_SECURE_FAILURE) {
+      DWORD security_flags = 0;
+      DWORD security_flags_size = sizeof(security_flags);
+      if (WinHttpQueryOption(h.request, WINHTTP_OPTION_SECURITY_FLAGS,
+                             &security_flags, &security_flags_size)) {
+        char buffer[24]{};
+        sprintf_s(buffer, "0x%08lX", security_flags);
+        transport_details += std::string("; TLS security flags=") + buffer;
+      }
+    }
+  }
   CertFreeCertificateContext(cert);CertCloseStore(store,0);
-  if(!ok)return Encodable(Map{{Encodable("error"),Encodable("WinHTTP request failed; TLS validation remains enabled")}});
+  if(!ok)return Encodable(Map{{Encodable("error"),Encodable(
+      transport_details + "; TLS validation remains enabled")}});
   Map result;
   result[Encodable("statusCode")]=Encodable(static_cast<int>(status));
   result[Encodable("headers")]=Encodable(WideToUtf8(raw_headers));
