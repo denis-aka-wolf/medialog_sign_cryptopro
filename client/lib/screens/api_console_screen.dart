@@ -1090,7 +1090,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
             flex: 3,
             fit: FlexFit.loose,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
+              padding: const EdgeInsets.fromLTRB(22, 12, 22, 8),
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1050),
@@ -1247,7 +1247,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 4),
                     ],
                   ),
                 ),
