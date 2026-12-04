@@ -62,6 +62,32 @@ CryptoPro CSP, его лицензионный установщик и лице�
 
 Команды выполняются из корня репозитория.
 
+### Рекомендуемая локальная сборка Server Setup без Git-операций
+
+Для обычной пересборки серверного EXE используйте отдельную безопасную точку входа:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-server-setup.ps1
+```
+
+Этот сценарий:
+- сначала проверяет синтаксис всех PowerShell-скриптов, участвующих в серверной сборке, включая `provision-first-admin-token.ps1`, который встраивается в Server Setup и запускается на целевом сервере;
+- проверяет наличие .NET SDK, CMake, общего CAdES SDK, CAdES Runtime MSI, проекта ServiceProvisioner и Inno Setup source;
+- запускает штатную сборку Server bundle и компиляцию `installer/Inno/Server.iss`;
+- передаёт `-SkipGitPull -DeferReleaseCommit`: не выполняет Git pull, не меняет файл `version`, не создаёт коммит и не отправляет изменения в Git;
+- проверяет наличие итогового EXE, его размер и выводит SHA-256.
+
+Итоговый файл: `artifacts/local/installers/Server/medialog_sign_cryptopro_server_<версия>.exe`.
+
+Можно задать версию (она должна совпадать с первой строкой файла `version`) и каталог результата:
+
+```powershell
+.\scripts\build-server-setup.ps1 -ProductVersion 1.0.25
+.\scripts\build-server-setup.ps1 -OutputRoot 'D:\Releases\MedialogSign'
+```
+
+Это предпочтительная команда для разработчика, который забирает изменения из репозитория и самостоятельно компилирует установщик. Она не требует отправки сборочных артефактов в Git.
+
 ### Только серверный установщик
 
 ~~~powershell
