@@ -1334,6 +1334,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     ),
   );
 
+}
 
 class _MedialogBrandMarkPainter extends CustomPainter {
   @override
