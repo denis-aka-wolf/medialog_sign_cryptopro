@@ -10,6 +10,34 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Resolve the service identity before creating or replacing the bootstrap token.
+# Virtual service accounts are not reliably resolvable through NTAccount.Translate
+# on all Windows installations. Ask the Service Control Manager for the service SID.
+$sid = $null
+if ($ServiceAccount -match '^NT SERVICE\\(?<ServiceName>.+)$') {
+    $serviceName = $Matches.ServiceName
+    $scExe = Join-Path $env:SystemRoot 'System32\sc.exe'
+    $scOutput = & $scExe showsid $serviceName 2>&1
+    $scExitCode = $LASTEXITCODE
+    $scText = $scOutput -join [Environment]::NewLine
+
+    if ($scExitCode -ne 0) {
+        throw "Unable to obtain the SID for service '$serviceName' using sc.exe showsid. Exit code: $scExitCode. Output: $scText"
+    }
+
+    $sidMatch = [regex]::Match($scText, 'S-1-5-80(?:-\d+){5}', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $sidMatch.Success) {
+        throw "sc.exe showsid did not return a valid service SID for '$serviceName'. Output: $scText"
+    }
+
+    $sid = New-Object System.Security.Principal.SecurityIdentifier($sidMatch.Value)
+}
+else {
+    $identity = New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $ServiceAccount
+    $sid = $identity.Translate([System.Security.Principal.SecurityIdentifier])
+}
+
 $fullPath = [System.IO.Path]::GetFullPath($TokenPath)
 $directory = [System.IO.Path]::GetDirectoryName($fullPath)
 [System.IO.Directory]::CreateDirectory($directory) | Out-Null
@@ -29,8 +57,6 @@ else {
     }
 }
 
-$identity = New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $ServiceAccount
-$sid = $identity.Translate([System.Security.Principal.SecurityIdentifier])
 $acl = New-Object System.Security.AccessControl.FileSecurity
 $acl.SetAccessRuleProtection($true, $false)
 $inheritance = [System.Security.AccessControl.InheritanceFlags]::None
@@ -52,6 +78,7 @@ $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
     $installerUserSid, $read, $inheritance, $propagation, $allow))
 $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
     $sid, $read, $inheritance, $propagation, $allow))
-[System.IO.File]::SetAccessControl($fullPath, $acl)
+
+Set-Acl -LiteralPath $fullPath -AclObject $acl
 
 Write-Output 'First-administrator bootstrap token is provisioned with a restricted ACL.'
