@@ -673,7 +673,16 @@ app.MapPost("/api/v1/enrollment/complete", async (
             cancellationToken);
 
         if (!persisted)
-            return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+        {
+            // Another identical request may have committed the artifact while this request
+            // was generating its key pair. Recover that exact result instead of returning a
+            // false conflict to a client retrying the same invitation.
+            var concurrentArtifact = await registryStore.FindServerEnrollmentArtifactAsync(
+                request.InvitationToken, request.PfxPassword, cancellationToken);
+            if (concurrentArtifact is null)
+                return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+            return BuildServerEnrollmentResponse(concurrentArtifact);
+        }
 
         var artifact = await registryStore.FindServerEnrollmentArtifactAsync(
             request.InvitationToken, request.PfxPassword, cancellationToken);
