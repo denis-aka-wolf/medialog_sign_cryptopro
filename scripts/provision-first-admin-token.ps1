@@ -31,7 +31,7 @@ if ($ServiceAccount -match '^NT SERVICE\\(?<ServiceName>.+)$') {
         throw "sc.exe showsid did not return a valid service SID for '$serviceName'. Output: $scText"
     }
 
-    $sid = New-Object System.Security.Principal.SecurityIdentifier($sidMatch.Value)
+    $sid = [System.Security.Principal.SecurityIdentifier]::new($sidMatch.Value)
 }
 else {
     $identity = New-Object -TypeName System.Security.Principal.NTAccount -ArgumentList $ServiceAccount
