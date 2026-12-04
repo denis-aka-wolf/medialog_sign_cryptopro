@@ -142,7 +142,13 @@ Encodable ListCertificates() {
 }
 Encodable ImportPfx(const Map& args) {
   const auto* pfx_value = Get(args, "pfx");
-  const auto password = Utf8ToWide(StringArg(args, "password"));
+  auto password = Utf8ToWide(StringArg(args, "password"));
+  struct PasswordWiper {
+    std::wstring& value;
+    ~PasswordWiper() {
+      if (!value.empty()) SecureZeroMemory(value.data(), value.size() * sizeof(wchar_t));
+    }
+  } password_wiper{password};
   if (!pfx_value || !std::holds_alternative<std::vector<uint8_t>>(*pfx_value) ||
       std::get<std::vector<uint8_t>>(*pfx_value).empty() || password.empty()) {
     return Encodable(Map{{Encodable("error"), Encodable("A non-empty PFX byte array and password are required")}});
