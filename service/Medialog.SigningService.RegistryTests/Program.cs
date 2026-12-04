@@ -89,6 +89,29 @@ try
         Check("issued client certificate contains no private key",
             !issuedClientCertificate.HasPrivateKey && issuedPublicKey?.KeySize == 3072);
 
+        var serverKeyClientId = Guid.NewGuid().ToString("N");
+        using (var serverIssued = issuer.IssueClientCertificateWithPrivateKey(serverKeyClientId))
+        {
+            Check("server-generated client certificate includes its private key",
+                serverIssued.HasPrivateKey &&
+                serverIssued.Subject == $"CN=Medialog Client {serverKeyClientId}");
+
+            const string pfxPassword = "test-password-with-more-than-32-characters";
+            var pfx = serverIssued.Export(X509ContentType.Pkcs12, pfxPassword);
+            using var restored = X509CertificateLoader.LoadPkcs12(
+                pfx, pfxPassword, X509KeyStorageFlags.EphemeralKeySet);
+            using var restoredPrivateKey = restored.GetRSAPrivateKey();
+            using var restoredPublicKey = restored.GetRSAPublicKey();
+            var challenge = RandomNumberGenerator.GetBytes(64);
+            var signature = restoredPrivateKey!.SignData(
+                challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+            Check("server-generated PFX round-trips with a matching private key",
+                restored.HasPrivateKey &&
+                restoredPrivateKey.KeySize == 3072 &&
+                restoredPublicKey!.VerifyData(
+                    challenge, signature, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+        }
+
         using var weakKey = RSA.Create(2048);
         var weakRequest = new CertificateRequest(
             "CN=Weak", weakKey, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
