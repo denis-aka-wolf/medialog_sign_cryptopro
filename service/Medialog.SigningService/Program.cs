@@ -518,7 +518,7 @@ app.MapPost("/api/v1/enrollment/complete", async (
     // A CSR means the client owns the key pair. The server only issues a public certificate.
     if (!string.IsNullOrWhiteSpace(request.CsrPem))
     {
-        if (!string.IsNullOrWhiteSpace(request.PfxPassword))
+        if (!string.IsNullOrWhiteSpace(pfxPassword))
             return Results.BadRequest(new { error = "PfxPassword must not be sent when csrPem is supplied." });
 
         var clientId = await registryStore.FindEnrollmentClientIdAsync(
@@ -583,17 +583,15 @@ app.MapPost("/api/v1/enrollment/complete", async (
     }
 
     // No CSR means the service creates the key pair and returns a password-protected PFX.
-    // The 256-bit invitation token is also used as the PFX password, binding retries to the original enrollment.
-    if (string.IsNullOrWhiteSpace(request.PfxPassword) ||
-        request.PfxPassword.Length is < 32 or > 256 ||
-        !string.Equals(request.PfxPassword, request.InvitationToken, StringComparison.Ordinal))
-        return Results.BadRequest(new { error = "When csrPem is omitted, pfxPassword must equal the 256-bit invitationToken." });
+    // The invitation token itself is the PFX password. Do not require the client to send
+    // the same secret twice: the token is already a 256-bit random bearer credential.
+    var pfxPassword = request.InvitationToken;
 
     ServerEnrollmentArtifact? savedArtifact;
     try
     {
         savedArtifact = await registryStore.FindServerEnrollmentArtifactAsync(
-            request.InvitationToken, request.PfxPassword, cancellationToken);
+            request.InvitationToken, pfxPassword, cancellationToken);
     }
     catch (InvalidOperationException)
     {
@@ -626,7 +624,7 @@ app.MapPost("/api/v1/enrollment/complete", async (
     {
         serverIssuedCertificate = clientCertificateIssuer.IssueClientCertificateWithPrivateKey(serverClientId);
         using (serverIssuedCertificate)
-            pfx = serverIssuedCertificate.Export(X509ContentType.Pkcs12, request.PfxPassword);
+            pfx = serverIssuedCertificate.Export(X509ContentType.Pkcs12, pfxPassword);
     }
     catch (ArgumentException)
     {
@@ -656,10 +654,10 @@ app.MapPost("/api/v1/enrollment/complete", async (
         var encryptedKey = issuerPublicKey.Encrypt(dataKey, RSAEncryptionPadding.OaepSHA256);
 
         using var issuedForMetadata = X509CertificateLoader.LoadPkcs12(
-            pfx, request.PfxPassword, X509KeyStorageFlags.EphemeralKeySet);
+            pfx, pfxPassword, X509KeyStorageFlags.EphemeralKeySet);
         var persisted = await registryStore.CompleteServerEnrollmentAsync(
             request.InvitationToken,
-            request.PfxPassword,
+            pfxPassword,
             issuedForMetadata.Thumbprint ?? string.Empty,
             issuedForMetadata.SerialNumber,
             issuedForMetadata.Subject,
@@ -679,14 +677,14 @@ app.MapPost("/api/v1/enrollment/complete", async (
             // was generating its key pair. Recover that exact result instead of returning a
             // false conflict to a client retrying the same invitation.
             var concurrentArtifact = await registryStore.FindServerEnrollmentArtifactAsync(
-                request.InvitationToken, request.PfxPassword, cancellationToken);
+                request.InvitationToken, pfxPassword, cancellationToken);
             if (concurrentArtifact is null)
                 return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
             return BuildServerEnrollmentResponse(concurrentArtifact);
         }
 
         var artifact = await registryStore.FindServerEnrollmentArtifactAsync(
-            request.InvitationToken, request.PfxPassword, cancellationToken);
+            request.InvitationToken, pfxPassword, cancellationToken);
         if (artifact is null)
             return Results.Problem(
                 title: "Enrollment was registered but its recovery artifact is unavailable.",
