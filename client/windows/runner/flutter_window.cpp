@@ -74,7 +74,7 @@ bool HasPrivateKey(PCCERT_CONTEXT cert) {
   }
   return true;
 }
-bool HasNonExportableCngPrivateKey(PCCERT_CONTEXT cert) {
+bool HasRsa3072NonExportableCngPrivateKey(PCCERT_CONTEXT cert) {
   HCRYPTPROV_OR_NCRYPT_KEY_HANDLE key = 0;
   DWORD spec = 0;
   BOOL caller_free = FALSE;
@@ -84,24 +84,42 @@ bool HasNonExportableCngPrivateKey(PCCERT_CONTEXT cert) {
     return false;
   }
 
-  bool non_exportable = false;
+  bool valid = false;
   if (spec == CERT_NCRYPT_KEY_SPEC) {
     DWORD policy = 0;
     DWORD result_size = 0;
-    const SECURITY_STATUS status = NCryptGetProperty(
+    const SECURITY_STATUS policy_status = NCryptGetProperty(
         static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_EXPORT_POLICY_PROPERTY,
         reinterpret_cast<PBYTE>(&policy), sizeof(policy), &result_size, 0);
-    if (status == ERROR_SUCCESS && result_size == sizeof(policy)) {
-      non_exportable =
-          (policy & (NCRYPT_ALLOW_EXPORT_FLAG | NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG)) == 0;
-    }
+
+    WCHAR algorithm[64]{};
+    DWORD algorithm_size = 0;
+    const SECURITY_STATUS algorithm_status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_ALGORITHM_PROPERTY,
+        reinterpret_cast<PBYTE>(algorithm), sizeof(algorithm), &algorithm_size, 0);
+
+    DWORD key_length = 0;
+    DWORD key_length_size = 0;
+    const SECURITY_STATUS length_status = NCryptGetProperty(
+        static_cast<NCRYPT_KEY_HANDLE>(key), NCRYPT_LENGTH_PROPERTY,
+        reinterpret_cast<PBYTE>(&key_length), sizeof(key_length), &key_length_size, 0);
+
+    const bool non_exportable =
+        policy_status == ERROR_SUCCESS && result_size == sizeof(policy) &&
+        (policy & (NCRYPT_ALLOW_EXPORT_FLAG | NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG)) == 0;
+    const bool rsa_3072 =
+        algorithm_status == ERROR_SUCCESS && algorithm_size >= sizeof(WCHAR) &&
+        _wcsicmp(algorithm, L"RSA") == 0 &&
+        length_status == ERROR_SUCCESS && key_length_size == sizeof(key_length) &&
+        key_length == 3072;
+    valid = non_exportable && rsa_3072;
   }
 
   if (caller_free) {
     if (spec == CERT_NCRYPT_KEY_SPEC) NCryptFreeObject(key);
     else CryptReleaseContext(static_cast<HCRYPTPROV>(key), 0);
   }
-  return non_exportable;
+  return valid;
 }
 bool HasClientAuthEku(PCCERT_CONTEXT cert) {
   PCERT_ENHKEY_USAGE usage = nullptr; DWORD size = 0;
@@ -180,7 +198,7 @@ Encodable ImportPfx(const Map& args) {
   PCCERT_CONTEXT cert = nullptr;
   bool failed = false;
   while ((cert = CertEnumCertificatesInStore(imported, cert)) != nullptr) {
-    if (!HasNonExportableCngPrivateKey(cert) || !HasClientAuthEku(cert) ||
+    if (!HasRsa3072NonExportableCngPrivateKey(cert) || !HasClientAuthEku(cert) ||
         CertVerifyTimeValidity(nullptr, cert->pCertInfo) != 0) {
       failed = true;
       break;
@@ -197,7 +215,7 @@ Encodable ImportPfx(const Map& args) {
   CertCloseStore(destination, 0);
   CertCloseStore(imported, 0);
   if (failed || imported_count != 1 || imported_thumbprint.empty()) {
-    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid client-auth certificate with a non-exportable CNG private key")}});
+    return Encodable(Map{{Encodable("error"), Encodable("PFX must contain exactly one valid client-auth certificate with a non-exportable RSA-3072 CNG private key")}});
   }
 
   return Encodable(Map{
