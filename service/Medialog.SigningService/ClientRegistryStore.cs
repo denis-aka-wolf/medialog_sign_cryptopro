@@ -516,16 +516,33 @@ public sealed class ClientRegistryStore
             System.Text.Encoding.UTF8.GetBytes(pfxPassword)));
 
         await using var connection = await OpenConnectionAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        await using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = """
+                DELETE FROM EnrollmentArtifacts
+                WHERE CreatedUtc <= $recoveryCutoff;
+                """;
+            cleanup.Parameters.AddWithValue("$recoveryCutoff", FormatTimestamp(now.AddDays(-30)));
+            await cleanup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT ClientId, PasswordHash, CertificateDer, EncryptedPfx, EncryptedKey,
-                   Nonce, Tag, Thumbprint, SerialNumber, Subject, Issuer,
-                   NotBeforeUtc, NotAfterUtc
-            FROM EnrollmentArtifacts
-            WHERE TokenHash = $hash
+            SELECT a.ClientId, a.PasswordHash, a.CertificateDer, a.EncryptedPfx, a.EncryptedKey,
+                   a.Nonce, a.Tag, a.Thumbprint, a.SerialNumber, a.Subject, a.Issuer,
+                   a.NotBeforeUtc, a.NotAfterUtc
+            FROM EnrollmentArtifacts a
+            INNER JOIN Clients c ON c.ClientId = a.ClientId
+            INNER JOIN ClientCertificates cc ON cc.Thumbprint = a.Thumbprint
+            WHERE a.TokenHash = $hash
+              AND c.Status = 'Active'
+              AND cc.Status = 'Active'
+              AND cc.NotAfterUtc > $now
             LIMIT 1;
             """;
         command.Parameters.AddWithValue("$hash", tokenHash);
+        command.Parameters.AddWithValue("$now", FormatTimestamp(now));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         if (!await reader.ReadAsync(cancellationToken))
             return null;
