@@ -585,8 +585,9 @@ app.MapPost("/api/v1/enrollment/complete", async (
     // No CSR means the service creates the key pair and returns a password-protected PFX.
     // The 256-bit invitation token is also used as the PFX password, binding retries to the original enrollment.
     if (string.IsNullOrWhiteSpace(request.PfxPassword) ||
-        request.PfxPassword.Length is < 32 or > 256)
-        return Results.BadRequest(new { error = "A random PfxPassword of 32..256 characters is required when csrPem is omitted." });
+        request.PfxPassword.Length is < 32 or > 256 ||
+        !string.Equals(request.PfxPassword, request.InvitationToken, StringComparison.Ordinal))
+        return Results.BadRequest(new { error = "When csrPem is omitted, pfxPassword must equal the 256-bit invitationToken." });
 
     ServerEnrollmentArtifact? savedArtifact;
     try
