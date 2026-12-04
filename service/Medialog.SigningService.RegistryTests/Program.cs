@@ -272,8 +272,11 @@ try
             recovered.EncryptedPfx.SequenceEqual(new byte[] { 4, 5, 6 }));
         await CheckThrows<InvalidOperationException>(
             "server-generated enrollment recovery rejects a different PFX password",
-            async () => await store.FindServerEnrollmentArtifactAsync(
-                serverEnrollmentInvitation.Token, retryPassword + "-wrong"));
+            async () =>
+            {
+                _ = await store.FindServerEnrollmentArtifactAsync(
+                    serverEnrollmentInvitation.Token, retryPassword + "-wrong");
+            });
     }
 
     var renewedOldThumbprint = new string('C', 40);
