@@ -1027,148 +1027,282 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     ),
   );
 
+  String _requestPreview(int i) {
+    final op = _ops[i];
+    final uri = _uri(_path(i));
+    final lines = <String>[
+      '\${op.method} \$uri HTTP/1.1',
+      'Host: \${uri.authority}',
+      'Accept: */*',
+    ];
+
+    if (op.multipart) {
+      lines.add('Content-Type: multipart/form-data; boundary=<generated>');
+      lines.add('');
+      lines.add('Multipart form-data:');
+      for (final field in op.fields) {
+        final value = _field(i, field.name).text.trim();
+        if (value.isEmpty && field.name == 'tspUrl') continue;
+        if (field.file) {
+          final filename = value.split(RegExp(r'[\\/]')).last;
+          lines.add(
+            '-- \${field.name}: [binary file "\$filename", contents omitted]',
+          );
+        } else {
+          lines.add('-- \${field.name}: \$value');
+        }
+      }
+      return lines.join('\n');
+    }
+
+    if (op.method != 'GET') {
+      lines.add('Content-Type: application/json; charset=utf-8');
+      final body = _body(i, op);
+      if (op.title == 'Enrollment complete' &&
+          _field(i, 'csrPem').text.trim().isEmpty) {
+        body['pfxPassword'] = _field(i, 'invitationToken').text.trim();
+      }
+      lines.add('');
+      lines.add(const JsonEncoder.withIndent('  ').convert(body));
+    }
+
+    return lines.join('\n');
+  }
+
   Widget _operationView(int i) {
     final op = _ops[i];
     final result = _results[i];
     final running = _busy.contains(i);
+
     return DefaultTabController(
       length: 2,
       child: Column(
         children: [
           Expanded(
-            child: TabBarView(
-              children: [
-                SingleChildScrollView(
-                  padding: const EdgeInsets.all(22),
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1050),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+            flex: 3,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(22, 22, 22, 12),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1050),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                decoration: BoxDecoration(
-                                  color: op.mtls ? Colors.orange.shade50 : Colors.green.shade50,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  op.method,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w800,
-                                    color: op.mtls ? Colors.deepOrange.shade800 : Colors.green.shade800,
-                                  ),
-                                ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: op.mtls
+                                  ? Colors.orange.shade50
+                                  : Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              op.method,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: op.mtls
+                                    ? Colors.deepOrange.shade800
+                                    : Colors.green.shade800,
                               ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: SelectableText(
-                                  op.path,
-                                  style: const TextStyle(fontFamily: 'Consolas', fontWeight: FontWeight.w600),
-                                ),
-                              ),
-                              if (op.mtls)
-                                const Chip(avatar: Icon(Icons.lock, size: 15), label: Text('mTLS')),
-                            ],
+                            ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'НАЗНАЧЕНИЕ ENDPOINT',
-                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(op.description, style: const TextStyle(height: 1.45)),
-                                  if (op.note.isNotEmpty) ...[
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      op.note,
-                                      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
-                                    ),
-                                  ],
-                                ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: SelectableText(
+                              op.path,
+                              style: const TextStyle(
+                                fontFamily: 'Consolas',
+                                fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
                           if (op.mtls)
-                            Container(
-                              margin: const EdgeInsets.only(top: 12),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.amber.shade50,
-                                border: Border.all(color: Colors.amber.shade200),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: const Text(
-                                'Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.',
-                              ),
+                            const Chip(
+                              avatar: Icon(Icons.lock, size: 15),
+                              label: Text('mTLS'),
                             ),
-                          if (op.fields.isNotEmpty) ...[
-                            const SizedBox(height: 22),
-                            const Text(
-                              'ПАРАМЕТРЫ ЗАПРОСА',
-                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
-                            ),
-                            const SizedBox(height: 12),
-                            ...op.fields.map(
-                              (f) => Padding(
-                                padding: const EdgeInsets.only(bottom: 12),
-                                child: TextField(
-                                  controller: _field(i, f.name),
-                                  minLines: f.multiline ? 3 : 1,
-                                  maxLines: f.multiline ? 8 : 1,
-                                  decoration: InputDecoration(
-                                    labelText: f.label,
-                                    border: const OutlineInputBorder(),
-                                    suffixIcon: f.file ? const Icon(Icons.insert_drive_file_outlined) : null,
-                                  ),
+                        ],
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'НАЗНАЧЕНИЕ ENDPOINT',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1,
                                 ),
                               ),
-                            ),
-                          ],
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: FilledButton.icon(
-                              onPressed: running ? null : () => _run(i),
-                              icon: running
-                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                                  : const Icon(Icons.play_arrow),
-                              label: Text(
-                                running ? 'Выполняется…' : op.mtls ? 'Отправить mTLS-запрос' : 'Отправить запрос',
+                              const SizedBox(height: 6),
+                              Text(
+                                op.description,
+                                style: const TextStyle(height: 1.45),
+                              ),
+                              if (op.note.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  op.note,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (op.mtls)
+                        Container(
+                          margin: const EdgeInsets.only(top: 12),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.shade50,
+                            border: Border.all(color: Colors.amber.shade200),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            'Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.',
+                          ),
+                        ),
+                      if (op.fields.isNotEmpty) ...[
+                        const SizedBox(height: 22),
+                        const Text(
+                          'ПАРАМЕТРЫ ЗАПРОСА',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ...op.fields.map(
+                          (field) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: TextField(
+                              controller: _field(i, field.name),
+                              minLines: field.multiline ? 3 : 1,
+                              maxLines: field.multiline ? 8 : 1,
+                              onChanged: (_) => setState(() {}),
+                              decoration: InputDecoration(
+                                labelText: field.label,
+                                border: const OutlineInputBorder(),
+                                suffixIcon: field.file
+                                    ? const Icon(
+                                        Icons.insert_drive_file_outlined,
+                                      )
+                                    : null,
                               ),
                             ),
                           ),
+                        ),
+                      ],
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.icon(
+                          onPressed: running ? null : () => _run(i),
+                          icon: running
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.play_arrow),
+                          label: Text(
+                            running
+                                ? 'Выполняется…'
+                                : op.mtls
+                                    ? 'Отправить mTLS-запрос'
+                                    : 'Отправить запрос',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      const TabBar(
+                        tabs: [
+                          Tab(
+                            icon: Icon(Icons.upload_file_outlined),
+                            text: 'Запрос',
+                          ),
+                          Tab(
+                            icon: Icon(Icons.download_outlined),
+                            text: 'Ответ',
+                          ),
                         ],
                       ),
-                    ),
+                    ],
                   ),
                 ),
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 2,
+            child: TabBarView(
+              children: [
+                _requestView(i),
                 _responseView(i, result),
               ],
             ),
           ),
-          Material(
-            color: Theme.of(context).colorScheme.surface,
-            child: const TabBar(
-              tabs: [
-                Tab(icon: Icon(Icons.upload_file_outlined), text: 'Запрос'),
-                Tab(icon: Icon(Icons.download_outlined), text: 'Ответ'),
-              ],
+        ],
+      ),
+    );
+  }
+
+  Widget _requestView(int i) {
+    String preview;
+    try {
+      preview = _requestPreview(i);
+    } catch (error) {
+      preview = 'Запрос пока нельзя сформировать:\n\$error';
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(22, 12, 22, 22),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1050),
+          child: Container(
+            width: double.infinity,
+            constraints: const BoxConstraints(minHeight: 180),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: const Color(0xFF101820),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: SelectableText(
+              preview,
+              style: const TextStyle(
+                color: Color(0xFFE5EDF4),
+                fontFamily: 'Consolas',
+                fontSize: 12,
+                height: 1.45,
+              ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
