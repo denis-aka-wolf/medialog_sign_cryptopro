@@ -1031,213 +1031,191 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     final op = _ops[i];
     final result = _results[i];
     final running = _busy.contains(i);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(22),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1050),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: op.mtls
-                          ? Colors.orange.shade50
-                          : Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      op.method,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: op.mtls
-                            ? Colors.deepOrange.shade800
-                            : Colors.green.shade800,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: SelectableText(
-                      op.path,
-                      style: const TextStyle(
-                        fontFamily: 'Consolas',
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (op.mtls)
-                    const Chip(
-                      avatar: Icon(Icons.lock, size: 15),
-                      label: Text('mTLS'),
-                    ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'НАЗНАЧЕНИЕ ENDPOINT',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        op.description,
-                        style: const TextStyle(height: 1.45),
-                      ),
-                      if (op.note.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          op.note,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              if (op.mtls)
-                Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    border: Border.all(color: Colors.amber.shade200),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.',
-                  ),
-                ),
-              if (op.fields.isNotEmpty) ...[
-                const SizedBox(height: 22),
-                const Text(
-                  'ПАРАМЕТРЫ ЗАПРОСА',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ...op.fields.map(
-                  (f) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: TextField(
-                      controller: _field(i, f.name),
-                      minLines: f.multiline ? 3 : 1,
-                      maxLines: f.multiline ? 8 : 1,
-                      decoration: InputDecoration(
-                        labelText: f.label,
-                        border: const OutlineInputBorder(),
-                        suffixIcon: f.file
-                            ? const Icon(Icons.insert_drive_file_outlined)
-                            : null,
-                      ),
-                    ),
-                  ),
-                ),
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: const TabBar(
+              tabs: [
+                Tab(icon: Icon(Icons.upload_file_outlined), text: 'Запрос'),
+                Tab(icon: Icon(Icons.download_outlined), text: 'Ответ'),
               ],
-              Align(
-                alignment: Alignment.centerLeft,
-                child: FilledButton.icon(
-                  onPressed: running ? null : () => _run(i),
-                  icon: running
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.play_arrow),
-                  label: Text(
-                    running
-                        ? 'Выполняется…'
-                        : op.mtls
-                        ? 'Отправить mTLS-запрос'
-                        : 'Отправить запрос',
-                  ),
-                ),
-              ),
-              const SizedBox(height: 24),
-              const Divider(),
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'ОТВЕТ СЕРВЕРА',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1,
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              children: [
+                SingleChildScrollView(
+                  padding: const EdgeInsets.all(22),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1050),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: op.mtls ? Colors.orange.shade50 : Colors.green.shade50,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  op.method,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    color: op.mtls ? Colors.deepOrange.shade800 : Colors.green.shade800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: SelectableText(
+                                  op.path,
+                                  style: const TextStyle(fontFamily: 'Consolas', fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              if (op.mtls)
+                                const Chip(avatar: Icon(Icons.lock, size: 15), label: Text('mTLS')),
+                            ],
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'НАЗНАЧЕНИЕ ENDPOINT',
+                                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(op.description, style: const TextStyle(height: 1.45)),
+                                  if (op.note.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      op.note,
+                                      style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (op.mtls)
+                            Container(
+                              margin: const EdgeInsets.only(top: 12),
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.amber.shade50,
+                                border: Border.all(color: Colors.amber.shade200),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'Для mTLS используется выбранный сертификат из Windows CurrentUser\\\\MY. Закрытый ключ остаётся в Windows CNG и не экспортируется. Если сертификата ещё нет, выполните доверенную процедуру AdminBootstrap.',
+                              ),
+                            ),
+                          if (op.fields.isNotEmpty) ...[
+                            const SizedBox(height: 22),
+                            const Text(
+                              'ПАРАМЕТРЫ ЗАПРОСА',
+                              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
+                            ),
+                            const SizedBox(height: 12),
+                            ...op.fields.map(
+                              (f) => Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: TextField(
+                                  controller: _field(i, f.name),
+                                  minLines: f.multiline ? 3 : 1,
+                                  maxLines: f.multiline ? 8 : 1,
+                                  decoration: InputDecoration(
+                                    labelText: f.label,
+                                    border: const OutlineInputBorder(),
+                                    suffixIcon: f.file ? const Icon(Icons.insert_drive_file_outlined) : null,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: FilledButton.icon(
+                              onPressed: running ? null : () => _run(i),
+                              icon: running
+                                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.play_arrow),
+                              label: Text(
+                                running ? 'Выполняется…' : op.mtls ? 'Отправить mTLS-запрос' : 'Отправить запрос',
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Копировать ответ',
-                    onPressed: result == null
-                        ? null
-                        : () => Clipboard.setData(ClipboardData(text: result)),
-                    icon: const Icon(Icons.copy, size: 18),
-                  ),
-                  IconButton(
-                    tooltip: 'Очистить ответ',
-                    onPressed: result == null
-                        ? null
-                        : () => setState(() => _results.remove(i)),
-                    icon: const Icon(Icons.delete_outline, size: 18),
-                  ),
-                ],
-              ),
-              Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(minHeight: 150),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF101820),
-                  borderRadius: BorderRadius.circular(8),
                 ),
-                child: SelectableText(
-                  result ?? 'Запрос ещё не выполнялся.',
-                  style: const TextStyle(
-                    color: Color(0xFFE5EDF4),
-                    fontFamily: 'Consolas',
-                    fontSize: 12,
-                    height: 1.45,
-                  ),
-                ),
-              ),
-            ],
+                _responseView(i, result),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
+
+  Widget _responseView(int i, String? result) => SingleChildScrollView(
+    padding: const EdgeInsets.all(22),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1050),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'ОТВЕТ СЕРВЕРА',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Копировать ответ',
+                  onPressed: result == null ? null : () => Clipboard.setData(ClipboardData(text: result)),
+                  icon: const Icon(Icons.copy, size: 18),
+                ),
+                IconButton(
+                  tooltip: 'Очистить ответ',
+                  onPressed: result == null ? null : () => setState(() => _results.remove(i)),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                ),
+              ],
+            ),
+            Container(
+              width: double.infinity,
+              constraints: const BoxConstraints(minHeight: 220),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: const Color(0xFF101820), borderRadius: BorderRadius.circular(8)),
+              child: SelectableText(
+                result ?? 'Ответ ещё не получен. Перейдите на вкладку «Запрос» и выполните endpoint.',
+                style: const TextStyle(color: Color(0xFFE5EDF4), fontFamily: 'Consolas', fontSize: 12, height: 1.45),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 
