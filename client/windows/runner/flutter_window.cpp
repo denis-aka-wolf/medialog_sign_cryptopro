@@ -322,9 +322,7 @@ Encodable DoRequest(const Map& args) {
       DWORD security_flags_size = sizeof(security_flags);
       if (WinHttpQueryOption(h.request, WINHTTP_OPTION_SECURITY_FLAGS,
                              &security_flags, &security_flags_size)) {
-        char buffer[24]{};
-        sprintf_s(buffer, "0x%08lX", security_flags);
-        transport_details += std::string("; TLS security flags=") + buffer;
+        transport_details += "; TLS security flags=" + std::to_string(security_flags);
       }
     }
   }
