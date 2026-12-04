@@ -64,10 +64,16 @@ $propagation = [System.Security.AccessControl.PropagationFlags]::None
 $allow = [System.Security.AccessControl.AccessControlType]::Allow
 $full = [System.Security.AccessControl.FileSystemRights]::FullControl
 $read = [System.Security.AccessControl.FileSystemRights]::Read
+
+# Use well-known SIDs instead of localized account names. This avoids
+# NTAccount-to-SID translation failures on localized Windows installations.
+$systemSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$administratorsSid = [System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544')
 $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    'NT AUTHORITY\SYSTEM', $full, $inheritance, $propagation, $allow))
+    $systemSid, $full, $inheritance, $propagation, $allow))
 $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new(
-    'BUILTIN\Administrators', $full, $inheritance, $propagation, $allow))
+    $administratorsSid, $full, $inheritance, $propagation, $allow))
+
 # Allow the interactive account that ran the elevated installer to read the token
 # from the local client. Do not grant read access to all local users.
 $installerUserSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
