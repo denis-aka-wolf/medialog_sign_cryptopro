@@ -603,7 +603,7 @@ app.MapPost("/api/v1/enrollment/complete", async (
     {
         try
         {
-            return Results.Ok(BuildServerEnrollmentResponse(savedArtifact, request.PfxPassword));
+            return BuildServerEnrollmentResponse(savedArtifact, request.PfxPassword);
         }
         catch (CryptographicException exception)
         {
