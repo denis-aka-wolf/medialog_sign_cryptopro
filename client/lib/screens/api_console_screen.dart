@@ -1031,8 +1031,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     final op = _ops[i];
     final uri = _uri(_path(i));
     final lines = <String>[
-      '\${op.method} \$uri HTTP/1.1',
-      'Host: \${uri.authority}',
+      '${op.method} $uri HTTP/1.1',
+      'Host: ${uri.authority}',
       'Accept: */*',
     ];
 
@@ -1046,10 +1046,10 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         if (field.file) {
           final filename = value.split(RegExp(r'[\\/]')).last;
           lines.add(
-            '-- \${field.name}: [binary file "\$filename", contents omitted]',
+            '-- ${field.name}: [binary file "$filename", contents omitted]',
           );
         } else {
-          lines.add('-- \${field.name}: \$value');
+          lines.add('-- ${field.name}: $value');
         }
       }
       return lines.join('\n');
@@ -1276,7 +1276,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     try {
       preview = _requestPreview(i);
     } catch (error) {
-      preview = 'Запрос пока нельзя сформировать:\n\$error';
+      preview = 'Запрос пока нельзя сформировать:\n$error';
     }
 
     return SingleChildScrollView(
