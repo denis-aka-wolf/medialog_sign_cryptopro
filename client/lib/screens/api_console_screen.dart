@@ -710,10 +710,16 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
             );
           }
 
-          final importedThumbprint = await NativeMtlsClient.importPfx(
-            pfx: Uint8List.fromList(base64Decode(pfxBase64)),
-            password: token,
-          );
+          final pfxBytes = Uint8List.fromList(base64Decode(pfxBase64));
+          late final String importedThumbprint;
+          try {
+            importedThumbprint = await NativeMtlsClient.importPfx(
+              pfx: pfxBytes,
+              password: token,
+            );
+          } finally {
+            pfxBytes.fillRange(0, pfxBytes.length, 0);
+          }
           if (importedThumbprint.replaceAll(' ', '').toUpperCase() !=
               expectedThumbprint) {
             throw StateError(
