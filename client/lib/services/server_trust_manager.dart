@@ -5,16 +5,19 @@ import 'dart:typed_data';
 class ServerTrustManager {
   static Future<String> installServerTrust(
     Uri serverAddress, {
-    required Future<bool> Function(String sha256Fingerprint)
-        confirmFingerprint,
+    required Future<bool> Function(String sha256Fingerprint) confirmFingerprint,
   }) async {
     if (!Platform.isWindows) {
-      throw UnsupportedError('Установка доверия через Windows certificate store поддерживается только в Windows.');
+      throw UnsupportedError(
+        'Установка доверия через Windows certificate store поддерживается только в Windows.',
+      );
     }
     if (serverAddress.scheme != 'https' ||
         serverAddress.host.isEmpty ||
         serverAddress.userInfo.isNotEmpty) {
-      throw const FormatException('Укажите корректный HTTPS-адрес Signing Service.');
+      throw const FormatException(
+        'Укажите корректный HTTPS-адрес Signing Service.',
+      );
     }
 
     final basePath = serverAddress.path.replaceFirst(RegExp(r'/+$'), '');
@@ -29,9 +32,9 @@ class ServerTrustManager {
     Directory? temporaryDirectory;
 
     try {
-      final request = await bootstrapClient.getUrl(endpoint).timeout(
-        const Duration(seconds: 12),
-      );
+      final request = await bootstrapClient
+          .getUrl(endpoint)
+          .timeout(const Duration(seconds: 12));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(
         const Duration(seconds: 15),
@@ -46,7 +49,9 @@ class ServerTrustManager {
 
       final payload = jsonDecode(responseText);
       if (payload is! Map<String, dynamic>) {
-        throw const FormatException('Некорректный ответ endpoint /api/v1/pki/root.');
+        throw const FormatException(
+          'Некорректный ответ endpoint /api/v1/pki/root.',
+        );
       }
       final rootPem = payload['certificatePem'] as String?;
       final issuingPem = payload['issuingCaCertificatePem'] as String?;
@@ -54,9 +59,13 @@ class ServerTrustManager {
         payload['sha256Fingerprint'] as String? ?? '',
       );
       final rootThumbprint = _normalize(payload['thumbprint'] as String? ?? '');
-      if (rootPem == null || issuingPem == null ||
-          expectedFingerprint.length != 64 || rootThumbprint.length != 40) {
-        throw const FormatException('Сервер не предоставил полную цепочку Medialog PKI.');
+      if (rootPem == null ||
+          issuingPem == null ||
+          expectedFingerprint.length != 64 ||
+          rootThumbprint.length != 40) {
+        throw const FormatException(
+          'Сервер не предоставил полную цепочку Medialog PKI.',
+        );
       }
 
       Uint8List decodePem(String pem) {
@@ -70,16 +79,18 @@ class ServerTrustManager {
       temporaryDirectory = await Directory.systemTemp.createTemp(
         'medialog-server-trust-',
       );
-      final rootPath = '${temporaryDirectory.path}${Platform.pathSeparator}medialog-root-ca.cer';
-      final issuingPath = '${temporaryDirectory.path}${Platform.pathSeparator}medialog-issuing-ca.cer';
+      final rootPath =
+          '${temporaryDirectory.path}${Platform.pathSeparator}medialog-root-ca.cer';
+      final issuingPath =
+          '${temporaryDirectory.path}${Platform.pathSeparator}medialog-issuing-ca.cer';
       await File(rootPath).writeAsBytes(decodePem(rootPem), flush: true);
       await File(issuingPath).writeAsBytes(decodePem(issuingPem), flush: true);
 
-      final hashResult = await Process.run(
-        'certutil.exe',
-        ['-hashfile', rootPath, 'SHA256'],
-        runInShell: false,
-      );
+      final hashResult = await Process.run('certutil.exe', [
+        '-hashfile',
+        rootPath,
+        'SHA256',
+      ], runInShell: false);
       if (hashResult.exitCode != 0) {
         throw ProcessException(
           'certutil.exe',
@@ -92,20 +103,15 @@ class ServerTrustManager {
       if (actualFingerprint.isEmpty) {
         throw FormatException(
           'Не удалось вычислить SHA-256 Root CA.\n\n'
-          '${await _buildCertificateDiagnostics(
-            rootPath: rootPath,
-            issuingPath: issuingPath,
-            expectedSha256: expectedFingerprint,
-            expectedSha1: rootThumbprint,
-          )}',
+          '${await _buildCertificateDiagnostics(rootPath: rootPath, issuingPath: issuingPath, expectedSha256: expectedFingerprint, expectedSha1: rootThumbprint)}',
         );
       }
 
-      final sha1Result = await Process.run(
-        'certutil.exe',
-        ['-hashfile', rootPath, 'SHA1'],
-        runInShell: false,
-      );
+      final sha1Result = await Process.run('certutil.exe', [
+        '-hashfile',
+        rootPath,
+        'SHA1',
+      ], runInShell: false);
       final actualThumbprint = sha1Result.exitCode == 0
           ? _extractHash(sha1Result.stdout.toString())
           : '';
@@ -119,49 +125,53 @@ class ServerTrustManager {
           'SHA-256 клиента: ${actualFingerprint.isEmpty ? "не вычислен" : actualFingerprint}\n'
           'SHA-1 сервера: $rootThumbprint\n'
           'SHA-1 клиента: ${actualThumbprint.isEmpty ? "не вычислен" : actualThumbprint}\n\n'
-          '${await _buildCertificateDiagnostics(
-            rootPath: rootPath,
-            issuingPath: issuingPath,
-            expectedSha256: expectedFingerprint,
-            expectedSha1: rootThumbprint,
-          )}',
+          '${await _buildCertificateDiagnostics(rootPath: rootPath, issuingPath: issuingPath, expectedSha256: expectedFingerprint, expectedSha1: rootThumbprint)}',
         );
       }
 
-      final existingTrust = await Process.run(
-        'certutil.exe',
-        ['-user', '-store', 'Root', rootThumbprint],
-        runInShell: false,
-      );
-      final rootAlreadyTrusted = existingTrust.exitCode == 0 &&
-          existingTrust.stdout.toString().toUpperCase().contains(rootThumbprint);
-      if (!rootAlreadyTrusted && !await confirmFingerprint(expectedFingerprint)) {
+      final existingTrust = await Process.run('certutil.exe', [
+        '-user',
+        '-store',
+        'Root',
+        rootThumbprint,
+      ], runInShell: false);
+      final rootAlreadyTrusted =
+          existingTrust.exitCode == 0 &&
+          existingTrust.stdout.toString().toUpperCase().contains(
+            rootThumbprint,
+          );
+      if (!rootAlreadyTrusted &&
+          !await confirmFingerprint(expectedFingerprint)) {
         throw const FormatException(
           'Доверие не установлено: SHA-256 отпечаток не был подтверждён.',
         );
       }
 
       if (!rootAlreadyTrusted) {
-        final rootInstall = await Process.run(
-          'certutil.exe',
-          ['-user', '-addstore', '-f', 'Root', rootPath],
-          runInShell: false,
-        );
+        final rootInstall = await Process.run('certutil.exe', [
+          '-user',
+          '-addstore',
+          '-f',
+          'Root',
+          rootPath,
+        ], runInShell: false);
         if (rootInstall.exitCode != 0) {
-        throw ProcessException(
-          'certutil.exe',
-          ['-user', '-addstore', '-f', 'Root', rootPath],
-          rootInstall.stderr.toString(),
+          throw ProcessException(
+            'certutil.exe',
+            ['-user', '-addstore', '-f', 'Root', rootPath],
+            rootInstall.stderr.toString(),
             rootInstall.exitCode,
           );
         }
       }
 
-      final issuingInstall = await Process.run(
-        'certutil.exe',
-        ['-user', '-addstore', '-f', 'CA', issuingPath],
-        runInShell: false,
-      );
+      final issuingInstall = await Process.run('certutil.exe', [
+        '-user',
+        '-addstore',
+        '-f',
+        'CA',
+        issuingPath,
+      ], runInShell: false);
       if (issuingInstall.exitCode != 0) {
         throw ProcessException(
           'certutil.exe',
@@ -184,8 +194,9 @@ class ServerTrustManager {
     final lines = output
         .split(RegExp(r'\r?\n'))
         .map((line) => line.trim())
-        .where((line) =>
-            RegExp(r'^(?:[0-9a-fA-F]{2}\s*){1,32}$').hasMatch(line));
+        .where(
+          (line) => RegExp(r'^(?:[0-9a-fA-F]{2}\s*){1,32}$').hasMatch(line),
+        );
     return lines.join().replaceAll(RegExp(r'\s'), '').toUpperCase();
   }
 
@@ -196,21 +207,20 @@ class ServerTrustManager {
     required String expectedSha1,
   }) async {
     Future<String> describe(String title, String path) async {
-      final dump = await Process.run(
-        'certutil.exe',
-        ['-dump', path],
-        runInShell: false,
-      );
-      final sha1 = await Process.run(
-        'certutil.exe',
-        ['-hashfile', path, 'SHA1'],
-        runInShell: false,
-      );
-      final sha256 = await Process.run(
-        'certutil.exe',
-        ['-hashfile', path, 'SHA256'],
-        runInShell: false,
-      );
+      final dump = await Process.run('certutil.exe', [
+        '-dump',
+        path,
+      ], runInShell: false);
+      final sha1 = await Process.run('certutil.exe', [
+        '-hashfile',
+        path,
+        'SHA1',
+      ], runInShell: false);
+      final sha256 = await Process.run('certutil.exe', [
+        '-hashfile',
+        path,
+        'SHA256',
+      ], runInShell: false);
       return [
         '===== $title =====',
         'FILE: $path',
@@ -223,11 +233,12 @@ class ServerTrustManager {
       ].join('\n');
     }
 
-    final installed = await Process.run(
-      'certutil.exe',
-      ['-user', '-store', 'Root', expectedSha1],
-      runInShell: false,
-    );
+    final installed = await Process.run('certutil.exe', [
+      '-user',
+      '-store',
+      'Root',
+      expectedSha1,
+    ], runInShell: false);
 
     return [
       'EXPECTED SERVER FINGERPRINTS',

@@ -353,7 +353,9 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
     final address = Uri.tryParse(_server.text.trim());
     if (address == null || address.scheme != 'https' || address.host.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Сначала укажите корректный HTTPS-адрес сервера.')),
+        const SnackBar(
+          content: Text('Сначала укажите корректный HTTPS-адрес сервера.'),
+        ),
       );
       return;
     }
@@ -425,18 +427,14 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               child: SingleChildScrollView(
                 child: SelectableText(
                   details,
-                  style: const TextStyle(
-                    fontFamily: 'Consolas',
-                    fontSize: 11,
-                  ),
+                  style: const TextStyle(fontFamily: 'Consolas', fontSize: 11),
                 ),
               ),
             ),
             actions: [
               TextButton.icon(
-                onPressed: () => Clipboard.setData(
-                  ClipboardData(text: details),
-                ),
+                onPressed: () =>
+                    Clipboard.setData(ClipboardData(text: details)),
                 icon: const Icon(Icons.copy),
                 label: const Text('Копировать диагностику'),
               ),
@@ -461,6 +459,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       SnackBar(content: Text('$label скопирован в буфер обмена.')),
     );
   }
+
   @override
   void dispose() {
     _tabs.dispose();
@@ -708,7 +707,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       var responseText = await _response(bytes, mime);
 
       if (op.title == 'Enrollment complete' &&
-          res.statusCode >= 200 && res.statusCode < 300) {
+          res.statusCode >= 200 &&
+          res.statusCode < 300) {
         final decoded = jsonDecode(utf8.decode(bytes));
         if (decoded is Map<String, dynamic> &&
             decoded['keyMode'] == 'server-generated') {
@@ -741,9 +741,11 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
           }
 
           final installed = await NativeMtlsClient.listClientCertificates();
-          if (!installed.any((certificate) =>
-              certificate.thumbprint.replaceAll(' ', '').toUpperCase() ==
-              expectedThumbprint)) {
+          if (!installed.any(
+            (certificate) =>
+                certificate.thumbprint.replaceAll(' ', '').toUpperCase() ==
+                expectedThumbprint,
+          )) {
             throw StateError(
               'Сертификат не обнаружен в Windows CurrentUser\\\\MY после импорта.',
             );
@@ -831,7 +833,10 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
               const SizedBox(width: 12),
               const Text(
                 'Medialog Sign CryptoPro',
-                style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .1,
+                ),
               ),
               const SizedBox(width: 14),
               Container(width: 1, height: 24, color: const Color(0xFFD8E2F0)),
@@ -870,13 +875,15 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       surfaceTintColor: Colors.white,
       actions: [
         TextButton.icon(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => FirstAdminEnrollmentScreen(
-                initialServerAddress: _server.text.trim(),
-              ),
-            ),
-          ).then((_) => _loadClientCertificates()),
+          onPressed: () => Navigator.of(context)
+              .push(
+                MaterialPageRoute(
+                  builder: (_) => FirstAdminEnrollmentScreen(
+                    initialServerAddress: _server.text.trim(),
+                  ),
+                ),
+              )
+              .then((_) => _loadClientCertificates()),
           icon: const Icon(Icons.person_add_alt_1_outlined),
           label: const Text('Первый администратор'),
         ),
@@ -1242,8 +1249,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                             running
                                 ? 'Выполняется…'
                                 : op.mtls
-                                    ? 'Отправить mTLS-запрос'
-                                    : 'Отправить запрос',
+                                ? 'Отправить mTLS-запрос'
+                                : 'Отправить запрос',
                           ),
                         ),
                       ),
@@ -1261,14 +1268,8 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                 constraints: const BoxConstraints(maxWidth: 1050),
                 child: const TabBar(
                   tabs: [
-                    Tab(
-                      icon: Icon(Icons.upload_file_outlined),
-                      text: 'Запрос',
-                    ),
-                    Tab(
-                      icon: Icon(Icons.download_outlined),
-                      text: 'Ответ',
-                    ),
+                    Tab(icon: Icon(Icons.upload_file_outlined), text: 'Запрос'),
+                    Tab(icon: Icon(Icons.download_outlined), text: 'Ответ'),
                   ],
                 ),
               ),
@@ -1277,10 +1278,7 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
           Expanded(
             flex: 2,
             child: TabBarView(
-              children: [
-                _requestView(i),
-                _responseView(i, result),
-              ],
+              children: [_requestView(i), _responseView(i, result)],
             ),
           ),
         ],
@@ -1394,7 +1392,6 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
       ),
     ),
   );
-
 }
 
 class _MedialogBrandMarkPainter extends CustomPainter {
@@ -1417,10 +1414,13 @@ class _MedialogBrandMarkPainter extends CustomPainter {
         colors: [Color(0xFF12A5FF), Color(0xFF0758D8), Color(0xFF061B68)],
       ).createShader(const Rect.fromLTWH(70, 30, 380, 470));
     canvas.drawPath(shield, shieldPaint);
-    canvas.drawPath(shield, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 8
-      ..color = const Color(0xFF38BFFF));
+    canvas.drawPath(
+      shield,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8
+        ..color = const Color(0xFF38BFFF),
+    );
     final nib = Path()
       ..moveTo(256, 114)
       ..lineTo(181, 252)
@@ -1431,12 +1431,26 @@ class _MedialogBrandMarkPainter extends CustomPainter {
       ..close();
     canvas.drawPath(nib, Paint()..color = const Color(0xFFF7FCFF));
     canvas.drawLine(
-      const Offset(256, 116), const Offset(256, 385),
-      Paint()..color = const Color(0xFF0874E8)..strokeWidth = 12..strokeCap = StrokeCap.round,
+      const Offset(256, 116),
+      const Offset(256, 385),
+      Paint()
+        ..color = const Color(0xFF0874E8)
+        ..strokeWidth = 12
+        ..strokeCap = StrokeCap.round,
     );
-    canvas.drawCircle(const Offset(256, 253), 24, Paint()..color = const Color(0xFF0755C8));
-    canvas.drawCircle(const Offset(256, 253), 24, Paint()
-      ..style = PaintingStyle.stroke..strokeWidth = 5..color = const Color(0xFFEAF8FF));
+    canvas.drawCircle(
+      const Offset(256, 253),
+      24,
+      Paint()..color = const Color(0xFF0755C8),
+    );
+    canvas.drawCircle(
+      const Offset(256, 253),
+      24,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5
+        ..color = const Color(0xFFEAF8FF),
+    );
     final orbit = Path()
       ..moveTo(58, 327)
       ..cubicTo(132, 401, 296, 371, 432, 220)

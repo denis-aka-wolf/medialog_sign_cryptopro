@@ -76,9 +76,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       setState(() {
         _health = result;
         _lastChecked = DateTime.now();
-        _error = result.isHealthy
-            ? null
-            : 'Служба ответила, но health status или состояние PKI не являются нормальными.';
+        _error = result.isHealthy ? null : 'Служба ответила, но health status или состояние PKI не являются нормальными.';
       });
       _addEntry(
         '200',
@@ -99,12 +97,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     }
   }
 
-  void _addEntry(
-    String method,
-    String path,
-    String message, {
-    bool? success,
-  }) {
+  void _addEntry(String method, String path, String message, {bool? success}) {
     setState(() {
       _entries.insert(
         0,
@@ -262,8 +255,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
     final color = !hasResult
         ? Colors.blueGrey
         : healthy
-            ? Colors.green
-            : Colors.red;
+        ? Colors.green
+        : Colors.red;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -274,8 +267,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
               !hasResult
                   ? Icons.radio_button_unchecked
                   : healthy
-                      ? Icons.check_circle_outline
-                      : Icons.error_outline,
+                  ? Icons.check_circle_outline
+                  : Icons.error_outline,
               color: color,
               size: 28,
             ),
@@ -291,8 +284,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                           !hasResult
                               ? 'Ожидание проверки'
                               : healthy
-                                  ? 'Служба доступна'
-                                  : 'Не удалось подтвердить доступность',
+                              ? 'Служба доступна'
+                              : 'Не удалось подтвердить доступность',
                           style: const TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 16,
@@ -376,39 +369,39 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
   }
 
   Widget _infoRow(String label, String value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
-            Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.right,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: const TextStyle(fontSize: 13))),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          ),
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _fingerprintRow(String label, String? value) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(fontSize: 12)),
-            const SizedBox(height: 4),
-            SelectableText(
-              value ?? 'Не предоставлен',
-              style: const TextStyle(
-                fontSize: 11,
-                fontFamily: 'Consolas',
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12)),
+        const SizedBox(height: 4),
+        SelectableText(
+          value ?? 'Не предоставлен',
+          style: const TextStyle(
+            fontSize: 11,
+            fontFamily: 'Consolas',
+            fontWeight: FontWeight.w600,
+          ),
         ),
-      );
+      ],
+    ),
+  );
 
   Widget _diagnosticsCard() {
     return Card(
@@ -431,9 +424,9 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                   onPressed: _entries.isEmpty
                       ? null
                       : () => _copyToClipboard(
-                            'Журнал диагностики',
-                            _diagnosticsText(),
-                          ),
+                          'Журнал диагностики',
+                          _diagnosticsText(),
+                        ),
                   icon: const Icon(Icons.copy, size: 18),
                 ),
                 TextButton.icon(
@@ -484,8 +477,8 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                           color: entry.success == false
                               ? Colors.red.shade50
                               : entry.success == true
-                                  ? Colors.green.shade50
-                                  : Colors.blueGrey.shade50,
+                              ? Colors.green.shade50
+                              : Colors.blueGrey.shade50,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -537,35 +530,42 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
       'Состояние: ${health == null ? (_error == null ? 'Ожидание проверки' : 'Ошибка') : health.status}',
       if (health != null) 'Служба: ${health.service}',
       if (health?.version != null) 'Версия: ${health!.version}',
-      if (health != null) 'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
-      if (health != null) 'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
-      if (health != null) 'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
-      if (health != null) 'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
-      if (_lastChecked != null) 'Последняя проверка: ${_lastChecked!.toLocal()}',
+      if (health != null)
+        'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
+      if (health != null)
+        'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
+      if (health != null)
+        'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
+      if (health != null)
+        'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
+      if (_lastChecked != null)
+        'Последняя проверка: ${_lastChecked!.toLocal()}',
       if (_error != null) 'Ошибка: $_error',
     ].join('\n');
   }
 
   String _pkiStatusText(HealthResponse health) => [
-        'Адрес сервера: ${_addressController.text.trim()}',
-        'Служба: ${health.service}',
-        'Статус: ${health.status}',
-        'Версия: ${health.version ?? 'Не указана'}',
-        'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
-        'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
-        'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
-        'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
-        if (_lastChecked != null) 'Последняя проверка: ${_lastChecked!.toLocal()}',
-      ].join('\n');
+    'Адрес сервера: ${_addressController.text.trim()}',
+    'Служба: ${health.service}',
+    'Статус: ${health.status}',
+    'Версия: ${health.version ?? 'Не указана'}',
+    'PKI initialized: ${health.pkiInitialized ? 'Да' : 'Нет'}',
+    'Medialog Root CA: ${health.rootCaThumbprint ?? 'Не предоставлен'}',
+    'Medialog Issuing CA: ${health.issuingCaThumbprint ?? 'Не предоставлен'}',
+    'Server TLS: ${health.serverCertificateThumbprint ?? 'Не предоставлен'}',
+    if (_lastChecked != null) 'Последняя проверка: ${_lastChecked!.toLocal()}',
+  ].join('\n');
 
-  String _diagnosticsText() => _entries.map((entry) {
+  String _diagnosticsText() => _entries
+      .map((entry) {
         final result = entry.success == null
             ? ''
             : entry.success!
-                ? ' [OK]'
-                : ' [ERROR]';
+            ? ' [OK]'
+            : ' [ERROR]';
         return '${entry.time.toLocal()}  ${entry.method}$result  ${entry.path}\n${entry.message}';
-      }).join('\n\n');
+      })
+      .join('\n\n');
 
   Future<void> _copyToClipboard(String label, String value) async {
     await Clipboard.setData(ClipboardData(text: value));
