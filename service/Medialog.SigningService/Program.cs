@@ -1096,7 +1096,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
                 .OfType<X509BasicConstraintsExtension>()
                 .FirstOrDefault();
             var isCa = constraints?.CertificateAuthority == true;
-            var isSelfIssued = string.Equals(certificate.Subject, certificate.Issuer, StringComparison.OrdinalIgnoreCase);
+            var isSelfIssued = certificate.SubjectName.RawData.AsSpan().SequenceEqual(certificate.IssuerName.RawData);
             var storeName = isCa
                 ? (isSelfIssued ? StoreName.Root : StoreName.CertificateAuthority)
                 : StoreName.My;
@@ -1165,6 +1165,16 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
         return Results.Problem(
             title: "У учётной записи службы недостаточно прав для установки сертификатов.",
             detail: "Проверьте права service identity на хранилища LocalMachine\\Root, LocalMachine\\CA и хранилище сертификатов подписанта.",
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+    catch (CryptographicException exception) when ((exception.HResult & 0xFFFF) == 5)
+    {
+        await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_DENIED",
+            "The Signing Service identity cannot write to one or more certificate stores.",
+            actor, cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "У учётной записи службы недостаточно прав для установки сертификатов.",
+            detail: "Проверьте права service identity на целевые хранилища сертификатов Windows.",
             statusCode: StatusCodes.Status403Forbidden);
     }
     catch (CryptographicException exception)
