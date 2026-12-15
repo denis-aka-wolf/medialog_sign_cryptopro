@@ -33,14 +33,14 @@ try {
 
     $directory = Split-Path -Parent $OutputPath
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
+    # Create and ACL the temporary file before writing the protected secret.
+    [IO.File]::WriteAllBytes($tempPath, [byte[]]@())
+    & icacls.exe $tempPath /inheritance:r /grant:r "*S-1-5-18:(R)" "*S-1-5-32-544:(F)" "$($ServiceAccount):(R)" | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to restrict ACL on the temporary protected connection file."
+    }
     [IO.File]::WriteAllBytes($tempPath, $protectedBytes)
     Move-Item -LiteralPath $tempPath -Destination $OutputPath -Force
-
-    & icacls.exe $OutputPath /inheritance:r /grant:r "SYSTEM:(R)" "BUILTIN\Administrators:(F)" "$($ServiceAccount):(R)" | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Remove-Item -LiteralPath $OutputPath -Force -ErrorAction SilentlyContinue
-        throw "Failed to restrict ACL on the protected connection file. The file was removed."
-    }
 
     Write-Host "DPAPI-protected SQL connection file created:" -ForegroundColor Green
     Write-Host $OutputPath
