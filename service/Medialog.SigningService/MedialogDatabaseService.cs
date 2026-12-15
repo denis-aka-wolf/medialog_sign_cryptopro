@@ -48,23 +48,40 @@ public sealed class MedialogDatabaseService
         var schema = GetSchema();
         var authenticationMode = _options.AuthenticationMode?.Trim() ?? string.Empty;
 
-        try
+        using (var tcpTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
         {
-            using var tcpClient = new TcpClient();
-            await tcpClient.ConnectAsync(server, port, cancellationToken);
-        }
-        catch (SocketException exception)
-        {
-            return new MedialogDatabaseStatus(
-                Connected: false,
-                TcpReachable: false,
-                Server: server,
-                Port: port,
-                Database: database,
-                Schema: schema,
-                AuthenticationMode: authenticationMode,
-                SqlErrorNumber: null,
-                Diagnostic: $"TCP connection failed ({exception.SocketErrorCode}).");
+            tcpTimeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.ConnectTimeoutSeconds, 5, 60)));
+            try
+            {
+                using var tcpClient = new TcpClient();
+                await tcpClient.ConnectAsync(server, port, tcpTimeout.Token);
+            }
+            catch (SocketException exception)
+            {
+                return new MedialogDatabaseStatus(
+                    Connected: false,
+                    TcpReachable: false,
+                    Server: server,
+                    Port: port,
+                    Database: database,
+                    Schema: schema,
+                    AuthenticationMode: authenticationMode,
+                    SqlErrorNumber: null,
+                    Diagnostic: $"TCP connection failed ({exception.SocketErrorCode}).");
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return new MedialogDatabaseStatus(
+                    Connected: false,
+                    TcpReachable: false,
+                    Server: server,
+                    Port: port,
+                    Database: database,
+                    Schema: schema,
+                    AuthenticationMode: authenticationMode,
+                    SqlErrorNumber: null,
+                    Diagnostic: "TCP connection timed out.");
+            }
         }
 
         try
