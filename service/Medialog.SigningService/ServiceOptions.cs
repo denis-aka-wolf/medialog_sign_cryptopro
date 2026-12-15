@@ -44,6 +44,7 @@ public sealed class SigningServiceOptions
     {
         public bool Enabled { get; set; }
         public string ConnectionStringEnvironmentVariable { get; set; } = "MEDIALOG_SQL_CONNECTION_STRING";
+        public string ConnectionStringProtectedFilePath { get; set; } = "%ProgramData%/Medialog/SigningService/data/medialog-sql.connection";
         public string Schema { get; set; } = "dbo";
         public int ConnectTimeoutSeconds { get; set; } = 15;
         public int CommandTimeoutSeconds { get; set; } = 60;
