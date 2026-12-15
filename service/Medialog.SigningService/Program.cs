@@ -1136,7 +1136,9 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
             fileName = Path.GetFileName(file.FileName),
             fileSizeBytes = file.Length,
             certificateCount = imported.Count,
-            rootCertificates = imported.Count(x => x.ToString() is not null),
+            rootCertificates = plan.Count(x => x.StoreName == StoreName.Root),
+            intermediateCertificates = plan.Count(x => x.StoreName == StoreName.CertificateAuthority),
+            endEntityCertificates = plan.Count(x => x.StoreName == StoreName.My),
             certificates = plan.Select(x => new
             {
                 x.Certificate.Thumbprint,
