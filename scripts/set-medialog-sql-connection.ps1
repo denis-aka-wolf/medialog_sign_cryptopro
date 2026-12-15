@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
-Add-Type -AssemblyName System.Security.Cryptography.ProtectedData
+try { Add-Type -AssemblyName System.Security.Cryptography.ProtectedData -ErrorAction Stop } catch { Add-Type -AssemblyName System.Security }
 
 $secureConnectionString = Read-Host "Введите SQL Server connection string" -AsSecureString
 if ($secureConnectionString.Length -eq 0) {
