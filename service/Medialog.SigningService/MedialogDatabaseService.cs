@@ -178,15 +178,11 @@ public sealed class MedialogDatabaseService
             !Regex.IsMatch(variableName, @"^[A-Za-z_][A-Za-z0-9_]*$"))
             throw new InvalidOperationException("Medialog SQL connection environment variable name is invalid.");
 
-        var connectionString = Environment.GetEnvironmentVariable(variableName);
-        if (string.IsNullOrWhiteSpace(connectionString))
+        string? connectionString = null;
+        var protectedPath = Environment.ExpandEnvironmentVariables(
+            _options.ConnectionStringProtectedFilePath);
+        if (File.Exists(protectedPath))
         {
-            var protectedPath = Environment.ExpandEnvironmentVariables(
-                _options.ConnectionStringProtectedFilePath);
-            if (!File.Exists(protectedPath))
-                throw new InvalidOperationException(
-                    $"Medialog SQL connection is not configured. Set '{variableName}' or provision the DPAPI-protected connection file.");
-
             byte[]? clearBytes = null;
             try
             {
@@ -206,6 +202,14 @@ public sealed class MedialogDatabaseService
                     CryptographicOperations.ZeroMemory(clearBytes);
             }
         }
+
+        // Environment variable is a fallback intended primarily for Integrated Security.
+        // A provisioned DPAPI file always takes precedence for SQL Authentication.
+        if (string.IsNullOrWhiteSpace(connectionString))
+            connectionString = Environment.GetEnvironmentVariable(variableName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException(
+                $"Medialog SQL connection is not configured. Set '{variableName}' or provision the DPAPI-protected connection file.");
 
         var builder = new SqlConnectionStringBuilder(connectionString)
         {
