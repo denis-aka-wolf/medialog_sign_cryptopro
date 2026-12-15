@@ -37,11 +37,13 @@ MS SQL Медиалога
 Server=SQLHOST\\INSTANCE;Database=MEDIALOG;Integrated Security=true;Encrypt=true;TrustServerCertificate=false;
 ~~~
 
-Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы (например, NT SERVICE\\имя-службы):
+Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы. Для стандартной установки по умолчанию используется NT SERVICE\\MedialogSign:
 
 ~~~powershell
-.\\scripts\\set-medialog-sql-connection.ps1 -ServiceAccount 'NT SERVICE\\имя-службы'
+.\\scripts\\set-medialog-sql-connection.ps1
 ~~~
+
+Если служба работает под другой identity, передайте её через параметр -ServiceAccount.
 
 Скрипт запрашивает connection string как SecureString, шифрует её DPAPI machine scope и ограничивает ACL файла учётной записью службы и локальными администраторами.
 
