@@ -994,8 +994,11 @@ app.MapGet("/api/v1/admin/medialog/status", async (
     }
     catch (Exception exception)
     {
+        var diagnostic = exception is Microsoft.Data.SqlClient.SqlException sqlException
+            ? $"SQL error {sqlException.Number}: {sqlException.Message}"
+            : exception.Message;
         await dailyLog.ErrorAsync("MEDIALOG_SQL_CONNECTION_FAILED",
-            exception.GetType().Name, cancellationToken: cancellationToken);
+            diagnostic, cancellationToken: cancellationToken);
         return Results.Problem(
             title: "Medialog SQL Server connection is unavailable.",
             detail: "Check the server-side Medialog SQL configuration and service logs.",
@@ -1031,8 +1034,11 @@ app.MapGet("/api/v1/admin/medialog/snapshot", async (
     }
     catch (Exception exception)
     {
+        var diagnostic = exception is Microsoft.Data.SqlClient.SqlException sqlException
+            ? $"SQL error {sqlException.Number}: {sqlException.Message}"
+            : exception.Message;
         await dailyLog.ErrorAsync("MEDIALOG_SQL_SNAPSHOT_FAILED",
-            exception.GetType().Name, cancellationToken: cancellationToken);
+            diagnostic, cancellationToken: cancellationToken);
         return Results.Problem(
             title: "Medialog snapshot could not be read.",
             detail: "No partial snapshot was returned. Check the server-side SQL configuration, table schema and service logs.",
