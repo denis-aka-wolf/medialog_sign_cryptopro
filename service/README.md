@@ -27,6 +27,10 @@ HTTP API для attached/detached подписания и проверки фа�
 - При первом запуске PKI bootstrap создаёт Root CA, Issuing CA и TLS-сертификат в CurrentUser\My учётной записи процесса.
 - Для первоначального Admin откройте в Flutter-клиенте «Первый администратор», укажите одноразовый код со страницы завершения установки сервера и независимо сверьте SHA-256 отпечаток Root CA.
 
+## Интеграция с MS SQL Медиалога
+
+Signing Service может читать таблицы MEDECINS и CRYPTO_DATA через отдельную read-only SQL Server учётную запись. Desktop-клиент получает данные только через Admin mTLS API. Адаптер по умолчанию отключён; настройка описана в [MEDIALOG_SQL_ADAPTER.md](../docs/MEDIALOG_SQL_ADAPTER.md).
+
 ## Конфигурация
 
 Файл appsettings.json содержит настройки:
