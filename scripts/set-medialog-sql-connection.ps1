@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$OutputPath = "$env:ProgramData\Medialog\SigningService\data\medialog-sql.connection",
+    [string]$PasswordFilePath = "$env:ProgramData\Medialog\SigningService\data\medialog-sql.password",
     [string]$ServiceAccount = "NT SERVICE\MedialogSign"
 )
 
@@ -9,18 +9,18 @@ Set-StrictMode -Version Latest
 
 try { Add-Type -AssemblyName System.Security.Cryptography.ProtectedData -ErrorAction Stop } catch { Add-Type -AssemblyName System.Security }
 
-$secureConnectionString = Read-Host "Введите SQL Server connection string" -AsSecureString
-if ($secureConnectionString.Length -eq 0) {
-    throw "Connection string is empty."
+$securePassword = Read-Host "Введите пароль SQL Server (пароль не будет отображаться)" -AsSecureString
+if ($securePassword.Length -eq 0) {
+    throw "SQL password is empty."
 }
 
 $pointer = [IntPtr]::Zero
 $plainBytes = $null
 $protectedBytes = $null
-$tempPath = "$OutputPath.tmp"
+$tempPath = "$PasswordFilePath.tmp"
 
 try {
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureConnectionString)
+    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($securePassword)
     $plainText = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer)
     $plainBytes = [Text.Encoding]::UTF8.GetBytes($plainText)
 
@@ -30,20 +30,23 @@ try {
         [System.Security.Cryptography.DataProtectionScope]::LocalMachine
     )
 
-    $directory = Split-Path -Parent $OutputPath
+    $directory = Split-Path -Parent $PasswordFilePath
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
+
     # Create and ACL the temporary file before writing the protected secret.
     [IO.File]::WriteAllBytes($tempPath, [byte[]]@())
     & icacls.exe $tempPath /inheritance:r /grant:r "*S-1-5-18:(R)" "*S-1-5-32-544:(F)" "$($ServiceAccount):(R)" | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to restrict ACL on the temporary protected connection file."
+        throw "Failed to restrict ACL on the temporary protected password file."
     }
-    [IO.File]::WriteAllBytes($tempPath, $protectedBytes)
-    Move-Item -LiteralPath $tempPath -Destination $OutputPath -Force
 
-    Write-Host "DPAPI-protected SQL connection file created:" -ForegroundColor Green
-    Write-Host $OutputPath
+    [IO.File]::WriteAllBytes($tempPath, $protectedBytes)
+    Move-Item -LiteralPath $tempPath -Destination $PasswordFilePath -Force
+
+    Write-Host "DPAPI-protected SQL password file created:" -ForegroundColor Green
+    Write-Host $PasswordFilePath
     Write-Host "Allowed service identity: $ServiceAccount"
+    Write-Host "Now set AuthenticationMode=SqlServer and Username in appsettings.json."
 }
 finally {
     if ($pointer -ne [IntPtr]::Zero) {
@@ -56,5 +59,5 @@ finally {
         [Array]::Clear($protectedBytes, 0, $protectedBytes.Length)
     }
     Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue
-    $secureConnectionString.Dispose()
+    $securePassword.Dispose()
 }
