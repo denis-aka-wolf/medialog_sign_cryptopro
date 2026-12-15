@@ -15,7 +15,7 @@ public sealed record MedialogSnapshot(
 
 /// <summary>
 /// Read-only adapter for the Medialog SQL Server database.
-/// Connection secrets are read only from the configured process environment variable.
+/// Connection secrets are read from a process environment variable or a machine-DPAPI-protected file.
 /// </summary>
 public sealed class MedialogDatabaseService
 {
