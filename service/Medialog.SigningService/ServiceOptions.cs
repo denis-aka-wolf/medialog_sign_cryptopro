@@ -8,6 +8,7 @@ public sealed class SigningServiceOptions
     public FileLoggingOptions Logging { get; set; } = new();
     public RegistryOptions Registry { get; set; } = new();
     public EnrollmentOptions Enrollment { get; set; } = new();
+    public MedialogDatabaseOptions MedialogDatabase { get; set; } = new();
 
     public sealed class HttpsOptions
     {
@@ -37,6 +38,17 @@ public sealed class SigningServiceOptions
     public sealed class EnrollmentOptions
     {
         public string FirstAdminBootstrapTokenPath { get; set; } = "%ProgramData%/Medialog/SigningService/data/first-admin-bootstrap.token";
+    }
+
+    public sealed class MedialogDatabaseOptions
+    {
+        public bool Enabled { get; set; }
+        public string ConnectionStringEnvironmentVariable { get; set; } = "MEDIALOG_SQL_CONNECTION_STRING";
+        public string Schema { get; set; } = "dbo";
+        public int ConnectTimeoutSeconds { get; set; } = 15;
+        public int CommandTimeoutSeconds { get; set; } = 60;
+        public int MaxSnapshotRows { get; set; } = 50000;
+        public string ProtectionKeyDirectoryPath { get; set; } = "%ProgramData%/Medialog/SigningService/data/protection-keys";
     }
 
     public sealed class FileLoggingOptions
