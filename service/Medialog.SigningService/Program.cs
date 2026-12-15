@@ -53,13 +53,17 @@ if (!new[] { "CertificateOnly", "CertificateAndRegistry" }.Contains(
     throw new InvalidOperationException(
         "SigningService:Https:ClientTrustMode must be CertificateOnly or CertificateAndRegistry.");
 
-var protectionKeyDirectory = Environment.ExpandEnvironmentVariables(
-    serviceOptions.MedialogDatabase.ProtectionKeyDirectoryPath);
-Directory.CreateDirectory(protectionKeyDirectory);
-builder.Services.AddDataProtection()
-    .SetApplicationName("Medialog.SigningService")
-    .PersistKeysToFileSystem(new DirectoryInfo(protectionKeyDirectory))
-    .ProtectKeysWithDpapi(protectToLocalMachine: true);
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("Medialog.SigningService");
+if (serviceOptions.MedialogDatabase.Enabled)
+{
+    var protectionKeyDirectory = Environment.ExpandEnvironmentVariables(
+        serviceOptions.MedialogDatabase.ProtectionKeyDirectoryPath);
+    Directory.CreateDirectory(protectionKeyDirectory);
+    dataProtection
+        .PersistKeysToFileSystem(new DirectoryInfo(protectionKeyDirectory))
+        .ProtectKeysWithDpapi(protectToLocalMachine: true);
+}
 
 var pkiOptions = builder.Configuration
     .GetSection(PkiOptions.SectionName)
