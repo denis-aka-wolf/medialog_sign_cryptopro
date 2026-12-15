@@ -36,9 +36,7 @@ class ClientSettings {
       if (decoded is! Map<String, dynamic>) return null;
 
       final address = decoded['serverAddress'];
-      return address is String && address.trim().isNotEmpty
-          ? address
-          : null;
+      return address is String && address.trim().isNotEmpty ? address : null;
     } on FileSystemException {
       return null;
     } on FormatException {

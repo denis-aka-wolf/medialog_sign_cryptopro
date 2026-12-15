@@ -159,11 +159,12 @@
 - [ ] Защищённое хранение CA private keys, отдельная Windows identity/ACL, backup и recovery.
 - [x] Отдельный Issuing CA для повседневного выпуска сертификатов (bootstrap implementation).
 - [x] Серверная генерация собственной ключевой пары и выпуск server TLS-сертификата Medialog CA.
-- [ ] Клиентская генерация собственной ключевой пары средствами Windows CNG/CryptoAPI без CryptoPro; закрытый ключ неэкспортируемый.
+- [x] Server-generated TLS client key enrollment: сервер создаёт RSA-3072 ключ, формирует PFX, а Windows runner импортирует его в CurrentUser\\MY через CNG без CRYPT_EXPORTABLE и проверяет NCRYPT_EXPORT_POLICY_PROPERTY. Реальная Windows сборка/проверка ожидается.
+- [ ] Отдельный графический CSR wizard для клиентской генерации ключа средствами Windows CNG/CryptoAPI.
 - [ ] Прототип и проверка клиентского CNG provider, CSR/X.509, алгоритмов и совместимости с Flutter/Dart TLS-стеком. GOST не заявлять до успешного interoperability test.
 - [x] Enrollment invitations: одноразовые 256-bit токены, срок 5..60 минут, хранение только SHA-256 hash, ротация предыдущего приглашения, аудит и административное создание.
-- [x] Подключить ClientCertificateIssuer к HTTPS enrollment API: проверка invitation/clientId/CSR, атомарное потребление токена и регистрация сертификата в SQLite; endpoint ограничен 5 запросами в минуту на IP и 128 KiB body.
-- [x] Enrollment response возвращает только публичный client certificate и Root/Issuing CA certificates; отдельно предупреждает, что Root fingerprint нужно проверить через независимый доверенный канал.
+- [x] Подключить ClientCertificateIssuer к HTTPS enrollment API: CSR mode и server-generated PFX mode; атомарное потребление приглашения и регистрация сертификата в SQLite; endpoint ограничен 5 запросами в минуту на IP и 128 KiB body.
+- [x] CSR mode возвращает публичный client certificate и CA chain. Server-generated mode возвращает password-protected PFX и публичную цепочку, сохраняет encrypted recovery artifact на 30 дней и восстанавливает тот же PFX после потерянного HTTP-ответа. Root fingerprint требуется проверить через независимый доверенный канал.
 - [x] Добавлен клиентский First Admin Bootstrap: установщик выдаёт одноразовый секрет, HTTPS endpoint выпускает clientAuth certificate из CSR и атомарно регистрирует первого Admin; bootstrap закрывается при непустом реестре. Локальная сборка/проверка ожидается.
 - [ ] Шаблоны TLS server/client, message signing и message encryption.
 - [ ] Раздельные signing/encryption certificates там, где это требуют Key Usage и алгоритмы.
@@ -178,9 +179,11 @@
 - [ ] Тесты поддельного CA, чужого сертификата, отозванного сертификата, истечения срока и повторной регистрации.
 - [x] Локально прогнать расширенные тесты enrollment invitation lifecycle: 44/44 passed (2026-11-29).
 - [x] Собрать служба подписания после подключения HTTP workflow: Release build passed, 0 warnings, 0 errors (2026-11-29).
-- [ ] Выполнить HTTP end-to-end проверку Admin invitation и public CSR enrollment через реальный Kestrel listener.
+- [ ] Выполнить HTTP end-to-end проверку Admin invitation и обоих enrollment modes через реальный Kestrel listener.
+- [ ] На Windows проверить PFX import, RSA-3072 key profile, отсутствие NCRYPT_ALLOW_EXPORT_FLAG/NCRYPT_ALLOW_PLAINTEXT_EXPORT_FLAG, mTLS handshake, retry после потери HTTP-ответа, отказ recovery после отзыва и 30-дневную очистку.
+- [ ] Проверить recovery после backup/restore и при сохранении исходного Issuing CA private key.
 
-**Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Клиент генерирует собственный закрытый ключ локально, CryptoPro на клиенте не требуется, private keys никогда не передаются по сети.
+**Выход этапа:** серверная PKI Medialog выпускает и учитывает сертификаты сервера и каждого клиента. Для TLS client certificate доступны два режима custody: CSR с локальным ключом клиента и server-generated PFX с зашифрованным recovery artifact. Второй режим передаёт только TLS client key по HTTPS и не меняет модель ключей электронной подписи CryptoPro. Оба режима требуют целевых Windows испытаний.
 
 ## Этап 7. Защита соединения и сообщений
 

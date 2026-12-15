@@ -16,7 +16,7 @@ class SigningServiceException implements Exception {
 
 class SigningServiceClient {
   SigningServiceClient({HttpClient? httpClient})
-      : _httpClient = httpClient ?? HttpClient();
+    : _httpClient = httpClient ?? HttpClient();
 
   final HttpClient _httpClient;
 
@@ -52,9 +52,9 @@ class SigningServiceClient {
   Future<HealthResponse> checkHealth(String serverAddress) async {
     final uri = healthUri(serverAddress);
     try {
-      final request = await _httpClient.getUrl(uri).timeout(
-        const Duration(seconds: 10),
-      );
+      final request = await _httpClient
+          .getUrl(uri)
+          .timeout(const Duration(seconds: 10));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final response = await request.close().timeout(
         const Duration(seconds: 15),

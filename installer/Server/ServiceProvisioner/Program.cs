@@ -713,16 +713,29 @@ internal static class Program
         var advertised = pki?["AdvertisedServerName"]?.ToString();
         if (string.IsNullOrWhiteSpace(advertised))
         {
-            // Legacy configurations stored localhost first because ServerDnsNames
-            // also contains loopback SANs. That is not the primary client address.
-            var legacyFirstName = pki?["ServerDnsNames"] is JsonArray names && names.Count > 0
-                ? names[0]?.ToString()
-                : null;
-            advertised = string.IsNullOrWhiteSpace(legacyFirstName) ||
-                legacyFirstName.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-                (IPAddress.TryParse(legacyFirstName, out var legacyAddress) && IPAddress.IsLoopback(legacyAddress))
-                    ? Environment.MachineName
-                    : legacyFirstName;
+            // Older installers stored the advertised endpoint only in ServerDnsNames.
+            // Do not assume index 0 is the endpoint: the list may begin with localhost
+            // or an IP address because it also contains automatically discovered SANs.
+            var legacyNames = pki?["ServerDnsNames"] is JsonArray names
+                ? names.Select(value => value?.ToString()?.Trim().TrimEnd('.'))
+                    .Where(value => !string.IsNullOrWhiteSpace(value))
+                    .Cast<string>()
+                    .ToArray()
+                : [];
+
+            static bool IsLoopbackName(string value) =>
+                value.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                (IPAddress.TryParse(value, out var address) && IPAddress.IsLoopback(address));
+
+            advertised = legacyNames.FirstOrDefault(value =>
+                    !IsLoopbackName(value) &&
+                    !IPAddress.TryParse(value, out _) &&
+                    value.Contains('.', StringComparison.Ordinal))
+                ?? legacyNames.FirstOrDefault(value =>
+                    !IsLoopbackName(value) && !IPAddress.TryParse(value, out _))
+                ?? legacyNames.FirstOrDefault(value =>
+                    !IsLoopbackName(value) && IPAddress.TryParse(value, out _))
+                ?? Environment.MachineName;
         }
 
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outputPath))!);

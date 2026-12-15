@@ -99,6 +99,63 @@ public sealed class ClientCertificateIssuer
         }
     }
 
+    /// <summary>
+    /// Issues a client certificate and creates its RSA key pair on the service.
+    /// The returned certificate includes the private key and is intended to be exported
+    /// immediately into a password-protected PKCS#12 container for client enrollment.
+    /// </summary>
+    public X509Certificate2 IssueClientCertificateWithPrivateKey(string clientId)
+    {
+        if (!Guid.TryParseExact(clientId, "N", out _))
+            throw new ArgumentException("ClientId must be a 32-character registry identifier.", nameof(clientId));
+
+        using var clientKey = RSA.Create(3072);
+        var request = new CertificateRequest(
+            new X500DistinguishedName($"CN=Medialog Client {clientId}"),
+            clientKey,
+            HashAlgorithmName.SHA256,
+            RSASignaturePadding.Pkcs1);
+
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(
+            certificateAuthority: false, hasPathLengthConstraint: false,
+            pathLengthConstraint: 0, critical: true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(
+            X509KeyUsageFlags.DigitalSignature, critical: true));
+        request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
+            new OidCollection { new Oid(ClientAuthOid) }, critical: true));
+        request.CertificateExtensions.Add(new X509SubjectKeyIdentifierExtension(
+            request.PublicKey, critical: false));
+
+        using var issuerKey = _issuingCa.GetRSAPrivateKey()
+            ?? throw new InvalidOperationException("Medialog Issuing CA has no accessible RSA private key.");
+        var signatureGenerator = X509SignatureGenerator.CreateForRSA(
+            issuerKey, RSASignaturePadding.Pkcs1);
+
+        var notBefore = DateTimeOffset.UtcNow.AddMinutes(-5);
+        var requestedNotAfter = notBefore.AddDays(_validityDays);
+        var issuerNotAfter = new DateTimeOffset(_issuingCa.NotAfter.ToUniversalTime());
+        var notAfter = requestedNotAfter < issuerNotAfter ? requestedNotAfter : issuerNotAfter;
+        if (notAfter <= DateTimeOffset.UtcNow.AddDays(30))
+            throw new InvalidOperationException("Issuing CA expires too soon to issue a client certificate with at least 30 days of validity.");
+
+        using var publicCertificate = request.Create(
+            _issuingCa.SubjectName, signatureGenerator,
+            notBefore, notAfter, CreateSerialNumber());
+        var certificate = publicCertificate.CopyWithPrivateKey(clientKey);
+        try
+        {
+            ValidateIssuedCertificate(certificate, clientId);
+            if (!certificate.HasPrivateKey)
+                throw new InvalidOperationException("Generated client certificate does not contain its private key.");
+            return certificate;
+        }
+        catch
+        {
+            certificate.Dispose();
+            throw;
+        }
+    }
+
     private static CertificateRequest LoadSigningRequest(string csrText)
     {
         const string standardLabel = "CERTIFICATE REQUEST";

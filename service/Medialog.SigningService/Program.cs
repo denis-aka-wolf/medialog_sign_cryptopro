@@ -512,66 +512,242 @@ app.MapPost("/api/v1/enrollment/complete", async (
 {
     if (string.IsNullOrWhiteSpace(request.InvitationToken) ||
         request.InvitationToken.Length > 128 ||
-        string.IsNullOrWhiteSpace(request.CsrPem) ||
-        request.CsrPem.Length > 64 * 1024)
+        (request.CsrPem is not null && request.CsrPem.Length > 64 * 1024))
         return Results.BadRequest(new { error = "Invalid enrollment request." });
 
-    var clientId = await registryStore.FindEnrollmentClientIdAsync(
-        request.InvitationToken, cancellationToken);
-    if (clientId is null)
-        return Results.BadRequest(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+    // A CSR means the client owns the key pair. The server only issues a public certificate.
+    if (!string.IsNullOrWhiteSpace(request.CsrPem))
+    {
+        var clientId = await registryStore.FindEnrollmentClientIdAsync(
+            request.InvitationToken, cancellationToken);
+        if (clientId is null)
+            return Results.BadRequest(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
 
-    X509Certificate2 issuedCertificate;
+        X509Certificate2 issuedCertificate;
+        try
+        {
+            issuedCertificate = clientCertificateIssuer.IssueClientCertificate(clientId, request.CsrPem);
+        }
+        catch (ArgumentException)
+        {
+            return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+        }
+        catch (InvalidOperationException exception)
+        {
+            logger.LogError(exception, "Client certificate issuance is unavailable.");
+            return Results.Problem(
+                title: "Client certificate issuance is unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        using (issuedCertificate)
+        {
+            var registered = await registryStore.CompleteEnrollmentAsync(
+                request.InvitationToken,
+                issuedCertificate.Thumbprint ?? string.Empty,
+                issuedCertificate.SerialNumber,
+                issuedCertificate.Subject,
+                issuedCertificate.Issuer,
+                new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
+                new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+                cancellationToken);
+
+            if (!registered)
+                return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+            await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_ISSUED", new
+            {
+                clientId,
+                thumbprint = issuedCertificate.Thumbprint,
+                serialNumber = issuedCertificate.SerialNumber,
+                keyOrigin = "client"
+            }, cancellationToken);
+
+            return Results.Ok(new
+            {
+                clientId,
+                keyMode = "client-generated",
+                certificatePem = issuedCertificate.ExportCertificatePem(),
+                issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+                rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+                rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+                thumbprint = issuedCertificate.Thumbprint,
+                notBeforeUtc = issuedCertificate.NotBefore.ToUniversalTime(),
+                notAfterUtc = issuedCertificate.NotAfter.ToUniversalTime(),
+                trustNote = "Receiving the root certificate here does not establish trust. Verify rootCaThumbprint through an independent trusted channel before trusting this CA."
+            });
+        }
+    }
+
+    // No CSR means the service creates the key pair and returns a password-protected PFX.
+    // The invitation token itself is the PFX password. Do not require the client to send
+    // the same secret twice: the token is already a 256-bit random bearer credential.
+    var pfxPassword = request.InvitationToken;
+
+    ServerEnrollmentArtifact? savedArtifact;
     try
     {
-        issuedCertificate = clientCertificateIssuer.IssueClientCertificate(clientId, request.CsrPem);
+        savedArtifact = await registryStore.FindServerEnrollmentArtifactAsync(
+            request.InvitationToken, pfxPassword, cancellationToken);
+    }
+    catch (InvalidOperationException)
+    {
+        return Results.Conflict(new { error = "Enrollment retry credentials do not match the original request." });
+    }
+
+    if (savedArtifact is not null)
+    {
+        try
+        {
+            return BuildServerEnrollmentResponse(savedArtifact);
+        }
+        catch (CryptographicException exception)
+        {
+            logger.LogError(exception, "Stored server-generated enrollment artifact could not be decrypted.");
+            return Results.Problem(
+                title: "Enrollment recovery is temporarily unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    var serverClientId = await registryStore.FindEnrollmentClientIdAsync(
+        request.InvitationToken, cancellationToken);
+    if (serverClientId is null)
+        return Results.BadRequest(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+
+    X509Certificate2 serverIssuedCertificate;
+    byte[] pfx;
+    try
+    {
+        serverIssuedCertificate = clientCertificateIssuer.IssueClientCertificateWithPrivateKey(serverClientId);
+        using (serverIssuedCertificate)
+            pfx = serverIssuedCertificate.Export(X509ContentType.Pkcs12, pfxPassword);
     }
     catch (ArgumentException)
     {
-        return Results.BadRequest(new { error = "CSR is invalid or does not match the supported client certificate profile." });
+        return Results.BadRequest(new { error = "The server-generated enrollment request is invalid." });
     }
     catch (InvalidOperationException exception)
     {
-        logger.LogError(exception, "Client certificate issuance is unavailable.");
+        logger.LogError(exception, "Server-generated client certificate issuance is unavailable.");
         return Results.Problem(
             title: "Client certificate issuance is unavailable.",
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 
-    using (issuedCertificate)
+    // Encrypt the recoverable PFX at rest. AES-GCM encrypts the payload; the random AES
+    // key is wrapped with the Issuing CA public key and can only be recovered by this CA.
+    var dataKey = RandomNumberGenerator.GetBytes(32);
+    var nonce = RandomNumberGenerator.GetBytes(12);
+    var tag = new byte[16];
+    var encryptedPfx = new byte[pfx.Length];
+    try
     {
-        var registered = await registryStore.CompleteEnrollmentAsync(
+        using (var aes = new AesGcm(dataKey, 16))
+            aes.Encrypt(nonce, pfx, encryptedPfx, tag);
+
+        using var issuerPublicKey = pkiResult.IssuingCaCertificate.GetRSAPublicKey()
+            ?? throw new InvalidOperationException("Issuing CA public key is unavailable.");
+        var encryptedKey = issuerPublicKey.Encrypt(dataKey, RSAEncryptionPadding.OaepSHA256);
+
+        using var issuedForMetadata = X509CertificateLoader.LoadPkcs12(
+            pfx, pfxPassword, X509KeyStorageFlags.EphemeralKeySet);
+        var persisted = await registryStore.CompleteServerEnrollmentAsync(
             request.InvitationToken,
-            issuedCertificate.Thumbprint ?? string.Empty,
-            issuedCertificate.SerialNumber,
-            issuedCertificate.Subject,
-            issuedCertificate.Issuer,
-            new DateTimeOffset(issuedCertificate.NotBefore.ToUniversalTime()),
-            new DateTimeOffset(issuedCertificate.NotAfter.ToUniversalTime()),
+            pfxPassword,
+            issuedForMetadata.Thumbprint ?? string.Empty,
+            issuedForMetadata.SerialNumber,
+            issuedForMetadata.Subject,
+            issuedForMetadata.Issuer,
+            new DateTimeOffset(issuedForMetadata.NotBefore.ToUniversalTime()),
+            new DateTimeOffset(issuedForMetadata.NotAfter.ToUniversalTime()),
+            issuedForMetadata.Export(X509ContentType.Cert),
+            encryptedPfx,
+            encryptedKey,
+            nonce,
+            tag,
             cancellationToken);
 
-        if (!registered)
-            return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+        if (!persisted)
+        {
+            // Another identical request may have committed the artifact while this request
+            // was generating its key pair. Recover that exact result instead of returning a
+            // false conflict to a client retrying the same invitation.
+            var concurrentArtifact = await registryStore.FindServerEnrollmentArtifactAsync(
+                request.InvitationToken, pfxPassword, cancellationToken);
+            if (concurrentArtifact is null)
+                return Results.Conflict(new { error = "Enrollment invitation is invalid, expired, revoked or already used." });
+            return BuildServerEnrollmentResponse(concurrentArtifact);
+        }
+
+        var artifact = await registryStore.FindServerEnrollmentArtifactAsync(
+            request.InvitationToken, pfxPassword, cancellationToken);
+        if (artifact is null)
+            return Results.Problem(
+                title: "Enrollment was registered but its recovery artifact is unavailable.",
+                statusCode: StatusCodes.Status503ServiceUnavailable);
 
         await dailyLog.ServiceAsync("CLIENT_CERTIFICATE_ISSUED", new
         {
-            clientId,
-            thumbprint = issuedCertificate.Thumbprint,
-            serialNumber = issuedCertificate.SerialNumber
+            clientId = serverClientId,
+            thumbprint = artifact.Thumbprint,
+            serialNumber = artifact.SerialNumber,
+            keyOrigin = "server",
+            recoverable = true
         }, cancellationToken);
 
-        return Results.Ok(new
+        return BuildServerEnrollmentResponse(artifact);
+    }
+    catch (CryptographicException exception)
+    {
+        logger.LogError(exception, "Server-generated client certificate packaging failed.");
+        return Results.Problem(
+            title: "Client certificate packaging failed.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        CryptographicOperations.ZeroMemory(dataKey);
+        CryptographicOperations.ZeroMemory(pfx);
+        CryptographicOperations.ZeroMemory(encryptedPfx);
+    }
+
+    IResult BuildServerEnrollmentResponse(ServerEnrollmentArtifact artifact)
+    {
+        var key = Array.Empty<byte>();
+        var clearPfx = Array.Empty<byte>();
+        try
         {
-            clientId,
-            certificatePem = issuedCertificate.ExportCertificatePem(),
-            issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
-            rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
-            rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
-            thumbprint = issuedCertificate.Thumbprint,
-            notBeforeUtc = issuedCertificate.NotBefore.ToUniversalTime(),
-            notAfterUtc = issuedCertificate.NotAfter.ToUniversalTime(),
-            trustNote = "Receiving the root certificate here does not establish trust. Verify rootCaThumbprint through an independent trusted channel before trusting this CA."
-        });
+            using var issuerPrivateKey = pkiResult.IssuingCaCertificate.GetRSAPrivateKey()
+                ?? throw new CryptographicException("Issuing CA private key is unavailable.");
+            key = issuerPrivateKey.Decrypt(artifact.EncryptedKey, RSAEncryptionPadding.OaepSHA256);
+            clearPfx = new byte[artifact.EncryptedPfx.Length];
+            using (var aes = new AesGcm(key, 16))
+                aes.Decrypt(artifact.Nonce, artifact.EncryptedPfx, artifact.Tag, clearPfx);
+
+            using var certificate = X509CertificateLoader.LoadCertificate(artifact.CertificateDer);
+            return Results.Ok(new
+            {
+                clientId = artifact.ClientId,
+                keyMode = "server-generated",
+                pfxBase64 = Convert.ToBase64String(clearPfx),
+                certificatePem = certificate.ExportCertificatePem(),
+                issuingCaCertificatePem = pkiResult.IssuingCaCertificate.ExportCertificatePem(),
+                rootCaCertificatePem = pkiResult.RootCaCertificate.ExportCertificatePem(),
+                rootCaThumbprint = pkiResult.RootCaCertificate.Thumbprint,
+                thumbprint = artifact.Thumbprint,
+                serialNumber = artifact.SerialNumber,
+                notBeforeUtc = artifact.NotBeforeUtc,
+                notAfterUtc = artifact.NotAfterUtc,
+                pfxPasswordRequired = true,
+                trustNote = "The PFX password is the invitation token and is not returned separately. It is not an independent second factor. Verify rootCaThumbprint through an independent trusted channel before trusting this CA."
+            });
+        }
+        finally
+        {
+            if (key.Length > 0) CryptographicOperations.ZeroMemory(key);
+            if (clearPfx.Length > 0) CryptographicOperations.ZeroMemory(clearPfx);
+        }
     }
 }).AllowAnonymous().RequireRateLimiting("Enrollment");
 
@@ -1207,6 +1383,6 @@ public sealed record LoggingUpdateRequest(bool InteractionLoggingEnabled);
 public sealed record CreateEnrollmentInvitationRequest(int LifetimeMinutes = 15);
 public sealed record FirstAdminBootstrapRequest(
     string BootstrapToken, string RequestId, string DisplayName, string CsrPem);
-public sealed record CompleteEnrollmentRequest(string InvitationToken, string CsrPem);
+public sealed record CompleteEnrollmentRequest(string InvitationToken, string? CsrPem);
 
 public sealed record RenewClientCertificateRequest(string CsrPem);

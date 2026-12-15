@@ -103,6 +103,25 @@ public sealed class ClientRegistryStore
             CREATE INDEX IF NOT EXISTS IX_EnrollmentInvitations_ClientId
                 ON EnrollmentInvitations(ClientId);
 
+            CREATE TABLE IF NOT EXISTS EnrollmentArtifacts (
+                TokenHash TEXT NOT NULL PRIMARY KEY,
+                ClientId TEXT NOT NULL,
+                PasswordHash TEXT NOT NULL,
+                CertificateDer BLOB NOT NULL,
+                EncryptedPfx BLOB NOT NULL,
+                EncryptedKey BLOB NOT NULL,
+                Nonce BLOB NOT NULL,
+                Tag BLOB NOT NULL,
+                Thumbprint TEXT NOT NULL,
+                SerialNumber TEXT NOT NULL,
+                Subject TEXT NOT NULL,
+                Issuer TEXT NOT NULL,
+                NotBeforeUtc TEXT NOT NULL,
+                NotAfterUtc TEXT NOT NULL,
+                CreatedUtc TEXT NOT NULL,
+                FOREIGN KEY (ClientId) REFERENCES Clients(ClientId)
+            );
+
             CREATE TABLE IF NOT EXISTS FirstAdminBootstrap (
                 BootstrapId INTEGER NOT NULL PRIMARY KEY CHECK (BootstrapId = 1),
                 TokenHash TEXT NOT NULL,
@@ -473,6 +492,218 @@ public sealed class ClientRegistryStore
         await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, $"client:{clientId}",
             "CLIENT_CERTIFICATE_ENROLLED", "Certificate", normalizedThumbprint,
             new { clientId, serialNumber, subject, issuer, invitationCreatedBy = createdBy, invitationConsumed = true },
+            cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
+
+    /// <summary>
+    /// Returns a previously completed server-generated enrollment artifact. The PFX is
+    /// encrypted at rest with an AES key wrapped by the Issuing CA public key.
+    /// </summary>
+    public async Task<ServerEnrollmentArtifact?> FindServerEnrollmentArtifactAsync(
+        string invitationToken,
+        string pfxPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(invitationToken) || invitationToken.Length > 128 ||
+            string.IsNullOrWhiteSpace(pfxPassword))
+            return null;
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(invitationToken)));
+        var suppliedPasswordHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(pfxPassword)));
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        await using (var cleanup = connection.CreateCommand())
+        {
+            cleanup.CommandText = """
+                DELETE FROM EnrollmentArtifacts
+                WHERE CreatedUtc <= $recoveryCutoff;
+                """;
+            cleanup.Parameters.AddWithValue("$recoveryCutoff", FormatTimestamp(now.AddDays(-30)));
+            await cleanup.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT a.ClientId, a.PasswordHash, a.CertificateDer, a.EncryptedPfx, a.EncryptedKey,
+                   a.Nonce, a.Tag, a.Thumbprint, a.SerialNumber, a.Subject, a.Issuer,
+                   a.NotBeforeUtc, a.NotAfterUtc
+            FROM EnrollmentArtifacts a
+            INNER JOIN Clients c ON c.ClientId = a.ClientId
+            INNER JOIN ClientCertificates cc ON cc.Thumbprint = a.Thumbprint
+            WHERE a.TokenHash = $hash
+              AND c.Status = 'Active'
+              AND cc.Status = 'Active'
+              AND cc.NotAfterUtc > $now
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$hash", tokenHash);
+        command.Parameters.AddWithValue("$now", FormatTimestamp(now));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        if (!await reader.ReadAsync(cancellationToken))
+            return null;
+
+        var storedPasswordHash = reader.GetString(1);
+        var suppliedBytes = Convert.FromHexString(suppliedPasswordHash);
+        var storedBytes = Convert.FromHexString(storedPasswordHash);
+        if (!CryptographicOperations.FixedTimeEquals(suppliedBytes, storedBytes))
+            throw new InvalidOperationException("The enrollment retry does not match the original PFX password.");
+
+        return new ServerEnrollmentArtifact(
+            reader.GetString(0),
+            (byte[])reader["CertificateDer"],
+            (byte[])reader["EncryptedPfx"],
+            (byte[])reader["EncryptedKey"],
+            (byte[])reader["Nonce"],
+            (byte[])reader["Tag"],
+            reader.GetString(7),
+            reader.GetString(8),
+            reader.GetString(9),
+            reader.GetString(10),
+            ParseTimestamp(reader.GetString(11)),
+            ParseTimestamp(reader.GetString(12)));
+    }
+
+    /// <summary>
+    /// Atomically registers a server-generated client certificate, stores its encrypted
+    /// recovery artifact, and consumes the invitation. A lost HTTP response can be retried
+    /// with the same invitation token and PFX password.
+    /// </summary>
+    public async Task<bool> CompleteServerEnrollmentAsync(
+        string invitationToken,
+        string pfxPassword,
+        string thumbprint,
+        string serialNumber,
+        string subject,
+        string issuer,
+        DateTimeOffset notBeforeUtc,
+        DateTimeOffset notAfterUtc,
+        byte[] certificateDer,
+        byte[] encryptedPfx,
+        byte[] encryptedKey,
+        byte[] nonce,
+        byte[] tag,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(invitationToken) || invitationToken.Length > 128 ||
+            string.IsNullOrWhiteSpace(pfxPassword))
+            return false;
+        if (certificateDer.Length == 0 || encryptedPfx.Length == 0 ||
+            encryptedKey.Length == 0 || nonce.Length != 12 || tag.Length != 16)
+            throw new ArgumentException("Encrypted enrollment artifact is invalid.");
+
+        var normalizedThumbprint = NormalizeThumbprint(thumbprint);
+        if (normalizedThumbprint.Length != 40 || normalizedThumbprint.Any(value => !Uri.IsHexDigit(value)) ||
+            string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrWhiteSpace(subject) ||
+            string.IsNullOrWhiteSpace(issuer) || notAfterUtc <= notBeforeUtc)
+            throw new ArgumentException("Server-generated certificate metadata is invalid.");
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(invitationToken)));
+        var passwordHash = Convert.ToHexString(SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(pfxPassword)));
+        var now = DateTimeOffset.UtcNow;
+
+        await using var connection = await OpenConnectionAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        string clientId;
+        string createdBy;
+        await using (var lookup = connection.CreateCommand())
+        {
+            lookup.Transaction = (SqliteTransaction)transaction;
+            lookup.CommandText = """
+                SELECT i.ClientId, i.CreatedBy, i.ExpiresUtc, c.Status
+                FROM EnrollmentInvitations i
+                INNER JOIN Clients c ON c.ClientId = i.ClientId
+                WHERE i.TokenHash = $hash
+                  AND i.ConsumedUtc IS NULL
+                  AND i.RevokedUtc IS NULL
+                LIMIT 1;
+                """;
+            lookup.Parameters.AddWithValue("$hash", tokenHash);
+            await using var reader = await lookup.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.ReadAsync(cancellationToken))
+                return false;
+            clientId = reader.GetString(0);
+            createdBy = reader.GetString(1);
+            if (ParseTimestamp(reader.GetString(2)) <= now || reader.GetString(3) != "Active")
+                return false;
+        }
+
+        await using (var insertCertificate = connection.CreateCommand())
+        {
+            insertCertificate.Transaction = (SqliteTransaction)transaction;
+            insertCertificate.CommandText = """
+                INSERT INTO ClientCertificates
+                    (Thumbprint, ClientId, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, Status, RegisteredUtc)
+                VALUES
+                    ($thumbprint, $clientId, $serial, $subject, $issuer,
+                     $notBefore, $notAfter, 'Active', $registered);
+                """;
+            insertCertificate.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+            insertCertificate.Parameters.AddWithValue("$clientId", clientId);
+            insertCertificate.Parameters.AddWithValue("$serial", serialNumber.Trim());
+            insertCertificate.Parameters.AddWithValue("$subject", subject.Trim());
+            insertCertificate.Parameters.AddWithValue("$issuer", issuer.Trim());
+            insertCertificate.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            insertCertificate.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            insertCertificate.Parameters.AddWithValue("$registered", FormatTimestamp(now));
+            await insertCertificate.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var insertArtifact = connection.CreateCommand())
+        {
+            insertArtifact.Transaction = (SqliteTransaction)transaction;
+            insertArtifact.CommandText = """
+                INSERT INTO EnrollmentArtifacts
+                    (TokenHash, ClientId, PasswordHash, CertificateDer, EncryptedPfx,
+                     EncryptedKey, Nonce, Tag, Thumbprint, SerialNumber, Subject, Issuer,
+                     NotBeforeUtc, NotAfterUtc, CreatedUtc)
+                VALUES
+                    ($hash, $clientId, $passwordHash, $certificateDer, $encryptedPfx,
+                     $encryptedKey, $nonce, $tag, $thumbprint, $serial, $subject, $issuer,
+                     $notBefore, $notAfter, $created);
+                """;
+            insertArtifact.Parameters.AddWithValue("$hash", tokenHash);
+            insertArtifact.Parameters.AddWithValue("$clientId", clientId);
+            insertArtifact.Parameters.AddWithValue("$passwordHash", passwordHash);
+            insertArtifact.Parameters.AddWithValue("$certificateDer", certificateDer);
+            insertArtifact.Parameters.AddWithValue("$encryptedPfx", encryptedPfx);
+            insertArtifact.Parameters.AddWithValue("$encryptedKey", encryptedKey);
+            insertArtifact.Parameters.AddWithValue("$nonce", nonce);
+            insertArtifact.Parameters.AddWithValue("$tag", tag);
+            insertArtifact.Parameters.AddWithValue("$thumbprint", normalizedThumbprint);
+            insertArtifact.Parameters.AddWithValue("$serial", serialNumber.Trim());
+            insertArtifact.Parameters.AddWithValue("$subject", subject.Trim());
+            insertArtifact.Parameters.AddWithValue("$issuer", issuer.Trim());
+            insertArtifact.Parameters.AddWithValue("$notBefore", FormatTimestamp(notBeforeUtc));
+            insertArtifact.Parameters.AddWithValue("$notAfter", FormatTimestamp(notAfterUtc));
+            insertArtifact.Parameters.AddWithValue("$created", FormatTimestamp(now));
+            await insertArtifact.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await using (var consume = connection.CreateCommand())
+        {
+            consume.Transaction = (SqliteTransaction)transaction;
+            consume.CommandText = """
+                UPDATE EnrollmentInvitations SET ConsumedUtc = $now
+                WHERE TokenHash = $hash AND ConsumedUtc IS NULL AND RevokedUtc IS NULL;
+                """;
+            consume.Parameters.AddWithValue("$now", FormatTimestamp(now));
+            consume.Parameters.AddWithValue("$hash", tokenHash);
+            if (await consume.ExecuteNonQueryAsync(cancellationToken) != 1)
+                throw new InvalidOperationException("Enrollment invitation was consumed concurrently.");
+        }
+
+        await InsertAuditAsync(connection, (SqliteTransaction)transaction, now, $"client:{clientId}",
+            "CLIENT_CERTIFICATE_ENROLLED_SERVER_KEY", "Certificate", normalizedThumbprint,
+            new { clientId, serialNumber, invitationCreatedBy = createdBy, recoveryArtifactStored = true },
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
@@ -1274,3 +1505,17 @@ public sealed record UpdateClientRolesRequest(string[]? Roles);
 public sealed record EnrollmentInvitationResult(string Token, string ClientId, DateTimeOffset ExpiresUtc);
 
 public sealed record RevokedCertificateEntry(string Thumbprint, string SerialNumber, string Subject, string Issuer, DateTimeOffset RevokedUtc, string? Reason);
+
+public sealed record ServerEnrollmentArtifact(
+    string ClientId,
+    byte[] CertificateDer,
+    byte[] EncryptedPfx,
+    byte[] EncryptedKey,
+    byte[] Nonce,
+    byte[] Tag,
+    string Thumbprint,
+    string SerialNumber,
+    string Subject,
+    string Issuer,
+    DateTimeOffset NotBeforeUtc,
+    DateTimeOffset NotAfterUtc);

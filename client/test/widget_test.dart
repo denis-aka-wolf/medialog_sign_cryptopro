@@ -2,7 +2,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:medialog_signing_client/main.dart';
 
 void main() {
-  testWidgets('API console opens with health request and server address', (tester) async {
+  testWidgets('API console opens with health request and server address', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MedialogSigningClientApp());
     expect(find.text('MEDIALOG SIGN  /  ADMIN CONSOLE'), findsOneWidget);
     expect(find.text('Health'), findsOneWidget);
