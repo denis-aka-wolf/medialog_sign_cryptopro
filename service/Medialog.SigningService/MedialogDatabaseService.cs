@@ -1,4 +1,5 @@
 using System.Data;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -38,31 +39,77 @@ public sealed class MedialogDatabaseService
     public async Task<MedialogDatabaseStatus> CheckConnectionAsync(
         CancellationToken cancellationToken)
     {
-        await using var connection = CreateConnection();
-        await connection.OpenAsync(cancellationToken);
+        var server = _options.Server?.Trim() ?? string.Empty;
+        var port = _options.Port;
+        var database = _options.Database?.Trim() ?? string.Empty;
         var schema = GetSchema();
-        await using var command = connection.CreateCommand();
-        command.CommandText = $"""
-            SELECT TOP (0) [MEDECINS_ID], [SURNAME_IO], [NOM], [PRENOM],
-                [SPECIALISATION], [DATA_ROGDENIQ], [SNILS], [SYS_SNILS],
-                [CRT_ID], [CRT_PROVIDER_CODE], [CRT_ALG_ID], [CRT_STORAGE_CODE]
-            FROM [{schema}].[MEDECINS];
-            SELECT TOP (0) [crypto_data_id], [certificate], [owner], [date_to],
-                [date_from], [KRN_CREATE_DATE], [KRN_CREATE_USER_ID],
-                [KRN_MODIFY_DATE], [KRN_MODIFY_USER_ID], [KRN_CREATE_DATABASE_ID],
-                [KRN_MODIFY_DATABASE_ID], [KRN_GUID], [doctor_id], [active], [fio]
-            FROM [{schema}].[CRYPTO_DATA];
-            """;
-        command.CommandTimeout = Math.Clamp(_options.CommandTimeoutSeconds, 5, 120);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-        if (!await reader.NextResultAsync(cancellationToken))
-            throw new InvalidOperationException("The Medialog SQL schema validation query did not return both expected result sets.");
+        var authenticationMode = _options.AuthenticationMode?.Trim() ?? string.Empty;
 
-        return new MedialogDatabaseStatus(
-            Connected: true,
-            Server: connection.DataSource,
-            Database: connection.Database,
-            Schema: schema);
+        try
+        {
+            using var tcpClient = new TcpClient();
+            await tcpClient.ConnectAsync(server, port, cancellationToken);
+        }
+        catch (SocketException exception)
+        {
+            return new MedialogDatabaseStatus(
+                Connected: false,
+                TcpReachable: false,
+                Server: server,
+                Port: port,
+                Database: database,
+                Schema: schema,
+                AuthenticationMode: authenticationMode,
+                SqlErrorNumber: null,
+                Diagnostic: $"TCP connection failed ({exception.SocketErrorCode}).");
+        }
+
+        try
+        {
+            await using var connection = CreateConnection();
+            await connection.OpenAsync(cancellationToken);
+
+            await using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT TOP (0) [MEDECINS_ID], [SURNAME_IO], [NOM], [PRENOM],
+                    [SPECIALISATION], [DATA_ROGDENIQ], [SNILS], [SYS_SNILS],
+                    [CRT_ID], [CRT_PROVIDER_CODE], [CRT_ALG_ID], [CRT_STORAGE_CODE]
+                FROM [{schema}].[MEDECINS];
+                SELECT TOP (0) [crypto_data_id], [certificate], [owner], [date_to],
+                    [date_from], [KRN_CREATE_DATE], [KRN_CREATE_USER_ID],
+                    [KRN_MODIFY_DATE], [KRN_MODIFY_USER_ID], [KRN_CREATE_DATABASE_ID],
+                    [KRN_MODIFY_DATABASE_ID], [KRN_GUID], [doctor_id], [active], [fio]
+                FROM [{schema}].[CRYPTO_DATA];
+                """;
+            command.CommandTimeout = Math.Clamp(_options.CommandTimeoutSeconds, 5, 120);
+            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+            if (!await reader.NextResultAsync(cancellationToken))
+                throw new InvalidOperationException("The Medialog SQL schema validation query did not return both expected result sets.");
+
+            return new MedialogDatabaseStatus(
+                Connected: true,
+                TcpReachable: true,
+                Server: connection.DataSource,
+                Port: port,
+                Database: connection.Database,
+                Schema: schema,
+                AuthenticationMode: authenticationMode,
+                SqlErrorNumber: null,
+                Diagnostic: "TCP and SQL schema checks passed.");
+        }
+        catch (SqlException exception)
+        {
+            return new MedialogDatabaseStatus(
+                Connected: false,
+                TcpReachable: true,
+                Server: server,
+                Port: port,
+                Database: database,
+                Schema: schema,
+                AuthenticationMode: authenticationMode,
+                SqlErrorNumber: exception.Number,
+                Diagnostic: $"TCP is reachable, but SQL connection or schema validation failed (SQL error {exception.Number}).");
+        }
     }
 
     public async Task<MedialogSnapshot> ReadSnapshotAsync(
@@ -272,6 +319,11 @@ public sealed class MedialogDatabaseService
 
 public sealed record MedialogDatabaseStatus(
     bool Connected,
+    bool TcpReachable,
     string Server,
+    int Port,
     string Database,
-    string Schema);
+    string Schema,
+    string AuthenticationMode,
+    int? SqlErrorNumber,
+    string Diagnostic);
