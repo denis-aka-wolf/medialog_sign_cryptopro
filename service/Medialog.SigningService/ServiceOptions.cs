@@ -43,9 +43,13 @@ public sealed class SigningServiceOptions
     public sealed class MedialogDatabaseOptions
     {
         public bool Enabled { get; set; }
-        public string ConnectionStringEnvironmentVariable { get; set; } = "MEDIALOG_SQL_CONNECTION_STRING";
-        public string ConnectionStringProtectedFilePath { get; set; } = "%ProgramData%/Medialog/SigningService/data/medialog-sql.connection";
+        public string Server { get; set; } = "localhost";
+        public int Port { get; set; } = 1433;
+        public string Database { get; set; } = "MEDIALOG";
         public string Schema { get; set; } = "dbo";
+        public string AuthenticationMode { get; set; } = "WindowsIntegrated";
+        public string Username { get; set; } = "";
+        public string PasswordProtectedFilePath { get; set; } = "%ProgramData%/Medialog/SigningService/data/medialog-sql.password";
         public int ConnectTimeoutSeconds { get; set; } = 15;
         public int CommandTimeoutSeconds { get; set; } = 60;
         public int MaxSnapshotRows { get; set; } = 50000;
