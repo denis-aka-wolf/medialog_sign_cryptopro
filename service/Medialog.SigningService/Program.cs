@@ -10,6 +10,7 @@ using System.Text.Json.Nodes;
 using Medialog.SigningService;
 using Medialog.SigningService.Pki;
 using Microsoft.AspNetCore.Authentication.Certificate;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 
@@ -25,6 +26,7 @@ builder.Services.Configure<SigningServiceOptions>(
 builder.Services.AddSingleton<DailyJsonLog>();
 builder.Services.AddSingleton<BridgeProcessClient>();
 builder.Services.AddSingleton<ClientRegistryStore>();
+builder.Services.AddSingleton<MedialogDatabaseService>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -50,6 +52,14 @@ if (!new[] { "CertificateOnly", "CertificateAndRegistry" }.Contains(
     serviceOptions.Https.ClientTrustMode, StringComparer.OrdinalIgnoreCase))
     throw new InvalidOperationException(
         "SigningService:Https:ClientTrustMode must be CertificateOnly or CertificateAndRegistry.");
+
+var protectionKeyDirectory = Environment.ExpandEnvironmentVariables(
+    serviceOptions.MedialogDatabase.ProtectionKeyDirectoryPath);
+Directory.CreateDirectory(protectionKeyDirectory);
+builder.Services.AddDataProtection()
+    .SetApplicationName("Medialog.SigningService")
+    .PersistKeysToFileSystem(new DirectoryInfo(protectionKeyDirectory))
+    .ProtectKeysWithDpapi(protectToLocalMachine: true);
 
 var pkiOptions = builder.Configuration
     .GetSection(PkiOptions.SectionName)
@@ -955,6 +965,75 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
             errorType = signerStoreErrorType
         }
     });
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/medialog/status", async (
+    MedialogDatabaseService medialogDatabase,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var status = await medialogDatabase.CheckConnectionAsync(cancellationToken);
+        await dailyLog.ServiceAsync("MEDIALOG_SQL_CONNECTION_CHECKED", new
+        {
+            actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown",
+            status.Connected,
+            status.Database,
+            status.Schema
+        }, cancellationToken);
+        return Results.Ok(status);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("MEDIALOG_SQL_CONNECTION_FAILED",
+            exception.GetType().Name, cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "Medialog SQL Server connection is unavailable.",
+            detail: "Check the server-side Medialog SQL configuration and service logs.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).RequireAuthorization("Admin");
+
+app.MapGet("/api/v1/admin/medialog/snapshot", async (
+    MedialogDatabaseService medialogDatabase,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var snapshot = await medialogDatabase.ReadSnapshotAsync(cancellationToken);
+        await dailyLog.ServiceAsync("MEDIALOG_SQL_SNAPSHOT_READ", new
+        {
+            actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown",
+            doctors = snapshot.Doctors.Count,
+            certificates = snapshot.Certificates.Count,
+            snapshot.FetchedAtUtc
+        }, cancellationToken);
+        return Results.Ok(new
+        {
+            snapshot.FetchedAtUtc,
+            doctors = snapshot.Doctors,
+            certificates = snapshot.Certificates
+        });
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        throw;
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("MEDIALOG_SQL_SNAPSHOT_FAILED",
+            exception.GetType().Name, cancellationToken: cancellationToken);
+        return Results.Problem(
+            title: "Medialog snapshot could not be read.",
+            detail: "No partial snapshot was returned. Check the server-side SQL configuration, table schema and service logs.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 }).RequireAuthorization("Admin");
 
 app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =>
