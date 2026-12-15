@@ -59,7 +59,7 @@ public sealed class MedialogDatabaseService
 
         var schema = GetSchema();
         var timeout = Math.Clamp(_options.CommandTimeoutSeconds, 5, 300);
-        var maxRows = Math.Clamp(_options.MaxSnapshotRows, 100, 250000);
+        var maxRows = Math.Clamp(_options.MaxSnapshotRows, 100, 50000);
 
         var doctorsSql = $"""
             SELECT TOP (@maxRowsPlusOne)
