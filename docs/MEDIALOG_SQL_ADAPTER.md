@@ -22,7 +22,8 @@ MS SQL Медиалога
 
 Параметры:
 - Enabled: включить адаптер;
-- ConnectionStringEnvironmentVariable: имя переменной окружения с connection string, по умолчанию MEDIALOG_SQL_CONNECTION_STRING; используйте её для Windows Integrated Security без пароля;\n- ConnectionStringProtectedFilePath: путь к connection string, зашифрованной Windows DPAPI machine scope; используйте для SQL Authentication;
+- ConnectionStringEnvironmentVariable: имя переменной окружения с connection string, по умолчанию MEDIALOG_SQL_CONNECTION_STRING; используйте её для Windows Integrated Security без пароля;
+- ConnectionStringProtectedFilePath: путь к connection string, зашифрованной Windows DPAPI machine scope; используйте для SQL Authentication;
 - Schema: схема таблиц, по умолчанию dbo;
 - ConnectTimeoutSeconds / CommandTimeoutSeconds: таймауты;
 - MaxSnapshotRows: максимальное число строк в каждой таблице; при превышении запрос завершается ошибкой и не отдаёт частичный снимок;
@@ -36,7 +37,15 @@ MS SQL Медиалога
 Server=SQLHOST\\INSTANCE;Database=MEDIALOG;Integrated Security=true;Encrypt=true;TrustServerCertificate=false;
 ~~~
 
-Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы (например, NT SERVICE\\имя-службы):\n\n~~~powershell\n.\\scripts\\set-medialog-sql-connection.ps1 -ServiceAccount 'NT SERVICE\\имя-службы'\n~~~\n\nСкрипт запрашивает connection string как SecureString, шифрует её DPAPI machine scope и ограничивает ACL файла учётной записью службы и локальными администраторами.\n\nПример SQL Authentication (пароль вводится только в защищённый запрос скрипта):
+Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы (например, NT SERVICE\\имя-службы):
+
+~~~powershell
+.\\scripts\\set-medialog-sql-connection.ps1 -ServiceAccount 'NT SERVICE\\имя-службы'
+~~~
+
+Скрипт запрашивает connection string как SecureString, шифрует её DPAPI machine scope и ограничивает ACL файла учётной записью службы и локальными администраторами.
+
+Пример SQL Authentication (пароль вводится только в защищённый запрос скрипта):
 
 ~~~text
 Server=SQLHOST;Database=MEDIALOG;User ID=medialog_reader;Password=<secret>;Encrypt=true;TrustServerCertificate=false;
