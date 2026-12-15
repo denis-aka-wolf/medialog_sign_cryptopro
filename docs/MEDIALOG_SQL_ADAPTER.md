@@ -103,18 +103,18 @@ SNILS и SYS_SNILS читаются только на сервере и шифр
 ## API
 
 Оба маршрута требуют mTLS и роль Admin:
-- GET /api/v1/admin/medialog/status — отдельно проверить TCP Server:Port, SQL-аутентификацию и наличие ожидаемых колонок; вернуть connected, tcpReachable, server, port, database, schema, authenticationMode и безопасную диагностическую строку. Если TCP доступен, но SQL-проверка не прошла, возвращается HTTP 200 с connected=false и sqlErrorNumber;
+- GET /api/v1/admin/medialog/status — отдельно проверить TCP Server:Port, SQL-аутентификацию и наличие ожидаемых колонок; вернуть connected, tcpReachable, server, port, database, schema, authenticationMode и безопасную диагностическую строку. При завершённой сетевой проверке HTTP 200 возвращается и при недоступном TCP, и при ошибке SQL: смотрите tcpReachable, connected, sqlErrorNumber и diagnostic. HTTP 503 означает отключённый адаптер или некорректную серверную конфигурацию;
 - GET /api/v1/admin/medialog/snapshot — получить полный снимок врачей и назначенных сертификатов.
 
 Snapshot содержит:
 - doctors: MEDECINS_ID, SURNAME_IO, NOM, PRENOM, SPECIALISATION, DATA_ROGDENIQ, зашифрованные SNILS, CRT_ID, CRT_PROVIDER_CODE, CRT_ALG_ID, CRT_STORAGE_CODE;
 - certificates: crypto_data_id, certificate, owner, date_to, date_from, все предоставленные KRN-поля, doctor_id, active, fio.
 
-В журнале службы фиксируются только отпечаток администратора, число строк и результат операции. Значения ФИО, СНИЛС, сертификатов и connection string в журнал не записываются.
+В журнале службы фиксируются отпечаток администратора, число строк и безопасные диагностические поля подключения (узел, порт, база, режим аутентификации, код SQL-ошибки). Значения ФИО, СНИЛС, сертификатов и пароль SQL в журнал не записываются.
 
 ## Ограничения текущей версии
 
 - По умолчанию используется схема dbo; если в конкретной базе схема иная, задайте SigningService:MedialogDatabase:Schema.
-- Предполагаются таблицы MEDECINS и CRYPTO_DATA с перечисленными полями. Различия структуры будут выявлены при тестовом запросе и попадут в серверный журнал как тип ошибки, без раскрытия connection string клиенту.
+- Предполагаются таблицы MEDECINS и CRYPTO_DATA с перечисленными полями. Различия структуры будут выявлены при тестовом запросе и попадут в серверный журнал как тип ошибки, без раскрытия пароля клиенту.
 - API только читает данные. Изменение CRT_ID и записей CRYPTO_DATA пока не реализовано.
 - Полный снимок читается двумя последовательными SELECT. Для согласованности на время синхронизации рекомендуется использовать read-only SQL login и согласованный snapshot isolation режим базы; текущая реализация не открывает общую snapshot-транзакцию между двумя запросами.
