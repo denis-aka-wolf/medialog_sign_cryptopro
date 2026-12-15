@@ -39,6 +39,9 @@ public sealed class MedialogDatabaseService
     public async Task<MedialogDatabaseStatus> CheckConnectionAsync(
         CancellationToken cancellationToken)
     {
+        if (!_options.Enabled)
+            throw new InvalidOperationException("Medialog SQL integration is disabled in SigningService configuration.");
+
         var server = _options.Server?.Trim() ?? string.Empty;
         var port = _options.Port;
         var database = _options.Database?.Trim() ?? string.Empty;
