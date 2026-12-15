@@ -103,7 +103,7 @@ SNILS и SYS_SNILS читаются только на сервере и шифр
 ## API
 
 Оба маршрута требуют mTLS и роль Admin:
-- GET /api/v1/admin/medialog/status — проверить подключение, доступность обеих таблиц и наличие ожидаемых колонок, сообщить сервер/базу/схему;
+- GET /api/v1/admin/medialog/status — отдельно проверить TCP Server:Port, SQL-аутентификацию и наличие ожидаемых колонок; вернуть connected, tcpReachable, server, port, database, schema, authenticationMode и безопасную диагностическую строку. Если TCP доступен, но SQL-проверка не прошла, возвращается HTTP 200 с connected=false и sqlErrorNumber;
 - GET /api/v1/admin/medialog/snapshot — получить полный снимок врачей и назначенных сертификатов.
 
 Snapshot содержит:
