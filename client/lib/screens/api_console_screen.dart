@@ -465,6 +465,49 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   }
 
   TextEditingController _field(int i, String name) => _fields['$i:$name']!;
+
+  Future<void> _pickFile(int i, _Field field) async {
+    const script = r'''
+Add-Type -AssemblyName System.Windows.Forms
+$dialog = New-Object System.Windows.Forms.OpenFileDialog
+$dialog.Title = 'Select file for Medialog Signing Service'
+$dialog.CheckFileExists = $true
+$dialog.Multiselect = $false
+if ($env:MEDIALOG_P7B_PICKER -eq '1') {
+  $dialog.Filter = 'PKCS#7 certificate bundle (*.p7b)|*.p7b'
+} else {
+  $dialog.Filter = 'All files (*.*)|*.*'
+}
+if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+  [Console]::Write($dialog.FileName)
+}
+''';
+    try {
+      final result = await Process.run(
+        'powershell.exe',
+        ['-NoProfile', '-STA', '-Command', script],
+        environment: {
+          if (field.name == 'certificateBundle') 'MEDIALOG_P7B_PICKER': '1',
+        },
+        runInShell: false,
+      );
+      if (result.exitCode != 0) {
+        throw Exception((result.stderr as String).trim().isEmpty
+            ? 'Не удалось открыть диалог выбора файла.'
+            : (result.stderr as String).trim());
+      }
+      final path = (result.stdout as String).trim();
+      if (path.isEmpty || !mounted) return;
+      setState(() {
+        _field(i, field.name).text = path;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось выбрать файл: $error')),
+      );
+    }
+  }
   @override
   void dispose() {
     _tabs.dispose();
@@ -1073,7 +1116,13 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
                         labelText: f.label,
                         border: const OutlineInputBorder(),
                         suffixIcon: f.file
-                            ? const Icon(Icons.insert_drive_file_outlined)
+                            ? IconButton(
+                                tooltip: 'Выбрать файл',
+                                onPressed: () => _pickFile(i, f),
+                                icon: const Icon(
+                                  Icons.folder_open_outlined,
+                                ),
+                              )
                             : null,
                       ),
                     ),
