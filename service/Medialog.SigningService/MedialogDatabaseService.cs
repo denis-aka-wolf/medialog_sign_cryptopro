@@ -1,4 +1,6 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.DataProtection;
@@ -164,8 +166,32 @@ public sealed class MedialogDatabaseService
 
         var connectionString = Environment.GetEnvironmentVariable(variableName);
         if (string.IsNullOrWhiteSpace(connectionString))
-            throw new InvalidOperationException(
-                $"Medialog SQL connection string environment variable '{variableName}' is not configured.");
+        {
+            var protectedPath = Environment.ExpandEnvironmentVariables(
+                _options.ConnectionStringProtectedFilePath);
+            if (!File.Exists(protectedPath))
+                throw new InvalidOperationException(
+                    $"Medialog SQL connection is not configured. Set '{variableName}' or provision the DPAPI-protected connection file.");
+
+            byte[]? clearBytes = null;
+            try
+            {
+                var protectedBytes = File.ReadAllBytes(protectedPath);
+                clearBytes = ProtectedData.Unprotect(
+                    protectedBytes, optionalEntropy: null, DataProtectionScope.LocalMachine);
+                connectionString = Encoding.UTF8.GetString(clearBytes);
+            }
+            catch (CryptographicException)
+            {
+                throw new InvalidOperationException(
+                    "The DPAPI-protected Medialog SQL connection file cannot be decrypted by this Windows machine.");
+            }
+            finally
+            {
+                if (clearBytes is not null)
+                    CryptographicOperations.ZeroMemory(clearBytes);
+            }
+        }
 
         var builder = new SqlConnectionStringBuilder(connectionString)
         {
