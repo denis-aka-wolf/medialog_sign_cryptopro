@@ -18,42 +18,75 @@ MS SQL Медиалога
 
 ## Настройка на сервере
 
-В SigningService/appsettings.json есть раздел SigningService:MedialogDatabase. По умолчанию Enabled=false, поэтому существующая служба продолжает работать без подключения к Медиалогу.
+В `SigningService/appsettings.json` есть раздел `SigningService:MedialogDatabase`. По умолчанию `Enabled=false`, поэтому существующая служба продолжает работать без подключения к Медиалогу.
 
-Параметры:
-- Enabled: включить адаптер;
-- ConnectionStringEnvironmentVariable: имя переменной окружения с connection string, по умолчанию MEDIALOG_SQL_CONNECTION_STRING; используйте её для Windows Integrated Security без пароля;
-- ConnectionStringProtectedFilePath: путь к connection string, зашифрованной Windows DPAPI machine scope; используйте для SQL Authentication;
-- Schema: схема таблиц, по умолчанию dbo;
-- ConnectTimeoutSeconds / CommandTimeoutSeconds: таймауты;
-- MaxSnapshotRows: максимальное число строк в каждой таблице; при превышении запрос завершается ошибкой и не отдаёт частичный снимок;
-- ProtectionKeyDirectoryPath: каталог ключей ASP.NET Data Protection.
+Параметры подключения:
 
-Секрет подключения не хранится в appsettings.json, исходниках или Desktop. Если DPAPI-файл существует, он имеет приоритет над переменной окружения. Предпочтительный вариант, если инфраструктура позволяет, Windows Integrated Security под отдельной доменной service identity. Для SQL Authentication используйте отдельную учётную запись только для чтения и DPAPI-защищённый файл, а не системную переменную окружения.
+| Поле | Назначение | Пример |
+|---|---|---|
+| Enabled | Включить SQL-адаптер | `true` |
+| Server | DNS-имя или IP SQL Server, без `\INSTANCE` и без порта | `sql01.medialog.local` |
+| Port | TCP-порт SQL Server | `1433` |
+| Database | Имя базы | `MEDIALOG` |
+| Schema | Схема таблиц | `dbo` |
+| AuthenticationMode | `WindowsIntegrated` или `SqlServer` | `WindowsIntegrated` |
+| Username | SQL login, только для `SqlServer` | `medialog_reader` |
+| PasswordProtectedFilePath | DPAPI-файл пароля, только для `SqlServer` | `%ProgramData%/Medialog/SigningService/data/medialog-sql.password` |
+| ConnectTimeoutSeconds | Таймаут установки SQL-соединения | `15` |
+| CommandTimeoutSeconds | Таймаут SQL-команд | `60` |
+| MaxSnapshotRows | Максимум строк в каждой таблице | `50000` |
+| ProtectionKeyDirectoryPath | Каталог ключей ASP.NET Data Protection для шифрования СНИЛС | `%ProgramData%/Medialog/SigningService/data/protection-keys` |
 
-Пример строки для Windows Integrated Security (замените сервер, экземпляр и базу):
+Подключение всегда выполняется по TCP: `tcp:<Server>,<Port>`. SQL Browser и автоматическое разрешение именованных экземпляров не используются. Для экземпляра SQL Server укажите его фактический TCP-порт. Это исключает неоднозначность с SQL Browser и упрощает диагностику сетевого доступа.
 
-~~~text
-Server=SQLHOST\INSTANCE;Database=MEDIALOG;Integrated Security=true;Encrypt=true;TrustServerCertificate=false;
-~~~
+### Вариант 1. Windows Integrated Security
 
-Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы. Для стандартной установки по умолчанию используется NT SERVICE\MedialogSign:
+Рекомендуемый вариант, если SQL Server и Signing Service находятся в доменной инфраструктуре.
+
+1. Запустите службу Signing Service под отдельной доменной service identity.
+2. Создайте для этой identity пользователя SQL Server.
+3. Выдайте только `SELECT` на `[schema].[MEDECINS]` и `[schema].[CRYPTO_DATA]`.
+4. В `appsettings.json` задайте `AuthenticationMode: WindowsIntegrated`, сервер, порт и базу.
+5. Перезапустите службу.
+
+Desktop-клиент не передаёт Windows-учётные данные. SQL Server видит только service identity самого Signing Service. Если служба работает под `NT SERVICE\MedialogSign`, проверьте, что эта identity действительно может аутентифицироваться на удалённом SQL Server; для удалённого доменного SQL обычно требуется доменная учётная запись службы.
+
+### Вариант 2. SQL Server Authentication
+
+Создайте отдельный SQL login с минимальными правами чтения. В `appsettings.json` задайте:
+
+- `AuthenticationMode`: `SqlServer`;
+- `Username`: имя SQL login;
+- `PasswordProtectedFilePath`: путь к DPAPI-файлу пароля.
+
+Затем запустите на сервере из каталога репозитория:
 
 ~~~powershell
 .\scripts\set-medialog-sql-connection.ps1
 ~~~
 
-Если служба работает под другой identity, передайте её через параметр -ServiceAccount.
+Скрипт запросит пароль как `SecureString`, зашифрует его Windows DPAPI с областью `LocalMachine` и ограничит ACL файла учётной записью службы, SYSTEM и локальными администраторами. Сам пароль и connection string не записываются в `appsettings.json`, переменные окружения или Desktop.
 
-Скрипт запрашивает connection string как SecureString, шифрует её DPAPI machine scope и ограничивает ACL файла учётной записью службы и локальными администраторами.
+Если служба работает под другой identity, передайте её через параметр `-ServiceAccount`:
 
-Пример SQL Authentication (пароль вводится только в защищённый запрос скрипта):
-
-~~~text
-Server=SQLHOST;Database=MEDIALOG;User ID=medialog_reader;Password=<secret>;Encrypt=true;TrustServerCertificate=false;
+~~~powershell
+.\scripts\set-medialog-sql-connection.ps1 -ServiceAccount "DOMAIN\MedialogSigningSvc"
 ~~~
 
-Адаптер принудительно включает Encrypt, отключает TrustServerCertificate и задаёт ApplicationIntent=ReadOnly. SQL Server должен предъявлять сертификат, доверенный Windows-службой. Не включайте TrustServerCertificate ради обхода ошибки TLS.
+Скрипт создаёт только защищённый файл пароля. Адрес сервера, порт, имя базы, SQL login и режим аутентификации задаются отдельно в конфигурации службы.
+
+### TLS и параметры безопасности
+
+Адаптер принудительно задаёт:
+
+- `Encrypt=true`;
+- `TrustServerCertificate=false`;
+- `PersistSecurityInfo=false`;
+- `ApplicationIntent=ReadOnly`.
+
+Сертификат SQL Server должен быть доверенным для Windows-службы и соответствовать имени сервера в поле `Server`. Не включайте `TrustServerCertificate` для обхода ошибки TLS. Не используйте IP-адрес, если сертификат SQL Server выпущен только на DNS-имя, либо обеспечьте корректное имя в сертификате и DNS.
+
+Сетевой экран должен разрешать исходящее TCP-соединение от сервера Signing Service к указанному `Server:Port`. Укажите фиксированный TCP-порт экземпляра SQL Server; не полагайтесь на динамический порт или SQL Browser.
 
 ## Права SQL Server
 
