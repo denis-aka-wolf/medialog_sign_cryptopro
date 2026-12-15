@@ -34,13 +34,13 @@ MS SQL Медиалога
 Пример строки для Windows Integrated Security (замените сервер, экземпляр и базу):
 
 ~~~text
-Server=SQLHOST\\INSTANCE;Database=MEDIALOG;Integrated Security=true;Encrypt=true;TrustServerCertificate=false;
+Server=SQLHOST\INSTANCE;Database=MEDIALOG;Integrated Security=true;Encrypt=true;TrustServerCertificate=false;
 ~~~
 
-Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы. Для стандартной установки по умолчанию используется NT SERVICE\\MedialogSign:
+Для SQL Authentication создайте защищённый файл от имени администратора, указав фактическую учётную запись службы. Для стандартной установки по умолчанию используется NT SERVICE\MedialogSign:
 
 ~~~powershell
-.\\scripts\\set-medialog-sql-connection.ps1
+.\scripts\set-medialog-sql-connection.ps1
 ~~~
 
 Если служба работает под другой identity, передайте её через параметр -ServiceAccount.
