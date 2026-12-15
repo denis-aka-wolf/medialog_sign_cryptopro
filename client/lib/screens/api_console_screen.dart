@@ -184,6 +184,18 @@ final _ops = <_Op>[
     mtls: true,
   ),
   _Op(
+    'Install certificates from PKCS#7 (.p7b)',
+    'POST',
+    '/api/v1/admin/certificates/import-p7b',
+    description: 'Передаёт серверу PKCS#7-контейнер .p7b с сертификатами и цепочкой доверия для установки в серверные хранилища сертификатов.',
+    mtls: true,
+    multipart: true,
+    fields: [
+      _Field('certificateBundle', 'PKCS#7 file path (.p7b)', file: true),
+    ],
+    note: 'multipart/form-data, поле certificateBundle. Требуется Admin и mTLS. Укажите локальный путь к .p7b; содержимое передаётся серверу по HTTPS.',
+  ),
+  _Op(
     'Get logging',
     'GET',
     '/api/v1/admin/logging',
@@ -574,7 +586,19 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
             '--$boundary\r\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n',
           ),
         );
-        builder.add(await file.readAsBytes());
+        if (f.name == 'certificateBundle' &&
+            !name.toLowerCase().endsWith('.p7b')) {
+          throw const FormatException(
+            'Для установки сертификатов требуется файл с расширением .p7b.',
+          );
+        }
+        final fileBytes = await file.readAsBytes();
+        if (fileBytes.isEmpty || fileBytes.length > 32 * 1024 * 1024) {
+          throw const FormatException(
+            'Размер файла .p7b должен быть от 1 байта до 32 МиБ.',
+          );
+        }
+        builder.add(fileBytes);
         builder.add(utf8.encode('\r\n'));
       } else {
         builder.add(
