@@ -173,28 +173,65 @@ public sealed class MedialogDatabaseService
         if (!_options.Enabled)
             throw new InvalidOperationException("Medialog SQL integration is disabled in SigningService configuration.");
 
-        var variableName = _options.ConnectionStringEnvironmentVariable?.Trim();
-        if (string.IsNullOrWhiteSpace(variableName) ||
-            !Regex.IsMatch(variableName, @"^[A-Za-z_][A-Za-z0-9_]*$"))
-            throw new InvalidOperationException("Medialog SQL connection environment variable name is invalid.");
+        var server = _options.Server?.Trim();
+        if (string.IsNullOrWhiteSpace(server) ||
+            server.Contains(';') || server.Contains(',') || server.Contains('\\'))
+            throw new InvalidOperationException("Medialog SQL Server must be a host name or IP address without instance or port suffix.");
 
-        string? connectionString = null;
-        var protectedPath = Environment.ExpandEnvironmentVariables(
-            _options.ConnectionStringProtectedFilePath);
-        if (File.Exists(protectedPath))
+        var port = _options.Port;
+        if (port is < 1 or > 65535)
+            throw new InvalidOperationException("Medialog SQL TCP port must be between 1 and 65535.");
+
+        var database = _options.Database?.Trim();
+        if (string.IsNullOrWhiteSpace(database))
+            throw new InvalidOperationException("Medialog SQL database name is not configured.");
+
+        var builder = new SqlConnectionStringBuilder
         {
+            DataSource = $"tcp:{server},{port}",
+            InitialCatalog = database,
+            Encrypt = true,
+            TrustServerCertificate = false,
+            PersistSecurityInfo = false,
+            ApplicationIntent = ApplicationIntent.ReadOnly,
+            ConnectTimeout = Math.Clamp(_options.ConnectTimeoutSeconds, 5, 60),
+            ApplicationName = "Medialog Signing Service"
+        };
+
+        var authenticationMode = _options.AuthenticationMode?.Trim();
+        if (string.Equals(authenticationMode, "WindowsIntegrated", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.IntegratedSecurity = true;
+        }
+        else if (string.Equals(authenticationMode, "SqlServer", StringComparison.OrdinalIgnoreCase))
+        {
+            var username = _options.Username?.Trim();
+            if (string.IsNullOrWhiteSpace(username))
+                throw new InvalidOperationException("Medialog SQL username is required for SQL Server authentication.");
+
+            var protectedPath = Environment.ExpandEnvironmentVariables(
+                _options.PasswordProtectedFilePath);
+            if (!File.Exists(protectedPath))
+                throw new InvalidOperationException(
+                    "The DPAPI-protected Medialog SQL password file is missing. Run scripts/set-medialog-sql-connection.ps1.");
+
             byte[]? clearBytes = null;
             try
             {
                 var protectedBytes = File.ReadAllBytes(protectedPath);
                 clearBytes = ProtectedData.Unprotect(
                     protectedBytes, optionalEntropy: null, DataProtectionScope.LocalMachine);
-                connectionString = Encoding.UTF8.GetString(clearBytes);
+                var password = Encoding.UTF8.GetString(clearBytes);
+                if (string.IsNullOrEmpty(password))
+                    throw new InvalidOperationException("The protected Medialog SQL password is empty.");
+
+                builder.UserID = username;
+                builder.Password = password;
             }
             catch (CryptographicException)
             {
                 throw new InvalidOperationException(
-                    "The DPAPI-protected Medialog SQL connection file cannot be decrypted by this Windows machine.");
+                    "The DPAPI-protected Medialog SQL password file cannot be decrypted by this Windows machine.");
             }
             finally
             {
@@ -202,26 +239,11 @@ public sealed class MedialogDatabaseService
                     CryptographicOperations.ZeroMemory(clearBytes);
             }
         }
-
-        // Environment variable is a fallback intended primarily for Integrated Security.
-        // A provisioned DPAPI file always takes precedence for SQL Authentication.
-        if (string.IsNullOrWhiteSpace(connectionString))
-            connectionString = Environment.GetEnvironmentVariable(variableName);
-        if (string.IsNullOrWhiteSpace(connectionString))
-            throw new InvalidOperationException(
-                $"Medialog SQL connection is not configured. Set '{variableName}' or provision the DPAPI-protected connection file.");
-
-        var builder = new SqlConnectionStringBuilder(connectionString)
+        else
         {
-            Encrypt = true,
-            TrustServerCertificate = false,
-            PersistSecurityInfo = false,
-            ApplicationIntent = ApplicationIntent.ReadOnly,
-            ConnectTimeout = Math.Clamp(_options.ConnectTimeoutSeconds, 5, 60)
-        };
-
-        if (builder.InitialCatalog.Length == 0)
-            throw new InvalidOperationException("Medialog SQL connection string must specify Initial Catalog.");
+            throw new InvalidOperationException(
+                "Medialog SQL AuthenticationMode must be WindowsIntegrated or SqlServer.");
+        }
 
         return new SqlConnection(builder.ConnectionString);
     }
