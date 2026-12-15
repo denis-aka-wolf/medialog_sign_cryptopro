@@ -12,6 +12,7 @@ using Medialog.SigningService.Pki;
 using Microsoft.AspNetCore.Authentication.Certificate;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
+using Microsoft.AspNetCore.Http.Features;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,6 +26,12 @@ builder.Services.Configure<SigningServiceOptions>(
 builder.Services.AddSingleton<DailyJsonLog>();
 builder.Services.AddSingleton<BridgeProcessClient>();
 builder.Services.AddSingleton<ClientRegistryStore>();
+builder.Services.Configure<FormOptions>(options =>
+{
+    options.MultipartBodyLengthLimit = 34L * 1024 * 1024;
+    options.ValueLengthLimit = 64 * 1024;
+    options.MultipartHeadersLengthLimit = 16 * 1024;
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -72,7 +79,7 @@ PkiLifecycleManager pkiLifecycleManager = null!;
 
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.Limits.MaxRequestBodySize = 128 * 1024;
+    options.Limits.MaxRequestBodySize = 34L * 1024 * 1024;
     var bindAddressText = builder.Configuration["SigningService:Https:BindAddress"] ?? "0.0.0.0";
 if (!System.Net.IPAddress.TryParse(bindAddressText, out var bindAddress))
     throw new InvalidOperationException("SigningService:Https:BindAddress must be a valid IP address.");
@@ -1012,6 +1019,174 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
             statusCode: StatusCodes.Status503ServiceUnavailable);
     }
 }).RequireAuthorization("Admin");
+
+app.MapPost("/api/v1/admin/certificates/import-p7b", async (
+    HttpRequest request,
+    HttpContext httpContext,
+    CancellationToken cancellationToken) =>
+{
+    const long maxFileBytes = 32L * 1024 * 1024;
+    if (!request.HasFormContentType)
+        return Results.BadRequest(new { code = "MULTIPART_REQUIRED", message = "Ожидается multipart/form-data с полем certificateBundle." });
+
+    IFormCollection form;
+    try
+    {
+        form = await request.ReadFormAsync(cancellationToken);
+    }
+    catch (InvalidDataException)
+    {
+        return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Не удалось разобрать multipart/form-data." });
+    }
+
+    var file = form.Files.GetFile("certificateBundle");
+    if (file is null)
+        return Results.BadRequest(new { code = "CERTIFICATE_BUNDLE_REQUIRED", message = "Не передан файл certificateBundle." });
+    if (!string.Equals(Path.GetExtension(file.FileName), ".p7b", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { code = "INVALID_FILE_EXTENSION", message = "Допускаются только файлы с расширением .p7b." });
+    if (file.Length is < 1 or > maxFileBytes)
+        return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер P7B должен быть от 1 байта до 32 MiB." });
+
+    byte[] bundleBytes;
+    await using (var buffer = new MemoryStream((int)file.Length))
+    {
+        await file.CopyToAsync(buffer, cancellationToken);
+        if (buffer.Length != file.Length || buffer.Length > maxFileBytes)
+            return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Фактический размер файла не соответствует допустимому диапазону." });
+        bundleBytes = buffer.ToArray();
+    }
+
+    X509Certificate2Collection certificates;
+    try
+    {
+        certificates = new X509Certificate2Collection();
+        certificates.Import(bundleBytes);
+    }
+    catch (CryptographicException)
+    {
+        return Results.BadRequest(new { code = "INVALID_PKCS7", message = "Файл не является корректным PKCS#7/P7B набором сертификатов." });
+    }
+    finally
+    {
+        CryptographicOperations.ZeroMemory(bundleBytes);
+    }
+
+    if (certificates.Count == 0 || certificates.Count > 200)
+    {
+        foreach (var certificate in certificates) certificate.Dispose();
+        return Results.BadRequest(new { code = "INVALID_CERTIFICATE_COUNT", message = "P7B должен содержать от 1 до 200 сертификатов." });
+    }
+
+    var imported = new List<object>();
+    var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+    var identity = WindowsIdentity.GetCurrent();
+    var signerLocation = identity.User?.Value.StartsWith("S-1-5-80-", StringComparison.OrdinalIgnoreCase) == true ||
+                         identity.User?.Value is "S-1-5-18" or "S-1-5-19" or "S-1-5-20"
+        ? StoreLocation.LocalMachine
+        : StoreLocation.CurrentUser;
+
+    try
+    {
+        // Validate and classify the complete bundle before changing any certificate store.
+        var plan = certificates.Cast<X509Certificate2>().Select(certificate =>
+        {
+            if (certificate.HasPrivateKey)
+                throw new CryptographicException("PKCS#7 certificate unexpectedly contains a private key.");
+            var constraints = certificate.Extensions
+                .OfType<X509BasicConstraintsExtension>()
+                .FirstOrDefault();
+            var isCa = constraints?.CertificateAuthority == true;
+            var isSelfIssued = string.Equals(certificate.Subject, certificate.Issuer, StringComparison.OrdinalIgnoreCase);
+            var storeName = isCa
+                ? (isSelfIssued ? StoreName.Root : StoreName.CertificateAuthority)
+                : StoreName.My;
+            var storeLocation = storeName == StoreName.My ? signerLocation : StoreLocation.LocalMachine;
+            return (Certificate: certificate, StoreName: storeName, StoreLocation: storeLocation,
+                Kind: storeName == StoreName.Root ? "root" :
+                      storeName == StoreName.CertificateAuthority ? "intermediate" : "end-entity");
+        }).ToList();
+
+        foreach (var item in plan)
+        {
+            using var store = new X509Store(item.StoreName, item.StoreLocation);
+            store.Open(OpenFlags.ReadWrite);
+            var existing = store.Certificates.Find(
+                X509FindType.FindByThumbprint, item.Certificate.Thumbprint, validOnly: false);
+            var alreadyInstalled = existing.Count > 0;
+            foreach (var match in existing) match.Dispose();
+            if (!alreadyInstalled)
+                store.Add(item.Certificate);
+
+            imported.Add(new
+            {
+                thumbprint = item.Certificate.Thumbprint,
+                subject = item.Certificate.Subject,
+                issuer = item.Certificate.Issuer,
+                kind = item.Kind,
+                store = (item.StoreLocation == StoreLocation.LocalMachine ? "LocalMachine\\" : "CurrentUser\\") +
+                        (item.StoreName == StoreName.My ? "My" :
+                         item.StoreName == StoreName.Root ? "Root" : "CA"),
+                alreadyInstalled
+            });
+        }
+
+        await dailyLog.ServiceAsync("ADMIN_P7B_CERTIFICATES_IMPORTED", new
+        {
+            actor,
+            fileName = Path.GetFileName(file.FileName),
+            fileSizeBytes = file.Length,
+            certificateCount = imported.Count,
+            rootCertificates = imported.Count(x => x.ToString() is not null),
+            certificates = plan.Select(x => new
+            {
+                x.Certificate.Thumbprint,
+                kind = x.Kind,
+                store = x.StoreLocation + "\\" + x.StoreName.ToString()
+            }).ToArray()
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            success = true,
+            fileName = Path.GetFileName(file.FileName),
+            certificateCount = imported.Count,
+            signerStoreLocation = signerLocation.ToString(),
+            certificates = imported,
+            warning = "Импорт корневого CA в LocalMachine\\Root добавляет его в доверенные корневые центры Windows. Операция доступна только Admin и записывается в аудит. P7B не содержит закрытых ключей."
+        });
+    }
+    catch (UnauthorizedAccessException)
+    {
+        await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_DENIED",
+            "The Signing Service identity cannot write to one or more certificate stores.",
+            actor, cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "У учётной записи службы недостаточно прав для установки сертификатов.",
+            detail: "Проверьте права service identity на хранилища LocalMachine\\Root, LocalMachine\\CA и хранилище сертификатов подписанта.",
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+    catch (CryptographicException exception)
+    {
+        await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_FAILED",
+            exception.GetType().Name, actor, cancellationToken: CancellationToken.None);
+        return Results.BadRequest(new { code = "CERTIFICATE_IMPORT_FAILED", message = "Не удалось проверить или установить сертификаты из P7B." });
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_FAILED",
+            exception.GetType().Name, actor, cancellationToken: CancellationToken.None);
+        logger.LogError(exception, "P7B certificate import failed.");
+        return Results.Problem(title: "Не удалось установить сертификаты из P7B.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        foreach (var certificate in certificates)
+            certificate.Dispose();
+    }
+})
+.RequireAuthorization("Admin")
+.DisableAntiforgery();
 
 app.MapGet("/api/v1/admin/certificates", async (CancellationToken cancellationToken) =>
 {
