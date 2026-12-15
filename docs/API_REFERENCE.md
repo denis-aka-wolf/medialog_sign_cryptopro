@@ -225,7 +225,7 @@ Interaction logging switch действует в памяти процесса �
 
 ### GET /api/v1/admin/medialog/status
 
-Требует mTLS и роль Admin. Отдельно проверяет TCP-доступность Server:Port, затем SQL-аутентификацию и доступность ожидаемых колонок обеих таблиц. При успешном HTTP 200 тело содержит connected, tcpReachable, server, port, database, schema, authenticationMode и диагностическое сообщение без секретов. Если TCP доступен, но SQL-аутентификация или проверка схемы не прошла, HTTP остаётся 200, а connected=false. При отключённом адаптере или некорректной конфигурации возвращается 503.
+Требует mTLS и роль Admin. Отдельно проверяет TCP-доступность Server:Port, затем SQL-аутентификацию и доступность ожидаемых колонок обеих таблиц. При успешном HTTP 200 тело содержит connected, tcpReachable, server, port, database, schema, authenticationMode и диагностическое сообщение без секретов. При завершённой сетевой проверке HTTP 200 возвращается также при недоступном TCP или ошибке SQL; результат определяется по tcpReachable и connected. При отключённом адаптере или некорректной конфигурации возвращается 503.
 
 ### GET /api/v1/admin/medialog/snapshot
 
