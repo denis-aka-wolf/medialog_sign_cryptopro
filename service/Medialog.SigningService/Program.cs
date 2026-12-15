@@ -1161,7 +1161,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
     {
         await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_DENIED",
             "The Signing Service identity cannot write to one or more certificate stores.",
-            actor, cancellationToken: CancellationToken.None);
+            null, actor, cancellationToken: CancellationToken.None);
         return Results.Problem(
             title: "У учётной записи службы недостаточно прав для установки сертификатов.",
             detail: "Проверьте права service identity на хранилища LocalMachine\\Root, LocalMachine\\CA и хранилище сертификатов подписанта.",
@@ -1180,7 +1180,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
     catch (CryptographicException exception)
     {
         await dailyLog.ErrorAsync("ADMIN_P7B_CERTIFICATE_IMPORT_FAILED",
-            exception.GetType().Name, actor, cancellationToken: CancellationToken.None);
+            exception.GetType().Name, null, actor, cancellationToken: CancellationToken.None);
         return Results.BadRequest(new { code = "CERTIFICATE_IMPORT_FAILED", message = "Не удалось проверить или установить сертификаты из P7B." });
     }
     catch (Exception exception)
