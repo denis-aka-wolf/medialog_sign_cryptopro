@@ -1,8 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputPath = "$env:ProgramData\Medialog\SigningService\data\medialog-sql.connection",
-    [Parameter(Mandatory = $true)]
-    [string]$ServiceAccount
+    [string]$ServiceAccount = "NT SERVICE\MedialogSign"
 )
 
 $ErrorActionPreference = "Stop"
