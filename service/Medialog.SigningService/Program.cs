@@ -983,8 +983,14 @@ app.MapGet("/api/v1/admin/medialog/status", async (
         {
             actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown",
             status.Connected,
+            status.TcpReachable,
+            status.Server,
+            status.Port,
             status.Database,
-            status.Schema
+            status.Schema,
+            status.AuthenticationMode,
+            status.SqlErrorNumber,
+            status.Diagnostic
         }, cancellationToken);
         return Results.Ok(status);
     }
