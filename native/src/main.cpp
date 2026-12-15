@@ -300,7 +300,7 @@ static std::string ListCertificates() {
         for (size_t offset = serial.size(); offset >= 2; offset -= 2) {
             canonicalSerial.append(serial, offset - 2, 2);
         }
-        serial = std::move(canonicalSerial);
+        serial.swap(canonicalSerial);
         if (!first) out << ','; first = false;
         out << "{\"thumbprint\":" << JsonEscape(thumb)
             << ",\"subjectName\":" << JsonEscape(WideToUtf8(CertName(c, CERT_NAME_SIMPLE_DISPLAY_TYPE)))
