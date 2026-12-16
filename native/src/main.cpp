@@ -210,11 +210,18 @@ static HCERTSTORE OpenLegacyMachineMyStore() {
 }
 static PCCERT_CONTEXT FindCertificateInStore(HCERTSTORE store, const std::string& normalized) {
     PCCERT_CONTEXT current = nullptr;
+    PCCERT_CONTEXT publicOnly = nullptr;
     while ((current = CertEnumCertificatesInStore(store, current)) != nullptr) {
-        if (Thumbprint(current) == normalized) return current;
+        if (Thumbprint(current) != normalized) continue;
+        if (HasPrivateKeyLink(current)) {
+            if (publicOnly) CertFreeCertificateContext(publicOnly);
+            return current;
+        }
+        if (!publicOnly) publicOnly = CertDuplicateCertificateContext(current);
     }
-    return nullptr;
+    return publicOnly;
 }
+
 static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& requested) {
     std::string normalized;
     for (unsigned char c : requested)
@@ -299,6 +306,12 @@ static std::string ListCertificates() {
             std::string thumb = Thumbprint(c);
             if (seen.find(thumb) != seen.end()) continue;
             bool hasKey = HasPrivateKeyLink(c);
+            if (!hasKey) {
+                auto* sameStoreMatch = FindCertificateInStore(source, thumb);
+                const bool sameStoreHasKey = sameStoreMatch && HasPrivateKeyLink(sameStoreMatch);
+                if (sameStoreMatch) CertFreeCertificateContext(sameStoreMatch);
+                if (sameStoreHasKey) continue;
+            }
             if (!hasKey && source == store && legacy) {
                 auto* legacyMatch = FindCertificateInStore(legacy, thumb);
                 const bool legacyHasKey = legacyMatch && HasPrivateKeyLink(legacyMatch);
