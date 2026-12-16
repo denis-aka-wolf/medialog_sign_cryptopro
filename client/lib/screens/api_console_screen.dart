@@ -195,7 +195,7 @@ final _ops = <_Op>[
       _Field('certificateBundle', 'PKCS#12 file (.pfx/.p12)', file: true),
       _Field('password', 'PKCS#12 password', secret: true),
     ],
-    note: 'multipart/form-data: certificateBundle + password. Требуется Admin и mTLS. Пароль не записывается в аудит. Корневой сертификат из PFX автоматически не добавляется в доверенные корни.',
+    note: 'multipart/form-data: certificateBundle + password. Требуется Admin и mTLS. Пароль не записывается в аудит. Корневой сертификат из PFX автоматически не добавляется в доверенные корни. Если цепочка ещё не доверена, отдельно установите проверенный P7B через соседнюю операцию.',
   ),
   _Op(
     'Install certificates from PKCS#7 (.p7b)',
