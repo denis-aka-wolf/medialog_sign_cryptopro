@@ -221,20 +221,30 @@ static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& reque
         if (std::isxdigit(c)) normalized.push_back(static_cast<char>(std::toupper(c)));
     if (normalized.empty())
         throw BridgeError("CERTIFICATE_THUMBPRINT_REQUIRED", "Не указан thumbprint сертификата.");
-    if (auto* currentUserCertificate = FindCertificateInStore(store, normalized))
+
+    PCCERT_CONTEXT currentUserCertificate = FindCertificateInStore(store, normalized);
+    if (currentUserCertificate && HasPrivateKeyLink(currentUserCertificate))
         return currentUserCertificate;
 
-    // Backward compatibility: existing installations may still have signer
-    // certificates in LocalMachine\MY. New imports are written to CurrentUser\MY.
+    // Prefer a usable legacy machine-store entry over a same-thumbprint
+    // public-only certificate in CurrentUser\MY.
     HCERTSTORE legacy = OpenLegacyMachineMyStore();
-    if (legacy) {
-        auto* certificate = FindCertificateInStore(legacy, normalized);
-        CertCloseStore(legacy, 0);
-        if (certificate) return certificate;
+    PCCERT_CONTEXT legacyCertificate = legacy
+        ? FindCertificateInStore(legacy, normalized)
+        : nullptr;
+    if (legacy) CertCloseStore(legacy, 0);
+
+    if (legacyCertificate && HasPrivateKeyLink(legacyCertificate)) {
+        if (currentUserCertificate) CertFreeCertificateContext(currentUserCertificate);
+        return legacyCertificate;
     }
+    if (legacyCertificate) CertFreeCertificateContext(legacyCertificate);
+    if (currentUserCertificate) return currentUserCertificate;
+
     throw BridgeError("CERTIFICATE_NOT_FOUND",
         "Сертификат с указанным thumbprint не найден в CurrentUser\\MY или legacy LocalMachine\\MY.");
 }
+
 static std::string LastErrorHex(DWORD e);
 static std::vector<BYTE> ReadFile(const std::string& utf8Path) {
     fs::path p(Utf8ToWide(utf8Path)); std::ifstream f(p, std::ios::binary);
@@ -287,8 +297,15 @@ static std::string ListCertificates() {
         PCCERT_CONTEXT c = nullptr;
         while ((c = CertEnumCertificatesInStore(source, c)) != nullptr) {
             std::string thumb = Thumbprint(c);
-            if (!seen.insert(thumb).second) continue;
+            if (seen.find(thumb) != seen.end()) continue;
             bool hasKey = HasPrivateKeyLink(c);
+            if (!hasKey && source == store && legacy) {
+                auto* legacyMatch = FindCertificateInStore(legacy, thumb);
+                const bool legacyHasKey = legacyMatch && HasPrivateKeyLink(legacyMatch);
+                if (legacyMatch) CertFreeCertificateContext(legacyMatch);
+                if (legacyHasKey) continue;
+            }
+            seen.insert(thumb);
             FILETIME now{}; GetSystemTimeAsFileTime(&now);
             bool validNow = CompareFileTime(&now, &c->pCertInfo->NotBefore) >= 0 &&
                             CompareFileTime(&now, &c->pCertInfo->NotAfter) <= 0;
