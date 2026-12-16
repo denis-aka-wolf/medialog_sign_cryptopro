@@ -1595,14 +1595,19 @@ internal static class Program
 
     private static (int ExitCode, string Output) RunProcess(string file, string arguments)
     {
+        // Native Windows command-line tools such as sc.exe and icacls.exe write
+        // localized text using the system OEM code page when stdout is redirected.
+        // Decoding that output as UTF-8 corrupts Russian diagnostics and error text.
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var commandOutputEncoding = System.Text.Encoding.GetEncoding(checked((int)Native.GetOEMCP()));
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo(file, arguments)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-                StandardErrorEncoding = System.Text.Encoding.UTF8
+                StandardOutputEncoding = commandOutputEncoding,
+                StandardErrorEncoding = commandOutputEncoding
             }
         };
         process.Start();
@@ -1681,6 +1686,9 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetOEMCP();
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct LsaObjectAttributes
         {
