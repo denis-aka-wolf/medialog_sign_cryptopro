@@ -1054,7 +1054,10 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         while ((section = await reader.ReadNextSectionAsync(cancellationToken)) is not null)
         {
             if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition))
+            {
+                ClearMultipartSecrets();
                 return Results.BadRequest(new { code = "INVALID_MULTIPART_SECTION", message = "Некорректный заголовок multipart-части." });
+            }
 
             var fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
             if (string.Equals(fieldName, "certificateBundle", StringComparison.Ordinal))
@@ -1095,6 +1098,8 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                     CryptographicOperations.ZeroMemory(chunk);
                 }
                 uploadedBytes = buffer.ToArray();
+                if (buffer.TryGetBuffer(out var fileBuffer))
+                    CryptographicOperations.ZeroMemory(fileBuffer.AsSpan(0, checked((int)buffer.Length)));
                 if (uploadedBytes.Length == 0)
                 {
                     ClearMultipartSecrets();
@@ -1112,10 +1117,14 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                 await section.Body.CopyToAsync(passwordBuffer, cancellationToken);
                 if (passwordBuffer.Length > 16 * 1024)
                 {
+                    if (passwordBuffer.TryGetBuffer(out var oversizedPasswordBuffer))
+                        CryptographicOperations.ZeroMemory(oversizedPasswordBuffer.AsSpan(0, checked((int)passwordBuffer.Length)));
                     ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
                 }
                 passwordBytes = passwordBuffer.ToArray();
+                if (passwordBuffer.TryGetBuffer(out var passwordBufferSegment))
+                    CryptographicOperations.ZeroMemory(passwordBufferSegment.AsSpan(0, checked((int)passwordBuffer.Length)));
             }
             else
             {
