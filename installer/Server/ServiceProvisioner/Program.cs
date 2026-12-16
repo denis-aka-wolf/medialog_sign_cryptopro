@@ -1606,16 +1606,34 @@ internal static class Program
             throw new UnauthorizedAccessException("Для установки серверной службы нужны права администратора.");
     }
 
+    private static System.Text.Encoding GetWindowsCommandOutputEncoding()
+    {
+        // sc.exe, icacls.exe and netsh.exe write redirected console output using
+        // the active Windows OEM code page, not UTF-8. Decode that byte stream
+        // explicitly so localized Windows messages remain readable in diagnostics
+        // and in installer error dialogs.
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+        var codePage = Native.GetOEMCP();
+        if (codePage == 0)
+            codePage = Native.GetACP();
+
+        return System.Text.Encoding.GetEncoding(
+            checked((int)codePage),
+            System.Text.EncoderFallback.ReplacementFallback,
+            System.Text.DecoderFallback.ReplacementFallback);
+    }
+
     private static (int ExitCode, string Output) RunProcess(string file, string arguments)
     {
+        var commandOutputEncoding = GetWindowsCommandOutputEncoding();
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo(file, arguments)
             {
                 UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardOutput = true, RedirectStandardError = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
-                StandardErrorEncoding = System.Text.Encoding.UTF8
+                StandardOutputEncoding = commandOutputEncoding,
+                StandardErrorEncoding = commandOutputEncoding
             }
         };
         process.Start();
@@ -1694,6 +1712,12 @@ internal static class Program
 
     private static class Native
     {
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetOEMCP();
+
+        [DllImport("kernel32.dll")]
+        internal static extern uint GetACP();
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct LsaObjectAttributes
         {
