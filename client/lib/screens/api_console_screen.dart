@@ -29,9 +29,10 @@ class _Field {
     this.initial = '',
     this.multiline = false,
     this.file = false,
+    this.secret = false,
   });
   final String name, label, initial;
-  final bool multiline, file;
+  final bool multiline, file, secret;
 }
 
 class _Op {
@@ -182,6 +183,19 @@ final _ops = <_Op>[
     '/api/v1/admin/certificates',
     description: 'Получает список сертификатов, доступных серверной стороне через CryptoPro. Используется для выбора сертификата подписанта и диагностики доступности сертификатного хранилища.',
     mtls: true,
+  ),
+  _Op(
+    'Install signing key from PKCS#12 (.pfx/.p12)',
+    'POST',
+    '/api/v1/admin/certificates/import-pkcs12',
+    description: 'Передаёт серверу PKCS#12 контейнер с сертификатом и закрытым ключом. Служба импортирует ключ в CryptoPro/Windows machine keyset под собственной Windows identity, устанавливает сертификат в LocalMachine\\MY и проверяет реальную CAdES-подпись.',
+    mtls: true,
+    multipart: true,
+    fields: [
+      _Field('certificateBundle', 'PKCS#12 file (.pfx/.p12)', file: true),
+      _Field('password', 'PKCS#12 password', secret: true),
+    ],
+    note: 'multipart/form-data: certificateBundle + password. Требуется Admin и mTLS. Пароль не записывается в аудит. Корневой сертификат из PFX автоматически не добавляется в доверенные корни.',
   ),
   _Op(
     'Install certificates from PKCS#7 (.p7b)',
@@ -498,7 +512,9 @@ $dialog = New-Object System.Windows.Forms.OpenFileDialog
 $dialog.Title = 'Select file for Medialog Signing Service'
 $dialog.CheckFileExists = $true
 $dialog.Multiselect = $false
-if ($env:MEDIALOG_P7B_PICKER -eq '1') {
+if ($env:MEDIALOG_CERTIFICATE_PICKER -eq 'pkcs12') {
+  $dialog.Filter = 'PKCS#12 signing key (*.pfx;*.p12)|*.pfx;*.p12'
+} elseif ($env:MEDIALOG_CERTIFICATE_PICKER -eq 'p7b') {
   $dialog.Filter = 'PKCS#7 certificate bundle (*.p7b)|*.p7b'
 } else {
   $dialog.Filter = 'All files (*.*)|*.*'
@@ -512,7 +528,10 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'powershell.exe',
         ['-NoProfile', '-STA', '-Command', script],
         environment: {
-          if (field.name == 'certificateBundle') 'MEDIALOG_P7B_PICKER': '1',
+          if (field.name == 'certificateBundle' &&
+              _ops[i].title.contains('PKCS#12')) 'MEDIALOG_CERTIFICATE_PICKER': 'pkcs12',
+          if (field.name == 'certificateBundle' &&
+              _ops[i].title.contains('PKCS#7')) 'MEDIALOG_CERTIFICATE_PICKER': 'p7b',
         },
         runInShell: false,
       );
@@ -654,16 +673,22 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             '--$boundary\r\nContent-Disposition: form-data; name="${f.name}"; filename="$name"\r\nContent-Type: application/octet-stream\r\n\r\n',
           ),
         );
-        if (f.name == 'certificateBundle' &&
-            !name.toLowerCase().endsWith('.p7b')) {
-          throw const FormatException(
-            'Для установки сертификатов требуется файл с расширением .p7b.',
-          );
+        if (f.name == 'certificateBundle') {
+          final lowerName = name.toLowerCase();
+          final isPkcs12 = _ops[i].title.contains('PKCS#12');
+          final validExtension = isPkcs12
+              ? lowerName.endsWith('.pfx') || lowerName.endsWith('.p12')
+              : lowerName.endsWith('.p7b');
+          if (!validExtension) {
+            throw FormatException(isPkcs12
+                ? 'Для переноса закрытого ключа выберите .pfx или .p12.'
+                : 'Для установки цепочки сертификатов выберите .p7b.');
+          }
         }
         final fileBytes = await file.readAsBytes();
         if (fileBytes.isEmpty || fileBytes.length > 32 * 1024 * 1024) {
           throw const FormatException(
-            'Размер файла .p7b должен быть от 1 байта до 32 МиБ.',
+            'Размер файла должен быть от 1 байта до 32 МиБ.',
           );
         }
         builder.add(fileBytes);
@@ -1153,6 +1178,9 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                       controller: _field(i, f.name),
                       minLines: f.multiline ? 3 : 1,
                       maxLines: f.multiline ? 8 : 1,
+                      obscureText: f.secret,
+                      enableSuggestions: !f.secret,
+                      autocorrect: !f.secret,
                       decoration: InputDecoration(
                         labelText: f.label,
                         border: const OutlineInputBorder(),
