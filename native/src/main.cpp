@@ -194,32 +194,6 @@ static bool HasPrivateKeyLink(PCCERT_CONTEXT c) {
     return CertGetCertificateContextProperty(c, CERT_KEY_PROV_INFO_PROP_ID, nullptr, &n) != FALSE ||
            CertGetCertificateContextProperty(c, CERT_KEY_CONTEXT_PROP_ID, nullptr, &n) != FALSE;
 }
-static std::wstring CurrentProcessUserSid() {
-    HANDLE token = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
-        throw BridgeError("TOKEN_QUERY_FAILED", "Не удалось определить Windows identity Native Bridge.");
-    DWORD required = 0;
-    GetTokenInformation(token, TokenUser, nullptr, 0, &required);
-    std::vector<BYTE> buffer(required);
-    if (!required || !GetTokenInformation(token, TokenUser, buffer.data(), required, &required)) {
-        CloseHandle(token);
-        throw BridgeError("TOKEN_QUERY_FAILED", "Не удалось прочитать SID Windows identity Native Bridge.");
-    }
-    CloseHandle(token);
-    LPWSTR sidText = nullptr;
-    auto* tokenUser = reinterpret_cast<TOKEN_USER*>(buffer.data());
-    if (!ConvertSidToStringSidW(tokenUser->User.Sid, &sidText))
-        throw BridgeError("TOKEN_SID_CONVERSION_FAILED", "Не удалось преобразовать SID Windows identity Native Bridge.");
-    std::wstring result(sidText);
-    LocalFree(sidText);
-    return result;
-}
-static bool UseCurrentUserSignerStore() {
-    // Signing certificates are scoped to the service/user profile. The service
-    // already creates and reads its TLS/CA keys in CurrentUser\MY. This avoids
-    // granting a non-admin service identity write access to machine stores.
-    return true;
-}
 static std::string SignerStoreLabel() { return "CurrentUser\\MY"; }
 static HCERTSTORE OpenMyStore() {
     HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
