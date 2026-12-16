@@ -1093,8 +1093,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
     }
 
     var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
-    var signerStore = StoreLocation.LocalMachine;
-    var installedThumbprints = new List<string>();
+    var signerStoreLocation = StoreLocation.LocalMachine;
     string? temporaryDirectory = null;
     try
     {
@@ -1118,18 +1117,17 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
 
         // Install the end-entity certificate in the same machine store read by
         // Native Bridge for the NT SERVICE\MedialogSign service identity.
-        using (var signerStore = new X509Store(StoreName.My, signerStore))
+        using (var signerCertificateStore = new X509Store(StoreName.My, signerStoreLocation))
         {
-            signerStore.Open(OpenFlags.ReadWrite);
-            var existing = signerStore.Certificates.Find(
+            signerCertificateStore.Open(OpenFlags.ReadWrite);
+            var existing = signerCertificateStore.Certificates.Find(
                 X509FindType.FindByThumbprint, signerCertificate.Thumbprint, validOnly: false);
             var alreadyInstalledWithKey = existing.Cast<X509Certificate2>()
                 .Any(certificate => certificate.HasPrivateKey);
             foreach (var match in existing) match.Dispose();
             if (!alreadyInstalledWithKey)
             {
-                signerStore.Add(signerCertificate);
-                installedThumbprints.Add(signerCertificate.Thumbprint);
+                signerCertificateStore.Add(signerCertificate);
             }
         }
 
