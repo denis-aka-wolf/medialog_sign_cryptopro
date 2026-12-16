@@ -204,7 +204,7 @@ static HCERTSTORE OpenMyStore() {
 }
 static HCERTSTORE OpenLegacyMachineMyStore() {
     HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
-        CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+        CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG | CERT_STORE_READONLY_FLAG, L"MY");
     if (!s) return nullptr;
     return s;
 }
