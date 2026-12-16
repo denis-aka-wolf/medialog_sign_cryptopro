@@ -730,6 +730,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     final op = _ops[i];
     if (_busy.contains(i)) return;
     setState(() => _busy.add(i));
+    Uint8List? sensitiveRequestBody;
     try {
       final path = _path(i);
       final uri = _uri(path);
@@ -741,11 +742,10 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
             'Нет сертификата с private key и clientAuth в CurrentUser\\\\MY. Для первого администратора сначала выполните AdminBootstrap.',
           );
         final headers = <String, String>{'Accept': '*/*'};
-        Uint8List? body;
         if (op.multipart) {
-          body = await _multipartBytes(i, op);
+          sensitiveRequestBody = await _multipartBytes(i, op);
           final first = utf8.decode(
-            body.take(100).toList(),
+            sensitiveRequestBody!.take(100).toList(),
             allowMalformed: true,
           );
           final match = RegExp(r'^--(medialog-[^\r\n]+)').firstMatch(first);
@@ -757,15 +757,16 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
               'multipart/form-data; boundary=${match.group(1)}';
         } else if (op.method != 'GET') {
           headers['Content-Type'] = 'application/json; charset=utf-8';
-          body = Uint8List.fromList(utf8.encode(jsonEncode(_body(i, op))));
+          sensitiveRequestBody = Uint8List.fromList(utf8.encode(jsonEncode(_body(i, op))));
         }
         final native = await NativeMtlsClient.request(
           method: op.method,
           url: uri.toString(),
           thumbprint: thumbprint,
           headers: headers,
-          body: body,
+          body: sensitiveRequestBody,
         );
+        sensitiveRequestBody?.fillRange(0, sensitiveRequestBody.length, 0);
         final status = native['statusCode'] as int? ?? 0;
         final rawHeaders = native['headers'] as String? ?? '';
         final bytes = (native['body'] as Uint8List?) ?? Uint8List(0);
@@ -818,6 +819,8 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     } catch (e) {
       setState(() => _results[i] = 'ERROR\n$e');
     } finally {
+      sensitiveRequestBody?.fillRange(0, sensitiveRequestBody.length, 0);
+      if (op.title.contains('PKCS#12')) _field(i, 'password').clear();
       if (mounted) setState(() => _busy.remove(i));
     }
   }
