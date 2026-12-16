@@ -1114,18 +1114,25 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                     return Results.BadRequest(new { code = "DUPLICATE_PASSWORD_FIELD", message = "Поле password должно передаваться один раз." });
                 }
                 await using var passwordBuffer = new MemoryStream();
+                var passwordChunk = new byte[4096];
                 try
                 {
-                    await section.Body.CopyToAsync(passwordBuffer, cancellationToken);
-                    if (passwordBuffer.Length > 16 * 1024)
+                    while (true)
                     {
-                        ClearMultipartSecrets();
-                        return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
+                        var read = await section.Body.ReadAsync(passwordChunk, cancellationToken);
+                        if (read == 0) break;
+                        if (passwordBuffer.Length + read > 16 * 1024)
+                        {
+                            ClearMultipartSecrets();
+                            return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
+                        }
+                        await passwordBuffer.WriteAsync(passwordChunk.AsMemory(0, read), cancellationToken);
                     }
                     passwordBytes = passwordBuffer.ToArray();
                 }
                 finally
                 {
+                    CryptographicOperations.ZeroMemory(passwordChunk);
                     if (passwordBuffer.TryGetBuffer(out var passwordBufferSegment))
                         CryptographicOperations.ZeroMemory(passwordBufferSegment.Array!.AsSpan(passwordBufferSegment.Offset, checked((int)passwordBuffer.Length)));
                 }
