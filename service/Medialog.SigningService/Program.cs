@@ -1096,10 +1096,10 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                 finally
                 {
                     CryptographicOperations.ZeroMemory(chunk);
+                    if (buffer.TryGetBuffer(out var fileBuffer))
+                        CryptographicOperations.ZeroMemory(fileBuffer.AsSpan(0, checked((int)buffer.Length)));
                 }
                 uploadedBytes = buffer.ToArray();
-                if (buffer.TryGetBuffer(out var fileBuffer))
-                    CryptographicOperations.ZeroMemory(fileBuffer.AsSpan(0, checked((int)buffer.Length)));
                 if (uploadedBytes.Length == 0)
                 {
                     ClearMultipartSecrets();
@@ -1114,17 +1114,21 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                     return Results.BadRequest(new { code = "DUPLICATE_PASSWORD_FIELD", message = "Поле password должно передаваться один раз." });
                 }
                 await using var passwordBuffer = new MemoryStream();
-                await section.Body.CopyToAsync(passwordBuffer, cancellationToken);
-                if (passwordBuffer.Length > 16 * 1024)
+                try
                 {
-                    if (passwordBuffer.TryGetBuffer(out var oversizedPasswordBuffer))
-                        CryptographicOperations.ZeroMemory(oversizedPasswordBuffer.AsSpan(0, checked((int)passwordBuffer.Length)));
-                    ClearMultipartSecrets();
-                    return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
+                    await section.Body.CopyToAsync(passwordBuffer, cancellationToken);
+                    if (passwordBuffer.Length > 16 * 1024)
+                    {
+                        ClearMultipartSecrets();
+                        return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
+                    }
+                    passwordBytes = passwordBuffer.ToArray();
                 }
-                passwordBytes = passwordBuffer.ToArray();
-                if (passwordBuffer.TryGetBuffer(out var passwordBufferSegment))
-                    CryptographicOperations.ZeroMemory(passwordBufferSegment.AsSpan(0, checked((int)passwordBuffer.Length)));
+                finally
+                {
+                    if (passwordBuffer.TryGetBuffer(out var passwordBufferSegment))
+                        CryptographicOperations.ZeroMemory(passwordBufferSegment.AsSpan(0, checked((int)passwordBuffer.Length)));
+                }
             }
             else
             {
