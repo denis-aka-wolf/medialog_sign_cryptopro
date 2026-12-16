@@ -1226,6 +1226,19 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         if (basicConstraints?.CertificateAuthority == true)
             return Results.BadRequest(new { code = "CA_CERTIFICATE_CANNOT_SIGN", message = "CA-сертификат нельзя импортировать как сертификат подписанта." });
 
+        var now = DateTime.UtcNow;
+        if (now < signerCertificate.NotBefore.ToUniversalTime() ||
+            now > signerCertificate.NotAfter.ToUniversalTime())
+            return Results.BadRequest(new { code = "SIGNER_CERTIFICATE_OUTSIDE_VALIDITY", message = "Сертификат подписанта не действует на текущую дату." });
+
+        var keyUsage = signerCertificate.Extensions.OfType<X509KeyUsageExtension>().FirstOrDefault();
+        if (keyUsage is not null && (keyUsage.KeyUsages & X509KeyUsageFlags.DigitalSignature) == 0)
+            return Results.BadRequest(new { code = "SIGNER_CERTIFICATE_KEY_USAGE_INVALID", message = "Сертификат не разрешает цифровую подпись (DigitalSignature)." });
+
+        var publicKeyOid = signerCertificate.PublicKey.Oid.Value;
+        if (publicKeyOid is not ("1.2.643.2.2.19" or "1.2.643.7.1.1.1.1" or "1.2.643.7.1.1.1.2"))
+            return Results.BadRequest(new { code = "UNSUPPORTED_SIGNING_KEY_ALGORITHM", message = "Поддерживаются только ГОСТ 2001 и ГОСТ 2012-256/512, реализованные Native Bridge." });
+
         // Install the end-entity certificate in the service profile read by Native Bridge.
         using (var signerCertificateStore = new X509Store(StoreName.My, signerStoreLocation))
         {
