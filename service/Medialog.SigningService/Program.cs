@@ -1098,7 +1098,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                 {
                     CryptographicOperations.ZeroMemory(chunk);
                     if (buffer.TryGetBuffer(out var fileBuffer))
-                        CryptographicOperations.ZeroMemory(fileBuffer.AsSpan(0, checked((int)buffer.Length)));
+                        CryptographicOperations.ZeroMemory(fileBuffer.Array!.AsSpan(fileBuffer.Offset, checked((int)buffer.Length)));
                 }
                 if (uploadedBytes is null || uploadedBytes.Length == 0)
                 {
@@ -1127,7 +1127,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                 finally
                 {
                     if (passwordBuffer.TryGetBuffer(out var passwordBufferSegment))
-                        CryptographicOperations.ZeroMemory(passwordBufferSegment.AsSpan(0, checked((int)passwordBuffer.Length)));
+                        CryptographicOperations.ZeroMemory(passwordBufferSegment.Array!.AsSpan(passwordBufferSegment.Offset, checked((int)passwordBuffer.Length)));
                 }
             }
             else
