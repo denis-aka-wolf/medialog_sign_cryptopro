@@ -826,7 +826,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       setState(() => _results[i] = 'ERROR\n$e');
     } finally {
       sensitiveRequestBody?.fillRange(0, sensitiveRequestBody.length, 0);
-      if (op.title.contains('PKCS#12')) _field(i, 'password').clear();
+      if (mounted && op.title.contains('PKCS#12')) _field(i, 'password').clear();
       if (mounted) setState(() => _busy.remove(i));
     }
   }
