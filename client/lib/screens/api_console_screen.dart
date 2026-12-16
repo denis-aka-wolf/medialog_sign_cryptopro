@@ -188,7 +188,7 @@ final _ops = <_Op>[
     'Install signing key from PKCS#12 (.pfx/.p12)',
     'POST',
     '/api/v1/admin/certificates/import-pkcs12',
-    description: 'Передаёт серверу PKCS#12 контейнер с сертификатом и закрытым ключом. Служба импортирует ключ в CryptoPro/Windows machine keyset под собственной Windows identity, устанавливает сертификат в LocalMachine\\MY и проверяет реальную CAdES-подпись.',
+    description: 'Передаёт серверу PKCS#12 контейнер с сертификатом и закрытым ключом. Служба импортирует ключ в CryptoPro/Windows machine keyset под собственной Windows identity, устанавливает сертификат в CurrentUser\\MY профиля службы и проверяет реальную CAdES-подпись.',
     mtls: true,
     multipart: true,
     fields: [
@@ -635,7 +635,8 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
       'multipart/form-data; boundary=$boundary',
     );
     for (final f in op.fields) {
-      final v = _field(i, f.name).text.trim();
+      final rawValue = _field(i, f.name).text;
+      final v = f.secret ? rawValue : rawValue.trim();
       if (v.isEmpty && f.name == 'tspUrl') continue;
       if (v.isEmpty) throw FormatException('Заполните ${f.label}.');
       if (f.file) {
@@ -661,7 +662,8 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
         'medialog-${Random.secure().nextInt(1 << 32)}-${DateTime.now().microsecondsSinceEpoch}';
     final builder = BytesBuilder(copy: false);
     for (final f in op.fields) {
-      final v = _field(i, f.name).text.trim();
+      final rawValue = _field(i, f.name).text;
+      final v = f.secret ? rawValue : rawValue.trim();
       if (v.isEmpty && f.name == 'tspUrl') continue;
       if (v.isEmpty) throw FormatException('Заполните ${f.label}.');
       if (f.file) {
