@@ -1096,11 +1096,11 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
     try
     {
         var privateKeyCertificates = certificates.Cast<X509Certificate2>()
-            .Where(certificate => certificate.HasPrivateKey &&
-                certificate.Extensions.OfType<X509BasicConstraintsExtension>()
-                    .FirstOrDefault()?.CertificateAuthority != true)
+            .Where(certificate => certificate.HasPrivateKey)
             .ToList();
-        if (privateKeyCertificates.Count != 1)
+        if (privateKeyCertificates.Count != 1 ||
+            privateKeyCertificates[0].Extensions.OfType<X509BasicConstraintsExtension>()
+                .FirstOrDefault()?.CertificateAuthority == true)
             return Results.BadRequest(new
             {
                 code = "PKCS12_SIGNER_CERTIFICATE_COUNT",
@@ -1187,7 +1187,6 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             fileSizeBytes = file.Length,
             thumbprint = signerCertificate.Thumbprint,
             subject = signerCertificate.Subject,
-            provider = signerCertificate.GetNameInfo(X509NameType.SimpleName, false),
             signerStore = "CurrentUser\\MY",
             intermediateCount = intermediates.Count,
             cadesTest = "passed"
@@ -1384,7 +1383,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
             certificateCount = imported.Count,
             signerStoreLocation = signerLocation.ToString(),
             certificates = imported,
-            warning = "Импорт корневого CA в LocalMachine\\Root добавляет его в доверенные корневые центры Windows. Операция доступна только Admin и записывается в аудит. P7B не содержит закрытых ключей."
+            warning = "Корневой CA устанавливается только в CurrentUser\\Root профиля службы, не во все Windows-пользователи. Операция доступна только Admin и записывается в аудит. P7B не содержит закрытых ключей."
         });
     }
     catch (UnauthorizedAccessException)
@@ -1394,7 +1393,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
             null, actor, cancellationToken: CancellationToken.None);
         return Results.Problem(
             title: "У учётной записи службы недостаточно прав для установки сертификатов.",
-            detail: "Проверьте права service identity на хранилища LocalMachine\\Root, LocalMachine\\CA и хранилище сертификатов подписанта.",
+            detail: "Проверьте права service identity на CurrentUser\\Root, CurrentUser\\CA и CurrentUser\\MY.",
             statusCode: StatusCodes.Status403Forbidden);
     }
     catch (CryptographicException exception) when ((exception.HResult & 0xFFFF) == 5)
