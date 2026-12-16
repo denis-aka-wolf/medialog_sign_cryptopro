@@ -1038,7 +1038,12 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
 
     byte[]? uploadedBytes = null;
     string? uploadedFileName = null;
-    string? passwordText = null;
+    byte[]? passwordBytes = null;
+    void ClearMultipartSecrets()
+    {
+        if (uploadedBytes is not null) CryptographicOperations.ZeroMemory(uploadedBytes);
+        if (passwordBytes is not null) CryptographicOperations.ZeroMemory(passwordBytes);
+    }
     try
     {
         var reader = new MultipartReader(boundary, httpContext.Request.Body)
@@ -1055,61 +1060,103 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             if (string.Equals(fieldName, "certificateBundle", StringComparison.Ordinal))
             {
                 if (!disposition.FileName.HasValue || uploadedBytes is not null)
+                {
+                    ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "INVALID_KEYSTORE_PART", message = "Должна быть передана ровно одна файловая часть certificateBundle." });
+                }
 
                 uploadedFileName = Path.GetFileName(HeaderUtilities.RemoveQuotes(disposition.FileName).Value ?? "certificate.pfx");
                 var extension = Path.GetExtension(uploadedFileName);
                 if (!string.Equals(extension, ".pfx", StringComparison.OrdinalIgnoreCase) &&
                     !string.Equals(extension, ".p12", StringComparison.OrdinalIgnoreCase))
+                {
+                    ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "INVALID_FILE_EXTENSION", message = "Для переноса закрытого ключа требуется PKCS#12 файл .pfx или .p12." });
+                }
 
                 await using var buffer = new MemoryStream();
                 var chunk = new byte[81920];
-                while (true)
+                try
                 {
-                    var read = await section.Body.ReadAsync(chunk, cancellationToken);
-                    if (read == 0) break;
-                    if (buffer.Length + read > maxFileBytes)
-                        return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер PKCS#12 не должен превышать 32 MiB." });
-                    await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+                    while (true)
+                    {
+                        var read = await section.Body.ReadAsync(chunk, cancellationToken);
+                        if (read == 0) break;
+                        if (buffer.Length + read > maxFileBytes)
+                        {
+                            ClearMultipartSecrets();
+                            return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер PKCS#12 не должен превышать 32 MiB." });
+                        }
+                        await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+                    }
                 }
-                CryptographicOperations.ZeroMemory(chunk);
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(chunk);
+                }
                 uploadedBytes = buffer.ToArray();
                 if (uploadedBytes.Length == 0)
+                {
+                    ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "PKCS#12 файл пуст." });
+                }
             }
             else if (string.Equals(fieldName, "password", StringComparison.Ordinal))
             {
-                if (passwordText is not null)
+                if (passwordBytes is not null)
+                {
+                    ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "DUPLICATE_PASSWORD_FIELD", message = "Поле password должно передаваться один раз." });
-                using var passwordReader = new StreamReader(section.Body, System.Text.Encoding.UTF8,
-                    detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
-                passwordText = await passwordReader.ReadToEndAsync(cancellationToken);
-                if (passwordText.Length > 4096)
-                    return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина пароля PKCS#12 превышает допустимый предел." });
+                }
+                await using var passwordBuffer = new MemoryStream();
+                await section.Body.CopyToAsync(passwordBuffer, cancellationToken);
+                if (passwordBuffer.Length > 16 * 1024)
+                {
+                    ClearMultipartSecrets();
+                    return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина парольного поля превышает допустимый предел." });
+                }
+                passwordBytes = passwordBuffer.ToArray();
             }
             else
             {
+                ClearMultipartSecrets();
                 return Results.BadRequest(new { code = "UNEXPECTED_MULTIPART_FIELD", message = "Передано неизвестное multipart-поле." });
             }
         }
     }
     catch (InvalidDataException)
     {
-        if (uploadedBytes is not null) CryptographicOperations.ZeroMemory(uploadedBytes);
+        ClearMultipartSecrets();
         return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Некорректный или слишком большой multipart/form-data запрос." });
     }
 
     if (uploadedBytes is null || uploadedFileName is null)
-        return Results.BadRequest(new { code = "KEYSTORE_FILE_REQUIRED", message = "Не передан файл certificateBundle." });
-    if (string.IsNullOrEmpty(passwordText))
     {
-        CryptographicOperations.ZeroMemory(uploadedBytes);
+        ClearMultipartSecrets();
+        return Results.BadRequest(new { code = "KEYSTORE_FILE_REQUIRED", message = "Не передан файл certificateBundle." });
+    }
+    if (passwordBytes is null || passwordBytes.Length == 0)
+    {
+        ClearMultipartSecrets();
         return Results.BadRequest(new { code = "PFX_PASSWORD_REQUIRED", message = "Укажите пароль PKCS#12." });
     }
 
+    char[] password;
+    try
+    {
+        password = new System.Text.UTF8Encoding(false, true).GetChars(passwordBytes);
+    }
+    catch (System.Text.DecoderFallbackException)
+    {
+        ClearMultipartSecrets();
+        return Results.BadRequest(new { code = "INVALID_PASSWORD_ENCODING", message = "Пароль должен быть корректным UTF-8." });
+    }
+    finally
+    {
+        CryptographicOperations.ZeroMemory(passwordBytes);
+    }
+
     var pfxBytes = uploadedBytes;
-    var password = passwordText.ToCharArray();
     X509Certificate2Collection certificates;
     try
     {
