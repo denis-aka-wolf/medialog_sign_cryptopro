@@ -1142,6 +1142,11 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         ClearMultipartSecrets();
         return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Некорректный или слишком большой multipart/form-data запрос." });
     }
+    catch
+    {
+        ClearMultipartSecrets();
+        throw;
+    }
 
     if (uploadedBytes is null || uploadedFileName is null)
     {
