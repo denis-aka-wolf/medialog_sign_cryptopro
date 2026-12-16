@@ -1092,6 +1092,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                         }
                         await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
                     }
+                    uploadedBytes = buffer.ToArray();
                 }
                 finally
                 {
@@ -1099,8 +1100,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
                     if (buffer.TryGetBuffer(out var fileBuffer))
                         CryptographicOperations.ZeroMemory(fileBuffer.AsSpan(0, checked((int)buffer.Length)));
                 }
-                uploadedBytes = buffer.ToArray();
-                if (uploadedBytes.Length == 0)
+                if (uploadedBytes is null || uploadedBytes.Length == 0)
                 {
                     ClearMultipartSecrets();
                     return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "PKCS#12 файл пуст." });
