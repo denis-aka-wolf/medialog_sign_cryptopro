@@ -53,6 +53,29 @@
 
 См. [CADES_IMPLEMENTATION_SPEC](CADES_IMPLEMENTATION_SPEC.md).
 
+## Импорт и перенос закрытых ключей CryptoPro
+
+В локальной поставке CSP SDK `sdk_5.0.13840/samples/CSP/` изучены следующие официальные примеры:
+
+| Пример | API и назначение |
+|---|---|
+| `EncryptKey/EncryptKey.c` | Экспорт закрытого ключа в защищённый CryptoPro `PRIVATEKEYBLOB`; PBKDF2 `CALG_PBKDF2_2012_512`, алгоритм `CALG_PRO12_EXPORT`, salt и IV |
+| `DecryptKey/DecryptKey.c` | Обратный импорт: `CryptAcquireContext`, создание контейнера, `CryptImportKey` |
+| `KeyCopy/KeyCopy.c` | Перенос ключа между CSP-контейнерами; комментарий SDK подтверждает аналогичный перенос `AT_SIGNATURE` и необходимость переноса соответствующего сертификата |
+| `InstallCert/InstallCert.cpp` | Установка PKCS#7 ответа УЦ через `UnixEnroll::acceptPKCS7` |
+| `ExportInFile/ExportInFile.c` | Экспорт публичного ключа и сертификата из контейнера |
+
+Текущий API передачи ключа использует стандартный PKCS#12/PFX:
+- клиент передаёт `.pfx/.p12` и пароль;
+- Signing Service импортирует PKCS#12 с `MachineKeySet | PersistKeySet`, без `Exportable`, под своей Windows identity;
+- сертификат помещается в `CurrentUser\\MY` профиля службы, промежуточные CA — в `CurrentUser\\CA`;
+- Native Bridge использует профиль службы как основной signer store и оставляет `LocalMachine\\MY` как legacy fallback;
+- импорт считается успешным только после CAdES-BES signing + verification.
+
+CryptoPro-пары `EncryptedKeyBlob.enc`, `salt.bin`, `vector.bin` из `EncryptKey/DecryptKey` не являются PKCS#12 и не принимаются этим HTTP endpoint. Для такого протокола нужен отдельный парный экспортёр на клиенте и отдельный multipart контракт.
+
+Подробно: [[../API/Импорт закрытого ключа CryptoPro PKCS12]].
+
 ## Runtime и разрядность
 
 `cades.lib` импортирует `cades.dll`. SDK headers/import library не заменяют CAdES runtime и CryptoPro CSP. x64 сборка должна ссылаться на `lib/amd64/cades.lib`. Не смешивать Win32 и x64 компоненты.
