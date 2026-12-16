@@ -1020,6 +1020,241 @@ app.MapGet("/api/v1/admin/status", async (CancellationToken cancellationToken) =
     }
 }).RequireAuthorization("Admin");
 
+app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
+    HttpContext httpContext,
+    BridgeProcessClient bridge,
+    DailyJsonLog dailyLog,
+    ILogger<Program> logger,
+    CancellationToken cancellationToken) =>
+{
+    const long maxFileBytes = 32L * 1024 * 1024;
+    IFormCollection form;
+    try
+    {
+        form = await httpContext.Request.ReadFormAsync(cancellationToken);
+    }
+    catch (InvalidDataException)
+    {
+        return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Некорректный multipart/form-data запрос." });
+    }
+
+    var file = form.Files.GetFile("certificateBundle");
+    if (file is null)
+        return Results.BadRequest(new { code = "KEYSTORE_FILE_REQUIRED", message = "Не передан файл certificateBundle." });
+    var extension = Path.GetExtension(file.FileName);
+    if (!string.Equals(extension, ".pfx", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(extension, ".p12", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { code = "INVALID_FILE_EXTENSION", message = "Для переноса закрытого ключа требуется PKCS#12 файл .pfx или .p12." });
+    if (file.Length is < 1 or > maxFileBytes)
+        return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер PKCS#12 должен быть от 1 байта до 32 MiB." });
+
+    var passwordText = form["password"].ToString();
+    if (string.IsNullOrEmpty(passwordText))
+        return Results.BadRequest(new { code = "PFX_PASSWORD_REQUIRED", message = "Укажите пароль PKCS#12." });
+    var password = passwordText.ToCharArray();
+    byte[] pfxBytes;
+    await using (var buffer = new MemoryStream((int)file.Length))
+    {
+        await file.CopyToAsync(buffer, cancellationToken);
+        if (buffer.Length != file.Length || buffer.Length > maxFileBytes)
+        {
+            Array.Clear(password, 0, password.Length);
+            return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Фактический размер файла не соответствует допустимому диапазону." });
+        }
+        pfxBytes = buffer.ToArray();
+    }
+
+    X509Certificate2Collection certificates;
+    try
+    {
+        // Import directly in the service process identity and persist the key in
+        // the machine keyset. Do not mark the imported private key exportable.
+        certificates = X509CertificateLoader.LoadPkcs12Collection(
+            pfxBytes,
+            password.AsSpan(),
+            X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.PersistKeySet);
+    }
+    catch (CryptographicException)
+    {
+        CryptographicOperations.ZeroMemory(pfxBytes);
+        Array.Clear(password, 0, password.Length);
+        return Results.BadRequest(new { code = "INVALID_PKCS12_OR_PASSWORD", message = "Не удалось открыть PKCS#12. Проверьте формат файла и пароль." });
+    }
+    finally
+    {
+        CryptographicOperations.ZeroMemory(pfxBytes);
+        Array.Clear(password, 0, password.Length);
+    }
+
+    if (certificates.Count is < 1 or > 200)
+    {
+        foreach (var certificate in certificates) certificate.Dispose();
+        return Results.BadRequest(new { code = "INVALID_CERTIFICATE_COUNT", message = "PKCS#12 должен содержать от 1 до 200 сертификатов." });
+    }
+
+    var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
+    var signerStore = StoreLocation.LocalMachine;
+    var installedThumbprints = new List<string>();
+    string? temporaryDirectory = null;
+    try
+    {
+        var privateKeyCertificates = certificates.Cast<X509Certificate2>()
+            .Where(certificate => certificate.HasPrivateKey &&
+                certificate.Extensions.OfType<X509BasicConstraintsExtension>()
+                    .FirstOrDefault()?.CertificateAuthority != true)
+            .ToList();
+        if (privateKeyCertificates.Count != 1)
+            return Results.BadRequest(new
+            {
+                code = "PKCS12_SIGNER_CERTIFICATE_COUNT",
+                message = "В PKCS#12 должен находиться ровно один конечный сертификат подписанта с закрытым ключом."
+            });
+
+        var signerCertificate = privateKeyCertificates[0];
+        var basicConstraints = signerCertificate.Extensions
+            .OfType<X509BasicConstraintsExtension>().FirstOrDefault();
+        if (basicConstraints?.CertificateAuthority == true)
+            return Results.BadRequest(new { code = "CA_CERTIFICATE_CANNOT_SIGN", message = "CA-сертификат нельзя импортировать как сертификат подписанта." });
+
+        // Install the end-entity certificate in the same machine store read by
+        // Native Bridge for the NT SERVICE\MedialogSign service identity.
+        using (var signerStore = new X509Store(StoreName.My, signerStore))
+        {
+            signerStore.Open(OpenFlags.ReadWrite);
+            var existing = signerStore.Certificates.Find(
+                X509FindType.FindByThumbprint, signerCertificate.Thumbprint, validOnly: false);
+            var alreadyInstalledWithKey = existing.Cast<X509Certificate2>()
+                .Any(certificate => certificate.HasPrivateKey);
+            foreach (var match in existing) match.Dispose();
+            if (!alreadyInstalledWithKey)
+            {
+                signerStore.Add(signerCertificate);
+                installedThumbprints.Add(signerCertificate.Thumbprint);
+            }
+        }
+
+        // Intermediates are installed for chain building. A root certificate
+        // from an uploaded PFX is deliberately NOT added to Trusted Root.
+        var intermediates = certificates.Cast<X509Certificate2>().Where(certificate =>
+        {
+            var constraints = certificate.Extensions.OfType<X509BasicConstraintsExtension>().FirstOrDefault();
+            var isCa = constraints?.CertificateAuthority == true;
+            var selfIssued = certificate.SubjectName.RawData.AsSpan()
+                .SequenceEqual(certificate.IssuerName.RawData);
+            return isCa && !selfIssued;
+        }).ToList();
+        foreach (var intermediate in intermediates)
+        {
+            using var caStore = new X509Store(StoreName.CertificateAuthority, StoreLocation.LocalMachine);
+            caStore.Open(OpenFlags.ReadWrite);
+            var existing = caStore.Certificates.Find(
+                X509FindType.FindByThumbprint, intermediate.Thumbprint, validOnly: false);
+            var alreadyInstalled = existing.Count > 0;
+            foreach (var match in existing) match.Dispose();
+            if (!alreadyInstalled)
+                caStore.Add(intermediate);
+        }
+
+        // A successful store write is not enough: prove that the service
+        // identity can open the CryptoPro key and create and verify CAdES.
+        temporaryDirectory = Path.Combine(Path.GetTempPath(), "MedialogSign-Pkcs12-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(temporaryDirectory);
+        var inputPath = Path.Combine(temporaryDirectory, "import-test.txt");
+        var signaturePath = Path.Combine(temporaryDirectory, "import-test.p7s");
+        await File.WriteAllTextAsync(inputPath,
+            "Medialog Sign CryptoPro PKCS#12 import verification",
+            new System.Text.UTF8Encoding(false), cancellationToken);
+
+        await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "sign-detached",
+            ["inputPath"] = inputPath,
+            ["outputPath"] = signaturePath,
+            ["thumbprint"] = signerCertificate.Thumbprint,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+
+        var verification = await bridge.InvokeAsync(new JsonObject
+        {
+            ["action"] = "verify-detached",
+            ["inputPath"] = inputPath,
+            ["signaturePath"] = signaturePath,
+            ["profile"] = "CAdES-BES"
+        }, cancellationToken);
+        if (verification["valid"]?.GetValue<bool>() != true)
+            throw new CryptographicException("CryptoPro CAdES test signature did not pass verification.");
+
+        await dailyLog.ServiceAsync("ADMIN_PKCS12_SIGNING_CERTIFICATE_IMPORTED", new
+        {
+            actor,
+            fileName = Path.GetFileName(file.FileName),
+            fileSizeBytes = file.Length,
+            thumbprint = signerCertificate.Thumbprint,
+            subject = signerCertificate.Subject,
+            provider = signerCertificate.GetNameInfo(X509NameType.SimpleName, false),
+            signerStore = "LocalMachine\\MY",
+            intermediateCount = intermediates.Count,
+            cadesTest = "passed"
+        }, cancellationToken);
+
+        return Results.Ok(new
+        {
+            success = true,
+            thumbprint = signerCertificate.Thumbprint,
+            subject = signerCertificate.Subject,
+            issuer = signerCertificate.Issuer,
+            store = "LocalMachine\\MY",
+            hasPrivateKey = true,
+            cadesSigningTest = true,
+            cadesVerificationTest = true,
+            intermediateCertificatesInstalled = intermediates.Count,
+            rootCertificatesInstalled = 0,
+            message = "Закрытый ключ импортирован в машинный контейнер CryptoPro под учётной записью службы. Сертификат установлен и тестовая CAdES-подпись проверена."
+        });
+    }
+    catch (UnauthorizedAccessException)
+    {
+        await dailyLog.ErrorAsync("ADMIN_PKCS12_IMPORT_DENIED",
+            "The Signing Service identity cannot write the signer certificate or CryptoPro machine key container.",
+            actor, cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "У учётной записи службы недостаточно прав для импорта PKCS#12.",
+            detail: "Импорт не выполняется с повышением привилегий. Проверьте разрешения service identity на LocalMachine\\MY и CryptoPro machine keyset.",
+            statusCode: StatusCodes.Status403Forbidden);
+    }
+    catch (CryptographicException exception)
+    {
+        await dailyLog.ErrorAsync("ADMIN_PKCS12_IMPORT_FAILED",
+            exception.GetType().Name, actor, cancellationToken: CancellationToken.None);
+        logger.LogError(exception, "PKCS#12 import or CryptoPro signing validation failed.");
+        return Results.Problem(
+            title: "Не удалось установить закрытый ключ или проверить CAdES-подпись.",
+            detail: "CryptoPro не подтвердил доступ службы к импортированному ключу. Проверьте формат PKCS#12, CSP в сертификате и права контейнера.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch (Exception exception)
+    {
+        await dailyLog.ErrorAsync("ADMIN_PKCS12_IMPORT_FAILED",
+            exception.GetType().Name, actor, cancellationToken: CancellationToken.None);
+        logger.LogError(exception, "PKCS#12 import failed.");
+        return Results.Problem(
+            title: "Не удалось импортировать PKCS#12.",
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    finally
+    {
+        if (temporaryDirectory is not null)
+        {
+            try { Directory.Delete(temporaryDirectory, recursive: true); }
+            catch (Exception cleanupException) { logger.LogWarning(cleanupException, "Could not remove PKCS#12 verification files."); }
+        }
+        foreach (var certificate in certificates)
+            certificate.Dispose();
+    }
+})
+.RequireAuthorization("Admin")
+.DisableAntiforgery();
+
 app.MapPost("/api/v1/admin/certificates/import-p7b", async (
     HttpRequest request,
     HttpContext httpContext,
