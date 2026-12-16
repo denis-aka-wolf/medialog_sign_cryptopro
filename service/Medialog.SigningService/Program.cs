@@ -1221,8 +1221,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         if (basicConstraints?.CertificateAuthority == true)
             return Results.BadRequest(new { code = "CA_CERTIFICATE_CANNOT_SIGN", message = "CA-сертификат нельзя импортировать как сертификат подписанта." });
 
-        // Install the end-entity certificate in the same machine store read by
-        // Native Bridge for the NT SERVICE\MedialogSign service identity.
+        // Install the end-entity certificate in the service profile read by Native Bridge.
         using (var signerCertificateStore = new X509Store(StoreName.My, signerStoreLocation))
         {
             signerCertificateStore.Open(OpenFlags.ReadWrite);
@@ -1314,6 +1313,16 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             rootCertificatesInstalled = 0,
             message = "Закрытый ключ импортирован в машинный контейнер CryptoPro под учётной записью службы. Сертификат установлен и тестовая CAdES-подпись проверена."
         });
+    }
+    catch (CryptographicException exception) when ((exception.HResult & 0xFFFF) == 5)
+    {
+        await dailyLog.ErrorAsync("ADMIN_PKCS12_IMPORT_DENIED",
+            "The Signing Service identity cannot write the signer certificate or open the imported CryptoPro key container.",
+            actor, cancellationToken: CancellationToken.None);
+        return Results.Problem(
+            title: "У учётной записи службы недостаточно прав для установки ключа.",
+            detail: "Проверьте доступ service identity к профилю CurrentUser\\MY и импортированному CryptoPro machine keyset.",
+            statusCode: StatusCodes.Status403Forbidden);
     }
     catch (UnauthorizedAccessException)
     {
