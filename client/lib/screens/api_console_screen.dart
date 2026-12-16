@@ -694,8 +694,12 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
           );
         }
         builder.add(fileBytes);
+        fileBytes.fillRange(0, fileBytes.length, 0);
         builder.add(utf8.encode('\r\n'));
       } else {
+        if (f.secret && RegExp(r'[\r\n\x00]').hasMatch(v)) {
+          throw FormatException('${f.label} не должен содержать символы перевода строки или NUL.');
+        }
         builder.add(
           utf8.encode(
             '--$boundary\r\nContent-Disposition: form-data; name="${f.name}"\r\n\r\n$v\r\n',
