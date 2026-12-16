@@ -833,9 +833,7 @@ app.MapGet("/api/v1/admin/diagnostics", async (CancellationToken cancellationTok
         : identitySid is "S-1-5-18" or "S-1-5-19" or "S-1-5-20"
             ? "BuiltInServiceAccount"
             : "UserAccount";
-    var signerStoreLocation = identityType == "UserAccount"
-        ? StoreLocation.CurrentUser
-        : StoreLocation.LocalMachine;
+    var signerStoreLocation = StoreLocation.CurrentUser;
     var signerStoreLocationName = signerStoreLocation == StoreLocation.CurrentUser
         ? "CurrentUser"
         : "LocalMachine";
@@ -1093,7 +1091,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
     }
 
     var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
-    var signerStoreLocation = StoreLocation.LocalMachine;
+    var signerStoreLocation = StoreLocation.CurrentUser;
     string? temporaryDirectory = null;
     try
     {
@@ -1143,7 +1141,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         }).ToList();
         foreach (var intermediate in intermediates)
         {
-            using var caStore = new X509Store(StoreName.CertificateAuthority, StoreLocation.LocalMachine);
+            using var caStore = new X509Store(StoreName.CertificateAuthority, StoreLocation.CurrentUser);
             caStore.Open(OpenFlags.ReadWrite);
             var existing = caStore.Certificates.Find(
                 X509FindType.FindByThumbprint, intermediate.Thumbprint, validOnly: false);
@@ -1190,7 +1188,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             thumbprint = signerCertificate.Thumbprint,
             subject = signerCertificate.Subject,
             provider = signerCertificate.GetNameInfo(X509NameType.SimpleName, false),
-            signerStore = "LocalMachine\\MY",
+            signerStore = "CurrentUser\\MY",
             intermediateCount = intermediates.Count,
             cadesTest = "passed"
         }, cancellationToken);
@@ -1201,7 +1199,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             thumbprint = signerCertificate.Thumbprint,
             subject = signerCertificate.Subject,
             issuer = signerCertificate.Issuer,
-            store = "LocalMachine\\MY",
+            store = "CurrentUser\\MY",
             hasPrivateKey = true,
             cadesSigningTest = true,
             cadesVerificationTest = true,
@@ -1217,7 +1215,7 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
             actor, cancellationToken: CancellationToken.None);
         return Results.Problem(
             title: "У учётной записи службы недостаточно прав для импорта PKCS#12.",
-            detail: "Импорт не выполняется с повышением привилегий. Проверьте разрешения service identity на LocalMachine\\MY и CryptoPro machine keyset.",
+            detail: "Импорт не выполняется с повышением привилегий. Проверьте разрешения service identity на CurrentUser\\MY и CryptoPro machine keyset.",
             statusCode: StatusCodes.Status403Forbidden);
     }
     catch (CryptographicException exception)
@@ -1312,11 +1310,10 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
 
     var imported = new List<object>();
     var actor = httpContext.User.FindFirstValue("client_thumbprint") ?? "unknown";
-    var identity = WindowsIdentity.GetCurrent();
-    var signerLocation = identity.User?.Value.StartsWith("S-1-5-80-", StringComparison.OrdinalIgnoreCase) == true ||
-                         identity.User?.Value is "S-1-5-18" or "S-1-5-19" or "S-1-5-20"
-        ? StoreLocation.LocalMachine
-        : StoreLocation.CurrentUser;
+    // Keep imported certificates in the service profile. The Native Bridge
+    // uses CurrentUser\\MY as its primary signer store; LocalMachine\\MY is
+    // read-only legacy fallback for certificates installed by older releases.
+    var signerLocation = StoreLocation.CurrentUser;
 
     try
     {
@@ -1333,7 +1330,7 @@ app.MapPost("/api/v1/admin/certificates/import-p7b", async (
             var storeName = isCa
                 ? (isSelfIssued ? StoreName.Root : StoreName.CertificateAuthority)
                 : StoreName.My;
-            var storeLocation = storeName == StoreName.My ? signerLocation : StoreLocation.LocalMachine;
+            var storeLocation = StoreLocation.CurrentUser;
             return (Certificate: certificate, StoreName: storeName, StoreLocation: storeLocation,
                 Kind: storeName == StoreName.Root ? "root" :
                       storeName == StoreName.CertificateAuthority ? "intermediate" : "end-entity");
