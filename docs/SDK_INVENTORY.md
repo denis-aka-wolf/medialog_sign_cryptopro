@@ -74,7 +74,7 @@
 
 CryptoPro-пары `EncryptedKeyBlob.enc`, `salt.bin`, `vector.bin` из `EncryptKey/DecryptKey` не являются PKCS#12 и не принимаются этим HTTP endpoint. Для такого протокола нужен отдельный парный экспортёр на клиенте и отдельный multipart контракт.
 
-Подробно: [[../API/Импорт закрытого ключа CryptoPro PKCS12]].
+Подробно: `medialog_sign_docs/API/Импорт закрытого ключа CryptoPro PKCS12.md`.
 
 ## Runtime и разрядность
 
