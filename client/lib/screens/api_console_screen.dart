@@ -635,7 +635,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
   Future<Uint8List> _multipartBytes(int i, _Op op) async {
     final boundary =
         'medialog-${Random.secure().nextInt(1 << 32)}-${DateTime.now().microsecondsSinceEpoch}';
-    final builder = BytesBuilder(copy: false);
+    final builder = BytesBuilder(copy: true);
     for (final f in op.fields) {
       final rawValue = _field(i, f.name).text;
       final v = f.secret ? rawValue : rawValue.trim();
