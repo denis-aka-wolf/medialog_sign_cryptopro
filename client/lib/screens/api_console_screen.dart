@@ -317,14 +317,12 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
   List<NativeClientCertificate> _certificates = [];
   String? _selectedThumbprint;
   String? _certificateLoadError;
-  bool _isLocalAdministrator = false;
   @override
   void initState() {
     super.initState();
     _http = _createHttpClient();
     _loadSavedServerAddress();
     _loadClientCertificates();
-    _checkLocalAdministrator();
     _tabs = TabController(length: _ops.length, vsync: this);
     _tabs.addListener(() {
       if (mounted) setState(() {});
@@ -355,29 +353,6 @@ class _ApiConsoleScreenState extends State<ApiConsoleScreen>
         debugPrint('Не удалось сохранить адрес Signing Service: $error');
       }
     });
-  }
-
-  Future<void> _checkLocalAdministrator() async {
-    if (!Platform.isWindows) return;
-    try {
-      final result = await Process.run(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-Command',
-          r'[Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent() | ForEach-Object { $_.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }',
-        ],
-        runInShell: false,
-      );
-      if (!mounted) return;
-      setState(() {
-        _isLocalAdministrator =
-            result.exitCode == 0 &&
-            (result.stdout as String).trim().toLowerCase() == 'true';
-      });
-    } catch (_) {
-      if (mounted) setState(() => _isLocalAdministrator = false);
-    }
   }
 
   Future<void> _loadClientCertificates() async {
@@ -1049,9 +1024,7 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     final op = _ops[i];
     final result = _results[i];
     final running = _busy.contains(i);
-    final requiresLocalAdministrator =
-        op.title == 'Install certificates from PKCS#7 (.p7b)';
-    final canRun = !requiresLocalAdministrator || _isLocalAdministrator;
+    const canRun = true;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(22),
       child: Center(
@@ -1143,19 +1116,6 @@ if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                   ),
                 ),
               ),
-              if (requiresLocalAdministrator && !_isLocalAdministrator)
-                Container(
-                  margin: const EdgeInsets.only(top: 12),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    border: Border.all(color: Colors.amber.shade200),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Text(
-                    'Для отправки этого запроса запустите клиент от имени администратора Windows. Сервер также проверяет роль Admin по mTLS-сертификату.',
-                  ),
-                ),
               if (op.mtls)
                 Container(
                   margin: const EdgeInsets.only(top: 12),
