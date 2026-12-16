@@ -19,6 +19,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -214,34 +215,51 @@ static std::wstring CurrentProcessUserSid() {
     return result;
 }
 static bool UseCurrentUserSignerStore() {
-    const auto sid = CurrentProcessUserSid();
-    // NT SERVICE\\<name> virtual accounts use service SIDs (S-1-5-80-*).
-    if (sid.rfind(L"S-1-5-80-", 0) == 0) return false;
-    // LocalSystem, LocalService and NetworkService do not have a normal user signer profile.
-    if (sid == L"S-1-5-18" || sid == L"S-1-5-19" || sid == L"S-1-5-20") return false;
+    // Signing certificates are scoped to the service/user profile. The service
+    // already creates and reads its TLS/CA keys in CurrentUser\MY. This avoids
+    // granting a non-admin service identity write access to machine stores.
     return true;
 }
-static std::string SignerStoreLabel() {
-    return UseCurrentUserSignerStore() ? "CurrentUser\\MY" : "LocalMachine\\MY";
-}
+static std::string SignerStoreLabel() { return "CurrentUser\\MY"; }
 static HCERTSTORE OpenMyStore() {
-    const DWORD location = UseCurrentUserSignerStore()
-        ? CERT_SYSTEM_STORE_CURRENT_USER : CERT_SYSTEM_STORE_LOCAL_MACHINE;
     HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
-        location | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+        CERT_SYSTEM_STORE_CURRENT_USER | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
     if (!s) throw BridgeError("CERT_STORE_OPEN_FAILED",
-        std::string("Не удалось открыть хранилище сертификатов ") +
-        (UseCurrentUserSignerStore() ? "CurrentUser\\MY." : "LocalMachine\\MY."));
+        "Не удалось открыть хранилище сертификатов CurrentUser\\MY.");
     return s;
 }
-static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& requested) {
-    std::string normalized; for (unsigned char c : requested) if (std::isxdigit(c)) normalized.push_back(static_cast<char>(std::toupper(c)));
-    if (normalized.empty()) throw BridgeError("CERTIFICATE_THUMBPRINT_REQUIRED", "Не указан thumbprint сертификата.");
+static HCERTSTORE OpenLegacyMachineMyStore() {
+    HCERTSTORE s = CertOpenStore(CERT_STORE_PROV_SYSTEM_W, 0, 0,
+        CERT_SYSTEM_STORE_LOCAL_MACHINE | CERT_STORE_OPEN_EXISTING_FLAG, L"MY");
+    if (!s) return nullptr;
+    return s;
+}
+static PCCERT_CONTEXT FindCertificateInStore(HCERTSTORE store, const std::string& normalized) {
     PCCERT_CONTEXT current = nullptr;
     while ((current = CertEnumCertificatesInStore(store, current)) != nullptr) {
         if (Thumbprint(current) == normalized) return current;
     }
-    throw BridgeError("CERTIFICATE_NOT_FOUND", std::string("Сертификат с указанным thumbprint не найден в ") + (UseCurrentUserSignerStore() ? "CurrentUser\\MY." : "LocalMachine\\MY."));
+    return nullptr;
+}
+static PCCERT_CONTEXT FindCertificate(HCERTSTORE store, const std::string& requested) {
+    std::string normalized;
+    for (unsigned char c : requested)
+        if (std::isxdigit(c)) normalized.push_back(static_cast<char>(std::toupper(c)));
+    if (normalized.empty())
+        throw BridgeError("CERTIFICATE_THUMBPRINT_REQUIRED", "Не указан thumbprint сертификата.");
+    if (auto* currentUserCertificate = FindCertificateInStore(store, normalized))
+        return currentUserCertificate;
+
+    // Backward compatibility: existing installations may still have signer
+    // certificates in LocalMachine\MY. New imports are written to CurrentUser\MY.
+    HCERTSTORE legacy = OpenLegacyMachineMyStore();
+    if (legacy) {
+        auto* certificate = FindCertificateInStore(legacy, normalized);
+        CertCloseStore(legacy, 0);
+        if (certificate) return certificate;
+    }
+    throw BridgeError("CERTIFICATE_NOT_FOUND",
+        "Сертификат с указанным thumbprint не найден в CurrentUser\\MY или legacy LocalMachine\\MY.");
 }
 static std::string LastErrorHex(DWORD e);
 static std::vector<BYTE> ReadFile(const std::string& utf8Path) {
@@ -284,27 +302,44 @@ static std::string LastErrorHex(DWORD e) { std::ostringstream o; o << "0x" << st
 
 static std::string ListCertificates() {
     HCERTSTORE store = OpenMyStore();
-    std::ostringstream out; out << "{\"store\":" << JsonEscape(SignerStoreLabel()) << ",\"certificates\":["; bool first = true;
-    PCCERT_CONTEXT c = nullptr;
-    while ((c = CertEnumCertificatesInStore(store, c)) != nullptr) {
-        std::string thumb = Thumbprint(c);
-        bool hasKey = HasPrivateKeyLink(c);
-        FILETIME now{}; GetSystemTimeAsFileTime(&now);
-        bool validNow = CompareFileTime(&now, &c->pCertInfo->NotBefore) >= 0 && CompareFileTime(&now, &c->pCertInfo->NotAfter) <= 0;
-        std::string serial = Hex(c->pCertInfo->SerialNumber.pbData, c->pCertInfo->SerialNumber.cbData);
-        std::reverse(serial.begin(), serial.end());
-        if (!first) out << ','; first = false;
-        out << "{\"thumbprint\":" << JsonEscape(thumb)
-            << ",\"subjectName\":" << JsonEscape(WideToUtf8(CertName(c, CERT_NAME_SIMPLE_DISPLAY_TYPE)))
-            << ",\"issuerName\":" << JsonEscape(WideToUtf8(CertName(c, CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_NAME_ISSUER_FLAG)))
-            << ",\"serialNumber\":" << JsonEscape(serial)
-            << ",\"validFrom\":" << JsonEscape(FileTimeIso(c->pCertInfo->NotBefore))
-            << ",\"validTo\":" << JsonEscape(FileTimeIso(c->pCertInfo->NotAfter))
-            << ",\"hasPrivateKey\":" << (hasKey ? "true" : "false")
-            << ",\"dateRangeValid\":" << (validNow ? "true" : "false")
-            << ",\"isReadyForSigning\":" << ((hasKey && validNow) ? "true" : "false") << '}';
-    }
-    CertCloseStore(store, 0); out << "]}"; return out.str();
+    HCERTSTORE legacy = OpenLegacyMachineMyStore();
+    std::ostringstream out;
+    out << "{\"store\":" << JsonEscape(SignerStoreLabel())
+        << ",\"legacyStore\":\"LocalMachine\\\\MY\",\"certificates\":[";
+    bool first = true;
+    std::set<std::string> seen;
+    auto appendStore = [&](HCERTSTORE source, const char* location) {
+        if (!source) return;
+        PCCERT_CONTEXT c = nullptr;
+        while ((c = CertEnumCertificatesInStore(source, c)) != nullptr) {
+            std::string thumb = Thumbprint(c);
+            if (!seen.insert(thumb).second) continue;
+            bool hasKey = HasPrivateKeyLink(c);
+            FILETIME now{}; GetSystemTimeAsFileTime(&now);
+            bool validNow = CompareFileTime(&now, &c->pCertInfo->NotBefore) >= 0 &&
+                            CompareFileTime(&now, &c->pCertInfo->NotAfter) <= 0;
+            std::string serial = Hex(c->pCertInfo->SerialNumber.pbData, c->pCertInfo->SerialNumber.cbData);
+            std::reverse(serial.begin(), serial.end());
+            if (!first) out << ',';
+            first = false;
+            out << "{\"thumbprint\":" << JsonEscape(thumb)
+                << ",\"subjectName\":" << JsonEscape(WideToUtf8(CertName(c, CERT_NAME_SIMPLE_DISPLAY_TYPE)))
+                << ",\"issuerName\":" << JsonEscape(WideToUtf8(CertName(c, CERT_NAME_SIMPLE_DISPLAY_TYPE, CERT_NAME_ISSUER_FLAG)))
+                << ",\"serialNumber\":" << JsonEscape(serial)
+                << ",\"validFrom\":" << JsonEscape(FileTimeIso(c->pCertInfo->NotBefore))
+                << ",\"validTo\":" << JsonEscape(FileTimeIso(c->pCertInfo->NotAfter))
+                << ",\"storeLocation\":" << JsonEscape(location)
+                << ",\"hasPrivateKey\":" << (hasKey ? "true" : "false")
+                << ",\"dateRangeValid\":" << (validNow ? "true" : "false")
+                << ",\"isReadyForSigning\":" << ((hasKey && validNow) ? "true" : "false") << '}';
+        }
+    };
+    appendStore(store, "CurrentUser\\MY");
+    appendStore(legacy, "LocalMachine\\MY");
+    if (legacy) CertCloseStore(legacy, 0);
+    CertCloseStore(store, 0);
+    out << "]}";
+    return out.str();
 }
 
 static DWORD CadesProfileFromName(const std::string& name) {
