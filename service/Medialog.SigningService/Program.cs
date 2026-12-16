@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Authentication.Certificate;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Net.Http.Headers;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -1026,42 +1028,88 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
     CancellationToken cancellationToken) =>
 {
     const long maxFileBytes = 32L * 1024 * 1024;
-    IFormCollection form;
+    if (!MediaTypeHeaderValue.TryParse(httpContext.Request.ContentType, out var mediaType) ||
+        !string.Equals(mediaType.MediaType.Value, "multipart/form-data", StringComparison.OrdinalIgnoreCase))
+        return Results.BadRequest(new { code = "MULTIPART_REQUIRED", message = "Ожидается multipart/form-data с certificateBundle и password." });
+
+    var boundary = HeaderUtilities.RemoveQuotes(mediaType.Boundary).Value;
+    if (string.IsNullOrWhiteSpace(boundary) || boundary.Length > 128)
+        return Results.BadRequest(new { code = "INVALID_MULTIPART_BOUNDARY", message = "Некорректная multipart boundary." });
+
+    byte[]? uploadedBytes = null;
+    string? uploadedFileName = null;
+    string? passwordText = null;
     try
     {
-        form = await httpContext.Request.ReadFormAsync(cancellationToken);
+        var reader = new MultipartReader(boundary, httpContext.Request.Body)
+        {
+            BodyLengthLimit = maxFileBytes + 16 * 1024
+        };
+        MultipartSection? section;
+        while ((section = await reader.ReadNextSectionAsync(cancellationToken)) is not null)
+        {
+            if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition))
+                return Results.BadRequest(new { code = "INVALID_MULTIPART_SECTION", message = "Некорректный заголовок multipart-части." });
+
+            var fieldName = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
+            if (string.Equals(fieldName, "certificateBundle", StringComparison.Ordinal))
+            {
+                if (!disposition.FileName.HasValue || uploadedBytes is not null)
+                    return Results.BadRequest(new { code = "INVALID_KEYSTORE_PART", message = "Должна быть передана ровно одна файловая часть certificateBundle." });
+
+                uploadedFileName = Path.GetFileName(HeaderUtilities.RemoveQuotes(disposition.FileName).Value ?? "certificate.pfx");
+                var extension = Path.GetExtension(uploadedFileName);
+                if (!string.Equals(extension, ".pfx", StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(extension, ".p12", StringComparison.OrdinalIgnoreCase))
+                    return Results.BadRequest(new { code = "INVALID_FILE_EXTENSION", message = "Для переноса закрытого ключа требуется PKCS#12 файл .pfx или .p12." });
+
+                await using var buffer = new MemoryStream();
+                var chunk = new byte[81920];
+                while (true)
+                {
+                    var read = await section.Body.ReadAsync(chunk, cancellationToken);
+                    if (read == 0) break;
+                    if (buffer.Length + read > maxFileBytes)
+                        return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер PKCS#12 не должен превышать 32 MiB." });
+                    await buffer.WriteAsync(chunk.AsMemory(0, read), cancellationToken);
+                }
+                CryptographicOperations.ZeroMemory(chunk);
+                uploadedBytes = buffer.ToArray();
+                if (uploadedBytes.Length == 0)
+                    return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "PKCS#12 файл пуст." });
+            }
+            else if (string.Equals(fieldName, "password", StringComparison.Ordinal))
+            {
+                if (passwordText is not null)
+                    return Results.BadRequest(new { code = "DUPLICATE_PASSWORD_FIELD", message = "Поле password должно передаваться один раз." });
+                using var passwordReader = new StreamReader(section.Body, System.Text.Encoding.UTF8,
+                    detectEncodingFromByteOrderMarks: false, bufferSize: 1024, leaveOpen: true);
+                passwordText = await passwordReader.ReadToEndAsync(cancellationToken);
+                if (passwordText.Length > 4096)
+                    return Results.BadRequest(new { code = "PASSWORD_TOO_LONG", message = "Длина пароля PKCS#12 превышает допустимый предел." });
+            }
+            else
+            {
+                return Results.BadRequest(new { code = "UNEXPECTED_MULTIPART_FIELD", message = "Передано неизвестное multipart-поле." });
+            }
+        }
     }
     catch (InvalidDataException)
     {
-        return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Некорректный multipart/form-data запрос." });
+        if (uploadedBytes is not null) CryptographicOperations.ZeroMemory(uploadedBytes);
+        return Results.BadRequest(new { code = "INVALID_MULTIPART", message = "Некорректный или слишком большой multipart/form-data запрос." });
     }
 
-    var file = form.Files.GetFile("certificateBundle");
-    if (file is null)
+    if (uploadedBytes is null || uploadedFileName is null)
         return Results.BadRequest(new { code = "KEYSTORE_FILE_REQUIRED", message = "Не передан файл certificateBundle." });
-    var extension = Path.GetExtension(file.FileName);
-    if (!string.Equals(extension, ".pfx", StringComparison.OrdinalIgnoreCase) &&
-        !string.Equals(extension, ".p12", StringComparison.OrdinalIgnoreCase))
-        return Results.BadRequest(new { code = "INVALID_FILE_EXTENSION", message = "Для переноса закрытого ключа требуется PKCS#12 файл .pfx или .p12." });
-    if (file.Length is < 1 or > maxFileBytes)
-        return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Размер PKCS#12 должен быть от 1 байта до 32 MiB." });
-
-    var passwordText = form["password"].ToString();
     if (string.IsNullOrEmpty(passwordText))
-        return Results.BadRequest(new { code = "PFX_PASSWORD_REQUIRED", message = "Укажите пароль PKCS#12." });
-    var password = passwordText.ToCharArray();
-    byte[] pfxBytes;
-    await using (var buffer = new MemoryStream((int)file.Length))
     {
-        await file.CopyToAsync(buffer, cancellationToken);
-        if (buffer.Length != file.Length || buffer.Length > maxFileBytes)
-        {
-            Array.Clear(password, 0, password.Length);
-            return Results.BadRequest(new { code = "INVALID_FILE_SIZE", message = "Фактический размер файла не соответствует допустимому диапазону." });
-        }
-        pfxBytes = buffer.ToArray();
+        CryptographicOperations.ZeroMemory(uploadedBytes);
+        return Results.BadRequest(new { code = "PFX_PASSWORD_REQUIRED", message = "Укажите пароль PKCS#12." });
     }
 
+    var pfxBytes = uploadedBytes;
+    var password = passwordText.ToCharArray();
     X509Certificate2Collection certificates;
     try
     {
@@ -1183,8 +1231,8 @@ app.MapPost("/api/v1/admin/certificates/import-pkcs12", async (
         await dailyLog.ServiceAsync("ADMIN_PKCS12_SIGNING_CERTIFICATE_IMPORTED", new
         {
             actor,
-            fileName = Path.GetFileName(file.FileName),
-            fileSizeBytes = file.Length,
+            fileName = uploadedFileName,
+            fileSizeBytes = pfxBytes.Length,
             thumbprint = signerCertificate.Thumbprint,
             subject = signerCertificate.Subject,
             signerStore = "CurrentUser\\MY",
